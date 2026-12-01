@@ -197,11 +197,10 @@ function Landing({ content, notice, onBegin }: { content: ImplContent; notice?: 
     }
   };
 
-  const levels = [
-    { n: 'Level 1', minutes: 15, parts: content.parts.filter((p) => p.level === 1) },
-    { n: 'Level 2', minutes: 25, parts: content.parts.filter((p) => p.level === 2) },
-    { n: 'Handoff', minutes: 5, parts: content.parts.filter((p) => p.level === 3) },
-  ];
+  const levels = (['Level 1', 'Level 2', 'Handoff'] as const).map((n, i) => {
+    const parts = content.parts.filter((p) => p.level === i + 1);
+    return { n, parts, minutes: parts.reduce((total, p) => total + p.minutes, 0) };
+  });
 
   return (
     <div className="min-h-[100dvh] dkt-aurora">

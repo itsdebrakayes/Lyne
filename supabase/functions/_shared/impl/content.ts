@@ -13,7 +13,6 @@
 export const ASSESSMENT_VERSION = "impl-specialist-v1";
 export const ROLE = "implementation-specialist";
 export const ROLE_TITLE = "Software Implementation Specialist";
-export const SUGGESTED_MINUTES = 45;
 
 export type PartId = "1a" | "1b" | "2a" | "2b" | "handoff";
 export type RunnablePart = "1a" | "2a" | "2b";
@@ -578,7 +577,7 @@ export const PARTS: PublicPart[] = [
     level: 3,
     label: "Handoff",
     title: "Hand over to the next person",
-    minutes: 5,
+    minutes: 10,
     tagline: "What changed, why, what your tests showed, and when to switch back or escalate.",
     situation: [
       "You are rotating off Harbourside. The person taking over has not seen any of this work and will be on call when the line next drops.",
@@ -634,6 +633,8 @@ export type SimStep =
   | { op: "call"; counter: number }
   | { op: "complete"; counter: number }
   | { op: "restart" };
+
+export const SUGGESTED_MINUTES = PARTS.reduce((total, p) => total + p.minutes, 0);
 
 export const WRITTEN = PARTS.filter((p) => p.written).map((p) => ({ id: p.id, ...p.written! }));
 

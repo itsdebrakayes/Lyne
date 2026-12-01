@@ -535,13 +535,13 @@ When the email and name belong to a reviewer, a password field appears instead. 
 
 A second, separate assessment for the LYNE pilot implementation team, taken after the interview: candidates at `uselyne.com/assess/implementation`, the reviewer at `uselyne.com/assess/implementation/review`. Same layout, sign-in, timer, autosave, receipt and reviewer accounts as the QA assessment above; its own invitations, sessions, scores and answer key. One continuous story: Lignum Bank (fictional) adds a second branch, Harbourside, to the pilot.
 
-**What the candidate does.** Suggested 45 minutes; the timer is shown and nobody is locked out, and elapsed time is recorded separately from the score.
+**What the candidate does.** Suggested 50 minutes; the timer is shown and nobody is locked out, and elapsed time is recorded separately from the score.
 
 - Level 1 A, branch setup (9 min): fix `harbourside.js` so Teller and Loans join, call and complete at the right counters and the lobby display shows them, without touching the shared `routing.js`.
 - Level 1 B, triage (6 min): five support tickets; write the shared symptom, the impact and the first check.
 - Level 2 A, incident fix (10 min): logs and a failing supplied check; one small patch to `calls.js`, a regression test in `loans.test.js`, and the before and after runs.
 - Level 2 B, offline cutover (15 min): five editable sections of `branch-edge.js` and a branch simulator (drop and restore the internet, restart the edge, advance the clock). It passes when joining, calling and completing keep working offline, the display updates locally, a restart keeps tickets, every held event reaches the cloud exactly once, and the branch does not switch back too early.
-- Handoff (5 min): a short note to the next person.
+- Handoff (10 min): a short note to the next person.
 
 Code is typed into the editors (paste from outside the page is refused, as in the QA assessment); written answers accept paste.
 
