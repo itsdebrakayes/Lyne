@@ -179,7 +179,7 @@ A Python container that runs six models on boot and every two hours and writes t
 
 ### Website — `apps/website`
 
-The public marketing site: product information, the organisation quote estimator (`src/lib/pricing.ts`), the Get the app page, and the legal pages. It never touches customer data. The one exception to "marketing only" is the unlisted DK Technologies hiring assessment at `/assess`, which talks only to its own Supabase functions and stores invited candidates' names, emails and answers there, never in the Lyne database ([§19](#dk-technologies-hiring-assessment-assess)). Hosted on GoDaddy ([§19](#19-website)).
+The public marketing site: product information, the organisation quote estimator (`src/lib/pricing.ts`), the Get the app page, and the legal pages. It never touches customer data. The one exception to "marketing only" is the unlisted DKS Technologies hiring assessment at `/assess`, which talks only to its own Supabase functions and stores invited candidates' names, emails and answers there, never in the Lyne database ([§19](#dk-technologies-hiring-assessment-assess)). Hosted on GoDaddy ([§19](#19-website)).
 
 ---
 
@@ -495,7 +495,7 @@ Everything is in `docs/launch/`. In short:
 
 The organisation **quote estimator** reads one price list, `apps/website/src/lib/pricing.ts`, set by the owner on 17 November 2026 (list prices above the Meeting Deck so a founding-partner discount lands on the deck's figures; the discount is never on the site): Lyne Branch (1 location, US$6,000 a month, US$72,000 a year, implementation from US$15,000), Lyne Operations (up to 5, US$15,800 / US$189,600, from US$50,000), Lyne Executive (up to 10, US$31,000 / US$372,000, from US$125,000), and Government / Enterprise (11 or more) as a custom contract. Yearly is twelve monthly payments with no annual discount, so the site shows no "save by paying annually" figure, and implementation is always shown as "from". Like slide 13, the estimator also shows the first-year total (twelve monthly payments plus implementation), the price per location per month, and the deck's exclusions (training, taxes, messaging, hardware, travel, integrations, additional services). Government / Enterprise shows only "Custom" and "Contact us to get started": sales' internal formula for it is kept out of the code on purpose, because everything in `pricing.ts` ships to visitors' browsers. The desktop and mobile pages (`src/pages/JoinUs.tsx`, `src/pages/mobile/MobileJoinUs.tsx`) only display it. Store links are in `src/lib/mobileRelease.ts` (both are live: Google Play since October 2026, the App Store since 16 November 2026) and every download control goes to `/get-the-app`. Legal text appears both on the site and in the app (`apps/mobile/src/lib/legalContent.ts`); keep the two in step with `legal/`.
 
-### DK Technologies hiring assessment (`/assess`)
+### DKS Technologies hiring assessment (`/assess`)
 
 The QA & Reliability Specialist assessment: candidates work at `uselyne.com/assess`, the reviewer at `uselyne.com/assess/review`. Neither page is linked from the site; both send `noindex` (a meta tag, plus an `X-Robots-Tag` header from `godaddy-server.mjs`) and show no cookie banner. The scenario product is called LYNE, but every record in it is invented.
 

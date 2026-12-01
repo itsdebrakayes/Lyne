@@ -1,4 +1,4 @@
--- Invitation-only entry for the DK Technologies assessment.
+-- Invitation-only entry for the DKS Technologies assessment.
 --
 -- A candidate starts by typing the name and email they were invited with. Each
 -- invite has at most one session; entering the same name and email again, on

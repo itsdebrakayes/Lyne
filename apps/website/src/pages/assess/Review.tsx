@@ -30,7 +30,7 @@ const WRITTEN: { key: WrittenKey; title: string }[] = [
 type Me = { email: string; displayName: string };
 
 export default function AssessReview() {
-  useAssessDocument('DK Technologies · Assessment review');
+  useAssessDocument('DKS Technologies · Assessment review');
   const [token, setToken] = React.useState<string | null>(() => readToken());
   const [me, setMe] = React.useState<Me | null>(null);
   const [notice, setNotice] = React.useState<string | null>(null);
@@ -146,7 +146,7 @@ function AuthScreen({
           {mode === 'setup' ? 'Set your reviewer password' : 'Reviewer sign in'}
         </h1>
         <p className="mt-1 text-[13.5px] text-[color:var(--dk-text-2)]">
-          {mode === 'setup' ? 'This link works once. Choose a password of at least 12 characters.' : 'For DK Technologies interviewers only.'}
+          {mode === 'setup' ? 'This link works once. Choose a password of at least 12 characters.' : 'For DKS Technologies interviewers only.'}
         </p>
         {notice ? <p className="mt-4 rounded-lg bg-white/[0.05] px-3 py-2 text-[13px] text-[color:var(--dk-text-2)]" role="status">{notice}</p> : null}
         {mode === 'login' ? (

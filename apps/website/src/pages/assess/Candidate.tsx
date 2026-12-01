@@ -1,5 +1,5 @@
 /**
- * /assess: the candidate side of the DK Technologies QA & Reliability
+ * /assess: the candidate side of the DKS Technologies QA & Reliability
  * assessment.
  *
  * Durability rules this page keeps:
@@ -79,7 +79,7 @@ type Phase =
   | { kind: 'error'; message: string };
 
 export default function AssessCandidate() {
-  useAssessDocument('DK Technologies · QA & Reliability assessment');
+  useAssessDocument('DKS Technologies · QA & Reliability assessment');
   const [content, setContent] = React.useState<PublicContent | null>(null);
   const [phase, setPhase] = React.useState<Phase>({ kind: 'loading' });
 
@@ -288,7 +288,7 @@ function Landing({ content, notice, onBegin }: { content: PublicContent; notice?
               No production systems, no credentials, no real customer data. Every record you see is made up.
             </Fact>
             <Fact icon={<Check className="h-4 w-4" />} title="Nothing to download or email">
-              Your work saves as you go and survives a refresh. Submitting once sends everything to DK Technologies.
+              Your work saves as you go and survives a refresh. Submitting once sends everything to DKS Technologies.
             </Fact>
           </dl>
         </section>
@@ -359,7 +359,7 @@ function Landing({ content, notice, onBegin }: { content: PublicContent; notice?
       </main>
 
       <footer className="mx-auto max-w-6xl px-4 sm:px-8 pb-8 text-[12px] text-[color:var(--dk-text-3)]">
-        DK Technologies · Candidate assessment · LYNE is used here as a fictional scenario.
+        DKS Technologies · Candidate assessment · LYNE is used here as a fictional scenario.
       </footer>
     </div>
   );
@@ -891,9 +891,9 @@ function WorkspaceHeader({
   return (
     <header className="shrink-0 border-b border-white/[0.07] bg-[#0b0c11]/95 backdrop-blur supports-[backdrop-filter]:bg-[#0b0c11]/80">
       <div className="flex h-14 items-center gap-3 px-3 sm:px-4">
-        <div className="shrink-0 sm:hidden" title={`DK Technologies · ${label}`}>
+        <div className="shrink-0 sm:hidden" title={`DKS Technologies · ${label}`}>
           <DkMark className="h-7 w-auto" />
-          <span className="sr-only">DK Technologies, {label}</span>
+          <span className="sr-only">DKS Technologies, {label}</span>
         </div>
         <div className="hidden min-w-0 shrink-0 sm:block sm:max-w-[40vw] lg:max-w-[220px]">
           <DkWordmark sub={label} />
@@ -946,13 +946,13 @@ function ElapsedTimer({ startedMs, offsetMs, suggestedMinutes }: { startedMs: nu
 function SaveIndicator({ state, savedAt, onRetry }: { state: SaveState; savedAt: string | null; onRetry: () => void }) {
   if (state === 'offline') {
     return (
-      <button onClick={onRetry} className="hidden sm:flex items-center gap-1.5 text-[12.5px] text-[color:var(--dk-warn)] hover:underline" title="Saved in this browser. Click to retry saving to DK Technologies.">
+      <button onClick={onRetry} className="hidden sm:flex items-center gap-1.5 text-[12.5px] text-[color:var(--dk-warn)] hover:underline" title="Saved in this browser. Click to retry saving to DKS Technologies.">
         <CloudOff className="h-4 w-4" aria-hidden="true" /> Saved on this device
       </button>
     );
   }
   return (
-    <div className="hidden sm:flex items-center gap-1.5 text-[12.5px] text-[color:var(--dk-text-3)]" title={savedAt ? `Last saved to DK Technologies at ${timeOfDay(savedAt)}` : undefined}>
+    <div className="hidden sm:flex items-center gap-1.5 text-[12.5px] text-[color:var(--dk-text-3)]" title={savedAt ? `Last saved to DKS Technologies at ${timeOfDay(savedAt)}` : undefined}>
       {state === 'saved' ? <Check className="h-4 w-4 text-[color:var(--dk-pass)]" aria-hidden="true" /> : <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />}
       <span className="hidden md:inline">{state === 'saved' ? (savedAt ? `Saved ${timeOfDay(savedAt)}` : 'Saved') : 'Saving…'}</span>
     </div>
@@ -1264,7 +1264,7 @@ function ConsolePane(p: LevelProps & { autoHeight?: boolean }) {
             <ul className="space-y-1.5">
               {checks.map((c) => <CheckRow key={c.id} check={c} />)}
             </ul>
-            <p className="mt-3 px-1 text-[11.5px] text-[color:var(--dk-text-3)]">Ran at {timeOfDay(run.ranAt)} on the DK Technologies test runner.</p>
+            <p className="mt-3 px-1 text-[11.5px] text-[color:var(--dk-text-3)]">Ran at {timeOfDay(run.ranAt)} on the DKS Technologies test runner.</p>
           </div>
         ) : (
           <div className="p-5">
@@ -1467,7 +1467,7 @@ function SubmitDialog({
       open={open}
       onOpenChange={onOpenChange}
       title="Submit your assessment"
-      description="This sends both levels and both written responses to DK Technologies in one go. After submitting you cannot make changes."
+      description="This sends both levels and both written responses to DKS Technologies in one go. After submitting you cannot make changes."
     >
       <ul className="space-y-2">
         {items.map((it) => (
@@ -1486,7 +1486,7 @@ function SubmitDialog({
         ))}
       </ul>
       <p className="mt-4 text-[12.5px] leading-relaxed text-[color:var(--dk-text-3)]">
-        Your code is tested again on the server exactly as submitted. You will get a receipt; results are reviewed by DK Technologies and are not shown here.
+        Your code is tested again on the server exactly as submitted. You will get a receipt; results are reviewed by DKS Technologies and are not shown here.
       </p>
       {error ? <p className="mt-3 text-[13px] text-[color:var(--dk-fail)]" role="alert">{error}</p> : null}
       <div className="mt-5 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
@@ -1547,7 +1547,7 @@ function ReceiptScreen({ receipt, startedAt }: { receipt: Receipt; startedAt?: s
             </div>
           </div>
 
-          <h2 className="mt-8 text-[12px] font-semibold uppercase tracking-wider text-[color:var(--dk-text-3)]">What DK Technologies received from {receipt.candidateLabel}</h2>
+          <h2 className="mt-8 text-[12px] font-semibold uppercase tracking-wider text-[color:var(--dk-text-3)]">What DKS Technologies received from {receipt.candidateLabel}</h2>
           <ul className="mt-3 divide-y divide-white/[0.06] rounded-xl border border-white/[0.08]">
             {receipt.received.map((r) => (
               <li key={r.item} className="flex items-center gap-3 px-4 py-3">
@@ -1560,7 +1560,7 @@ function ReceiptScreen({ receipt, startedAt }: { receipt: Receipt; startedAt?: s
           </ul>
 
           <p className="mt-7 text-[13.5px] leading-relaxed text-[color:var(--dk-text-2)]">
-            That’s everything. You don’t need to download, save or email anything, and you can close this tab. DK Technologies will follow up with you directly.
+            That’s everything. You don’t need to download, save or email anything, and you can close this tab. DKS Technologies will follow up with you directly.
           </p>
         </div>
         <p className="mt-6 text-center text-[12px] text-[color:var(--dk-text-3)]">

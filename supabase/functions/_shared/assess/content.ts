@@ -1,5 +1,5 @@
 /**
- * DK Technologies — QA & Reliability Specialist assessment: the PUBLIC content.
+ * DKS Technologies — QA & Reliability Specialist assessment: the PUBLIC content.
  *
  * Everything in this file is shown to candidates (problem statements, evidence,
  * starter code, check names, writing expectations). Scoring weights, rubric

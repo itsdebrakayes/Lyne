@@ -40,7 +40,7 @@ import MobileNotFound from './pages/mobile/MobileNotFound';
 // can never prevent the public marketing and legal pages from starting.
 const Account = React.lazy(() => import('./pages/Account'));
 const StopTexts = React.lazy(() => import('./pages/StopTexts'));
-/* DK Technologies hiring assessment. Unlisted: not in the nav, footer or
+/* DKS Technologies hiring assessment. Unlisted: not in the nav, footer or
    sitemap, served with noindex, and removed once hiring for the round is done. */
 const AssessCandidate = React.lazy(() => import('./pages/assess/Candidate'));
 const AssessReview = React.lazy(() => import('./pages/assess/Review'));

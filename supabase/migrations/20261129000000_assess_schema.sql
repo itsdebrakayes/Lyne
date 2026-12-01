@@ -1,4 +1,4 @@
--- DK Technologies hiring assessment: private storage.
+-- DKS Technologies hiring assessment: private storage.
 --
 -- Lives in its own schema, which is NOT in the API's exposed schemas, and every
 -- privilege is revoked from anon and authenticated: the only way in is the
