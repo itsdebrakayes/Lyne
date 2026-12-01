@@ -71,7 +71,7 @@ function receiptCode(): string {
   const alphabet = "23456789ABCDEFGHJKMNPQRSTUVWXYZ";
   const b = crypto.getRandomValues(new Uint8Array(8));
   const chars = Array.from(b, (x) => alphabet[x % alphabet.length]).join("");
-  return `DKT-${chars.slice(0, 4)}-${chars.slice(4)}`;
+  return `DKS-${chars.slice(0, 4)}-${chars.slice(4)}`;
 }
 const iso = (d: unknown) => (d instanceof Date ? d.toISOString() : d === null || d === undefined ? null : String(d));
 const num = (v: unknown) => (v === null || v === undefined ? null : Number(v));
