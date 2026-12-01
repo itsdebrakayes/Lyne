@@ -2,7 +2,7 @@ import * as React from 'react';
 import { Toaster } from '@/components/ui/toaster';
 import { Toaster as Sonner } from '@/components/ui/sonner';
 import { TooltipProvider } from '@/components/ui/tooltip';
-import { BrowserRouter, Routes, Route } from 'react-router-dom';
+import { BrowserRouter, Routes, Route, useLocation } from 'react-router-dom';
 import { ThemeProvider } from 'next-themes';
 import { ResponsivePage } from './components/ResponsivePage';
 import { CookieConsent } from './components/lyne/CookieConsent';
@@ -40,6 +40,10 @@ import MobileNotFound from './pages/mobile/MobileNotFound';
 // can never prevent the public marketing and legal pages from starting.
 const Account = React.lazy(() => import('./pages/Account'));
 const StopTexts = React.lazy(() => import('./pages/StopTexts'));
+/* DK Technologies hiring assessment. Unlisted: not in the nav, footer or
+   sitemap, served with noindex, and removed once hiring for the round is done. */
+const AssessCandidate = React.lazy(() => import('./pages/assess/Candidate'));
+const AssessReview = React.lazy(() => import('./pages/assess/Review'));
 const accountPortalConfigured = Boolean(
   import.meta.env.VITE_SUPABASE_URL && import.meta.env.VITE_SUPABASE_ANON_KEY,
 );
@@ -72,6 +76,17 @@ function AccountRoute() {
  * has to make sense read on its own, next to nine competitors, by somebody who
  * has not seen the site. That is also what an answer engine quotes.
  */
+/** The Lyne cookie banner belongs to Lyne pages; the assessment sets no cookies. */
+function LyneConsent() {
+  const { pathname } = useLocation();
+  if (pathname === '/assess' || pathname.startsWith('/assess/')) return null;
+  return <CookieConsent />;
+}
+
+function AssessFallback() {
+  return <div style={{ minHeight: '100vh', background: '#0A0B0F' }} />;
+}
+
 function Seo({
   title, description, path, children,
 }: { title: string; description: string; path: string; children: React.ReactNode }) {
@@ -91,7 +106,7 @@ function App() {
           {/* Before <Routes> on purpose: a keyboard user meets the outstanding
               consent question on their second Tab rather than after the whole
               page. It is positioned at the bottom of the viewport visually. */}
-          <CookieConsent />
+          <LyneConsent />
           <Routes>
             <Route path="/" element={
               <Seo
@@ -181,6 +196,8 @@ function App() {
               path="/account"
               element={<AccountRoute />}
             />
+            <Route path="/assess" element={<React.Suspense fallback={<AssessFallback />}><AssessCandidate /></React.Suspense>} />
+            <Route path="/assess/review" element={<React.Suspense fallback={<AssessFallback />}><AssessReview /></React.Suspense>} />
             <Route path="*" element={<ResponsivePage desktop={<NotFound />} mobile={<MobileNotFound />} />} />
           </Routes>
         </BrowserRouter>

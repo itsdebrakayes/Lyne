@@ -58,6 +58,13 @@ for (const f of tracked) {
   }
 }
 
+/* 3b. The hiring assessment's answers stay out of this public repository. */
+const ASSESS_PRIVATE = [/^supabase\/functions\/assess-api\/private\//, /^supabase\/functions\/_shared\/assess\/harness\.ts$/, /^supabase\/tests\/assess\/acceptance\.py$/];
+for (const f of tracked) if (ASSESS_PRIVATE.some((r) => r.test(f))) {
+  fail('assessment-answers-stay-private', f,
+    `git rm --cached ${f}. This repository is public and ${f} holds assessment answers, hidden tests or grading rules; it lives on the owner's machine and in the deployed function only (README §19).`);
+}
+
 /* 4. umask 077 only inside a subshell (9 Nov 2026 outage: a global umask made 600 files the API could not read). */
 for (const f of tracked.filter((p) => p.endsWith('.sh'))) {
   read(f).split('\n').forEach((line, i) => {

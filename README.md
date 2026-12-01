@@ -179,7 +179,7 @@ A Python container that runs six models on boot and every two hours and writes t
 
 ### Website — `apps/website`
 
-The public marketing site: product information, the organisation quote estimator (`src/lib/pricing.ts`), the Get the app page, and the legal pages. It never touches customer data. Hosted on GoDaddy ([§19](#19-website)).
+The public marketing site: product information, the organisation quote estimator (`src/lib/pricing.ts`), the Get the app page, and the legal pages. It never touches customer data. The one exception to "marketing only" is the unlisted DK Technologies hiring assessment at `/assess`, which talks only to its own Supabase functions and stores invited candidates' names, emails and answers there, never in the Lyne database ([§19](#dk-technologies-hiring-assessment-assess)). Hosted on GoDaddy ([§19](#19-website)).
 
 ---
 
@@ -494,6 +494,42 @@ Everything is in `docs/launch/`. In short:
 - GoDaddy builds each new `production` commit as a **preview** automatically. It only goes live when someone clicks **Publish to Live** on the app's page in the GoDaddy Node.js hosting panel.
 
 The organisation **quote estimator** reads one price list, `apps/website/src/lib/pricing.ts`, set by the owner on 17 November 2026 (list prices above the Meeting Deck so a founding-partner discount lands on the deck's figures; the discount is never on the site): Lyne Branch (1 location, US$6,000 a month, US$72,000 a year, implementation from US$15,000), Lyne Operations (up to 5, US$15,800 / US$189,600, from US$50,000), Lyne Executive (up to 10, US$31,000 / US$372,000, from US$125,000), and Government / Enterprise (11 or more) as a custom contract. Yearly is twelve monthly payments with no annual discount, so the site shows no "save by paying annually" figure, and implementation is always shown as "from". Like slide 13, the estimator also shows the first-year total (twelve monthly payments plus implementation), the price per location per month, and the deck's exclusions (training, taxes, messaging, hardware, travel, integrations, additional services). Government / Enterprise shows only "Custom" and "Contact us to get started": sales' internal formula for it is kept out of the code on purpose, because everything in `pricing.ts` ships to visitors' browsers. The desktop and mobile pages (`src/pages/JoinUs.tsx`, `src/pages/mobile/MobileJoinUs.tsx`) only display it. Store links are in `src/lib/mobileRelease.ts` (both are live: Google Play since October 2026, the App Store since 16 November 2026) and every download control goes to `/get-the-app`. Legal text appears both on the site and in the app (`apps/mobile/src/lib/legalContent.ts`); keep the two in step with `legal/`.
+
+### DK Technologies hiring assessment (`/assess`)
+
+The QA & Reliability Specialist assessment: candidates work at `uselyne.com/assess`, the reviewer at `uselyne.com/assess/review`. Neither page is linked from the site; both send `noindex` (a meta tag, plus an `X-Robots-Tag` header from `godaddy-server.mjs`) and show no cookie banner. The scenario product is called LYNE, but every record in it is invented.
+
+**Where it lives.**
+
+- Pages: `apps/website/src/pages/assess/`. The editor is CodeMirror. `api.ts` talks to `VITE_ASSESS_API_URL`, or to the live function when that is unset.
+- Functions: `supabase/functions/assess-api` (everything the pages call) and `supabase/functions/assess-run` (runs candidate code). Shared code is in `supabase/functions/_shared/assess/`.
+- Data: the private `assess` schema in Supabase project `edavcmrruwxnmzktvwoz`, created by the four `supabase/migrations/*_assess_*.sql` migrations. Row-level security is on with no policies, so only the functions (through `SUPABASE_DB_URL`) can read it. Nothing here touches the Lyne MySQL database.
+- `_shared/assess/content.ts` is what candidates may see: the tasks, starter code, public test titles and timing.
+- **Not in this repository** (it is public): `assess-api/private/` (weights, rubric, answer key, integrity rules, grading prompt), `_shared/assess/harness.ts` (the hidden tests) and `supabase/tests/assess/acceptance.py` (which holds reference solutions). `.gitignore` keeps them out and `repo-checks.mjs` fails if one is ever tracked. They live in the owner's main checkout at those paths and in the deployed functions; if the local copy is lost, download the deployed source (Supabase dashboard, Edge Functions, or the Supabase MCP `get_edge_function`). The API only returns them to a signed-in reviewer, and the website bundle holds none of them.
+
+**Signing in.** There are no candidate accounts. The reviewer adds each candidate (name and email) on the dashboard's **Invitations** tab; the app sends no email, so the reviewer sends the link. A candidate types their name and email:
+
+- The email must match an active invitation exactly (case aside). The name is loose: the first word must match (or be a 3+ letter start of it) and every other typed word must start an invited word, so "Ana Lee" matches "Ana-Maria Lee".
+- One session per invitation. Signing in again, on any device, continues the same session and timer.
+- Turning an invitation off stops new sign-ins; a browser already signed in keeps working, so a candidate mid-test is never locked out.
+- Ten refused attempts for one email in 15 minutes locks that email for the rest of the window.
+
+When the email and name belong to a reviewer, a password field appears instead. Reviewer passwords are PBKDF2 (210,000 iterations), at least 12 characters, and a reviewer session lasts 12 hours. A reviewer account is created in SQL with a one-time setup link: insert into `assess.reviewers` with `setup_token_hash = sha256('setup:' || token)` and an expiry, then open `/assess/review#setup=<token>` and choose the password there. The token works once. Never put a reviewer password in a file, commit or chat.
+
+**Scoring.** 60 technical points (Level 1 = 33, Level 2 = 27), scored automatically by running the candidate's code against the private tests, plus 20 for the QA notes and 20 for the runbook. Written answers are graded by Claude (`claude-opus-5-5`) when the `ANTHROPIC_API_KEY` secret is set on `assess-api`; without it they stay "pending" and the reviewer grades them by hand on the dashboard. The reviewer can change a written grade or exclude a submission from its cohort; submissions and grades are append-only, so every earlier version is kept. The curve is `raw + 0.20 × (raw − cohort mean)`, clamped to 0–100, over the included, fully graded submissions of one cohort; it is provisional until the reviewer finalises the cohort. A lone submission keeps its raw score.
+
+**Running code.** `assess-run` executes candidate JavaScript in QuickJS compiled to WebAssembly: no network, no file system, a fresh context for every test, 250 ms per call, 1.2 s per run and 32 MB of memory, inside a WebAssembly heap capped at 64 MB that is replaced when it grows or breaks. Only `assess-api` can call it: it sends a header derived from `SUPABASE_DB_URL`, which both functions already have.
+
+**Integrity.** Pasting into the code editors is blocked with a message; copying and pasting within the candidate's own code still works. The page records how code was entered and the server checks that against what was submitted, by rules kept in the private files. The result only raises flags for the reviewer ("review" or "strong"); it never changes a score or stops a submission. Written answers may use AI help.
+
+**Rules for changing it.**
+
+- A Supabase function must read the request body before it replies, or the hosted platform drops the response. `assess-api`'s router does this for every request; keep it.
+- Deploy from the owner's main checkout (the only place the private files are) with `supabase functions deploy assess-api --project-ref edavcmrruwxnmzktvwoz --no-verify-jwt` and the same for `assess-run`, or with the Supabase MCP `deploy_edge_function`. The website change goes out through the normal GoDaddy publish.
+- Apply migrations by hand, as for the main database.
+- After changing anything, run `python3 supabase/tests/assess/acceptance.py <api-url> <setup-token>` against a reviewer setup token made for the test (an `@example.test` reviewer), then run `supabase/tests/assess/clean-synthetic.sql` to remove every synthetic row. Real candidates are never `is_test`, so the clean-up cannot touch them.
+
+**After hiring.** To delete candidate data, `truncate` the `assess` data tables (the append-only triggers block row updates and deletes, not `truncate`). To remove the assessment completely, drop the `assess` schema, delete both functions, and remove the `/assess` routes from `App.tsx`.
 
 ---
 

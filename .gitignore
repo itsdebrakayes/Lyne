@@ -99,6 +99,13 @@ research/
 outputs/
 _local/
 
+# The hiring assessment's answer key, hidden tests, grading rules and reference
+# solutions. This repository is public, so they live only on the owner's machine
+# and in the deployed Supabase functions (README §19). Checked by repo-checks.mjs.
+supabase/functions/assess-api/private/
+supabase/functions/_shared/assess/harness.ts
+supabase/tests/assess/acceptance.py
+
 # Office lock files
 ~$*
 
