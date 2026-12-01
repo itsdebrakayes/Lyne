@@ -59,7 +59,11 @@ for (const f of tracked) {
 }
 
 /* 3b. The hiring assessment's answers stay out of this public repository. */
-const ASSESS_PRIVATE = [/^supabase\/functions\/assess-api\/private\//, /^supabase\/functions\/_shared\/assess\/harness\.ts$/, /^supabase\/tests\/assess\/acceptance\.py$/];
+const ASSESS_PRIVATE = [
+  /^supabase\/functions\/assess-api\/private\//, /^supabase\/functions\/_shared\/assess\/harness\.ts$/, /^supabase\/tests\/assess\/acceptance\.py$/,
+  /^supabase\/functions\/_shared\/assess\/grader\.ts$/,
+  /^supabase\/functions\/assess-impl-api\/private\//, /^supabase\/functions\/_shared\/impl\/harness\.ts$/, /^supabase\/tests\/assess\/impl_acceptance\.py$/,
+];
 for (const f of tracked) if (ASSESS_PRIVATE.some((r) => r.test(f))) {
   fail('assessment-answers-stay-private', f,
     `git rm --cached ${f}. This repository is public and ${f} holds assessment answers, hidden tests or grading rules; it lives on the owner's machine and in the deployed function only (README §19).`);

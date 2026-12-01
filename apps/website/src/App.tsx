@@ -44,6 +44,8 @@ const StopTexts = React.lazy(() => import('./pages/StopTexts'));
    sitemap, served with noindex, and removed once hiring for the round is done. */
 const AssessCandidate = React.lazy(() => import('./pages/assess/Candidate'));
 const AssessReview = React.lazy(() => import('./pages/assess/Review'));
+const ImplementationCandidate = React.lazy(() => import('./pages/assess/implementation/Candidate'));
+const ImplementationReview = React.lazy(() => import('./pages/assess/implementation/Review'));
 const accountPortalConfigured = Boolean(
   import.meta.env.VITE_SUPABASE_URL && import.meta.env.VITE_SUPABASE_ANON_KEY,
 );
@@ -198,6 +200,8 @@ function App() {
             />
             <Route path="/assess" element={<React.Suspense fallback={<AssessFallback />}><AssessCandidate /></React.Suspense>} />
             <Route path="/assess/review" element={<React.Suspense fallback={<AssessFallback />}><AssessReview /></React.Suspense>} />
+            <Route path="/assess/implementation" element={<React.Suspense fallback={<AssessFallback />}><ImplementationCandidate /></React.Suspense>} />
+            <Route path="/assess/implementation/review" element={<React.Suspense fallback={<AssessFallback />}><ImplementationReview /></React.Suspense>} />
             <Route path="*" element={<ResponsivePage desktop={<NotFound />} mobile={<MobileNotFound />} />} />
           </Routes>
         </BrowserRouter>

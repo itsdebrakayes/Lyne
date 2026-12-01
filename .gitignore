@@ -105,6 +105,10 @@ _local/
 supabase/functions/assess-api/private/
 supabase/functions/_shared/assess/harness.ts
 supabase/tests/assess/acceptance.py
+supabase/functions/_shared/assess/grader.ts
+supabase/functions/assess-impl-api/private/
+supabase/functions/_shared/impl/harness.ts
+supabase/tests/assess/impl_acceptance.py
 
 # Office lock files
 ~$*
