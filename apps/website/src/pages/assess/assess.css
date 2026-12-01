@@ -259,7 +259,7 @@
 .dkt .cm-editor.cm-focused { outline: none; box-shadow: inset 0 0 0 1px rgba(138, 79, 208, 0.55); }
 .dkt .cm-content:focus-visible { outline: none; }
 .dkt .cm-scroller { font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13.5px; line-height: 1.65; font-variant-ligatures: none; font-feature-settings: 'liga' 0, 'calt' 0; }
-.dkt .cm-gutters { background: transparent; border-right: 1px solid var(--dk-line); color: #5d6178; }
+.dkt .cm-gutters { background: #0d0e14; border-right: 1px solid var(--dk-line); color: #5d6178; }
 .dkt .cm-activeLineGutter { background: rgba(138, 79, 208, 0.12); color: #c9b5ff; }
 .dkt .cm-activeLine { background: rgba(255, 255, 255, 0.03); }
 .dkt .cm-cursor, .dkt .cm-dropCursor { border-left-color: var(--dk-glow); border-left-width: 2px; }

@@ -179,7 +179,7 @@ A Python container that runs six models on boot and every two hours and writes t
 
 ### Website — `apps/website`
 
-The public marketing site: product information, the organisation quote estimator (`src/lib/pricing.ts`), the Get the app page, and the legal pages. It never touches customer data. The one exception to "marketing only" is the unlisted DKS Technologies hiring assessment at `/assess`, which talks only to its own Supabase functions and stores invited candidates' names, emails and answers there, never in the Lyne database ([§19](#dk-technologies-hiring-assessment-assess)). Hosted on GoDaddy ([§19](#19-website)).
+The public marketing site: product information, the organisation quote estimator (`src/lib/pricing.ts`), the Get the app page, and the legal pages. It never touches customer data. The one exception to "marketing only" is the unlisted DKS Technologies hiring assessments at `/assess` and `/assess/implementation`, which talk only to their own Supabase functions and store invited candidates' names, emails and answers there, never in the Lyne database ([§19](#dks-technologies-hiring-assessment-assess)). Hosted on GoDaddy ([§19](#19-website)).
 
 ---
 
@@ -502,10 +502,10 @@ The QA & Reliability Specialist assessment: candidates work at `uselyne.com/asse
 **Where it lives.**
 
 - Pages: `apps/website/src/pages/assess/`. The editor is CodeMirror. `api.ts` talks to `VITE_ASSESS_API_URL`, or to the live function when that is unset.
-- Functions: `supabase/functions/assess-api` (everything the pages call) and `supabase/functions/assess-run` (runs candidate code). Shared code is in `supabase/functions/_shared/assess/`.
+- Functions: `supabase/functions/assess-api` (everything the pages call) and `supabase/functions/assess-run` (runs candidate code). Shared code is in `supabase/functions/_shared/assess/`: `server.ts` (database, sign-in, replies), `sandbox.ts` (the QuickJS sandbox) and `grader.ts` (model grading), all three also used by the implementation assessment below.
 - Data: the private `assess` schema in Supabase project `edavcmrruwxnmzktvwoz`, created by the four `supabase/migrations/*_assess_*.sql` migrations. Row-level security is on with no policies, so only the functions (through `SUPABASE_DB_URL`) can read it. Nothing here touches the Lyne MySQL database.
 - `_shared/assess/content.ts` is what candidates may see: the tasks, starter code, public test titles and timing.
-- **Not in this repository** (it is public): `assess-api/private/` (weights, rubric, answer key, integrity rules, grading prompt), `_shared/assess/harness.ts` (the hidden tests) and `supabase/tests/assess/acceptance.py` (which holds reference solutions). `.gitignore` keeps them out and `repo-checks.mjs` fails if one is ever tracked. They live in the owner's main checkout at those paths and in the deployed functions; if the local copy is lost, download the deployed source (Supabase dashboard, Edge Functions, or the Supabase MCP `get_edge_function`). The API only returns them to a signed-in reviewer, and the website bundle holds none of them.
+- **Not in this repository** (it is public): `assess-api/private/` (weights, rubric, answer key, integrity rules), `_shared/assess/grader.ts` (the grading prompt), `_shared/assess/harness.ts` (the hidden tests) and `supabase/tests/assess/acceptance.py` (which holds reference solutions). `.gitignore` keeps them out and `repo-checks.mjs` fails if one is ever tracked. They live in the owner's main checkout at those paths and in the deployed functions; if the local copy is lost, download the deployed source (Supabase dashboard, Edge Functions, or the Supabase MCP `get_edge_function`). The API only returns them to a signed-in reviewer, and the website bundle holds none of them.
 
 **Signing in.** There are no candidate accounts. The reviewer adds each candidate (name and email) on the dashboard's **Invitations** tab; the app sends no email, so the reviewer sends the link. A candidate types their name and email:
 
@@ -530,6 +530,31 @@ When the email and name belong to a reviewer, a password field appears instead. 
 - After changing anything, run `python3 supabase/tests/assess/acceptance.py <api-url> <setup-token>` against a reviewer setup token made for the test (an `@example.test` reviewer), then run `supabase/tests/assess/clean-synthetic.sql` to remove every synthetic row. Real candidates are never `is_test`, so the clean-up cannot touch them.
 
 **After hiring.** To delete candidate data, `truncate` the `assess` data tables (the append-only triggers block row updates and deletes, not `truncate`). To remove the assessment completely, drop the `assess` schema, delete both functions, and remove the `/assess` routes from `App.tsx`.
+
+### Software Implementation Specialist assessment (`/assess/implementation`)
+
+A second, separate assessment for the LYNE pilot implementation team, taken after the interview: candidates at `uselyne.com/assess/implementation`, the reviewer at `uselyne.com/assess/implementation/review`. Same layout, sign-in, timer, autosave, receipt and reviewer accounts as the QA assessment above; its own invitations, sessions, scores and answer key. One continuous story: Lignum Bank (fictional) adds a second branch, Harbourside, to the pilot.
+
+**What the candidate does.** Suggested 45 minutes; the timer is shown and nobody is locked out, and elapsed time is recorded separately from the score.
+
+- Level 1 A, branch setup (9 min): fix `harbourside.js` so Teller and Loans join, call and complete at the right counters and the lobby display shows them, without touching the shared `routing.js`.
+- Level 1 B, triage (6 min): five support tickets; write the shared symptom, the impact and the first check.
+- Level 2 A, incident fix (10 min): logs and a failing supplied check; one small patch to `calls.js`, a regression test in `loans.test.js`, and the before and after runs.
+- Level 2 B, offline cutover (15 min): five editable sections of `branch-edge.js` and a branch simulator (drop and restore the internet, restart the edge, advance the clock). It passes when joining, calling and completing keep working offline, the display updates locally, a restart keeps tickets, every held event reaches the cloud exactly once, and the branch does not switch back too early.
+- Handoff (5 min): a short note to the next person.
+
+Code is typed into the editors (paste from outside the page is refused, as in the QA assessment); written answers accept paste.
+
+**Scoring, out of 100.** Branch setup and acceptance 25 (Level 1 A checks), incident diagnosis and repair 30 (Level 2 A checks 17, before-and-after runs 3, triage 10), local continuity and safe recovery 35 (Level 2 B checks), handoff and reasoning 10. Each check earns its share of its weight, so verified partial results count. Triage (three areas) and the handoff (four areas) are scored 0 to 4 per area like the QA written answers: by Claude, three readings and the median, when `ANTHROPIC_API_KEY` is set on `assess-impl-api`, otherwise by the reviewer by hand. The total stays blank until both are graded. A reviewer can adjust any area by up to 5 points with a written reason (at least 10 characters); the newest adjustment per area counts, the area never leaves 0 to its maximum, and every adjustment is kept. There is no curve.
+
+**Where it lives.**
+
+- Pages: `apps/website/src/pages/assess/implementation/`, built from the same parts as the QA pages (`kit.tsx`, `reviewKit.tsx`, `candidateState.ts`, `reviewSession.ts`). `implementation/api.ts` talks to `VITE_ASSESS_IMPL_API_URL`, or to the live function when that is unset.
+- Functions: `assess-impl-api` (everything the pages call) and `assess-impl-run` (runs candidate code and the simulator in the shared QuickJS sandbox, called only by `assess-impl-api` with the same internal header). Candidate-visible content is `_shared/impl/content.ts`.
+- Data: the private `assess_impl` schema, created by `supabase/migrations/20261201000000_assess_impl_schema.sql`, locked down like `assess`. Reviewer accounts and sign-in sessions stay in `assess`, so one reviewer login works on both dashboards.
+- **Not in this repository:** `assess-impl-api/private/` (weights, rubric, answer key), `_shared/impl/harness.ts` (the checks, the simulator and the reference fixes) and `supabase/tests/assess/impl_acceptance.py`. Same rules as the QA private files: `.gitignore` and `repo-checks.mjs` keep them out, and they are deployed from the owner's machine.
+
+**Running it.** Apply the migration by hand, deploy both functions with `--no-verify-jwt` from the checkout that holds the private files, and set `ANTHROPIC_API_KEY` on `assess-impl-api` for automatic grading. After a change, run `python3 supabase/tests/assess/impl_acceptance.py <api-url> <reviewer.json> [local-db-url]` with an `@example.test` reviewer's `{"email", "password"}` in a file outside the repository, then `supabase/tests/assess/clean-synthetic-impl.sql` (and `clean-synthetic.sql` for the reviewer's sign-in sessions). To remove it, drop the `assess_impl` schema, delete both functions and remove the `/assess/implementation` routes from `App.tsx`.
 
 ---
 

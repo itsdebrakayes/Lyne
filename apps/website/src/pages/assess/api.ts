@@ -1,7 +1,9 @@
 /**
- * Client for the DKS Technologies assessment API (Supabase Edge Function
- * `assess-api`). The candidate pages and the reviewer dashboard both talk to it;
- * neither holds any grading logic. Everything authoritative happens on the server.
+ * Clients for the DKS Technologies assessment APIs (Supabase Edge Functions
+ * `assess-api` for QA & Reliability, `assess-impl-api` for Software
+ * Implementation Specialist). The candidate pages and reviewer dashboards talk to
+ * them; none holds any grading logic. Everything authoritative happens on the
+ * server. Reviewer accounts and sessions are shared by both.
  */
 
 /** Where the reviewer's session token lives: this tab only, gone when it closes. */
@@ -33,37 +35,42 @@ export class ApiError extends Error {
   }
 }
 
-export async function api<T>(
-  method: 'GET' | 'POST' | 'PUT',
-  path: string,
-  opts: { body?: unknown; token?: string | null; keepalive?: boolean; signal?: AbortSignal } = {},
-): Promise<T> {
-  let res: Response;
-  try {
-    res = await fetch(ASSESS_API + path, {
-      method,
-      headers: {
-        ...(opts.body !== undefined ? { 'Content-Type': 'application/json' } : {}),
-        ...(opts.token ? { Authorization: `Bearer ${opts.token}` } : {}),
-      },
-      body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
-      keepalive: opts.keepalive,
-      signal: opts.signal,
-      cache: 'no-store',
-    });
-  } catch {
-    throw new ApiError(0, 'Could not reach the assessment server. Check your connection; your work is kept on this device.');
-  }
-  const text = await res.text();
-  let data: Record<string, unknown> | null = null;
-  try {
-    data = text ? JSON.parse(text) : null;
-  } catch {
-    data = null;
-  }
-  if (!res.ok) throw new ApiError(res.status, String(data?.error ?? `Request failed (${res.status}).`), data ?? {});
-  return data as T;
+export type ApiMethod = 'GET' | 'POST' | 'PUT';
+export type ApiOptions = { body?: unknown; token?: string | null; keepalive?: boolean; signal?: AbortSignal };
+export type Api = <T>(method: ApiMethod, path: string, opts?: ApiOptions) => Promise<T>;
+
+/** A client for one assessment backend. Each assessment has its own function and base URL. */
+export function createApi(base: string): Api {
+  return async function call<T>(method: ApiMethod, path: string, opts: ApiOptions = {}): Promise<T> {
+    let res: Response;
+    try {
+      res = await fetch(base + path, {
+        method,
+        headers: {
+          ...(opts.body !== undefined ? { 'Content-Type': 'application/json' } : {}),
+          ...(opts.token ? { Authorization: `Bearer ${opts.token}` } : {}),
+        },
+        body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
+        keepalive: opts.keepalive,
+        signal: opts.signal,
+        cache: 'no-store',
+      });
+    } catch {
+      throw new ApiError(0, 'Could not reach the assessment server. Check your connection; your work is kept on this device.');
+    }
+    const text = await res.text();
+    let data: Record<string, unknown> | null = null;
+    try {
+      data = text ? JSON.parse(text) : null;
+    } catch {
+      data = null;
+    }
+    if (!res.ok) throw new ApiError(res.status, String(data?.error ?? `Request failed (${res.status}).`), data ?? {});
+    return data as T;
+  };
 }
+
+export const api = createApi(ASSESS_API);
 
 /** URL-safe random id. 32 bytes gives a 43-character session key. */
 export function randomId(bytes = 16): string {
