@@ -1,5 +1,5 @@
 /**
- * assess-api: the DK Technologies hiring assessment backend.
+ * assess-api: the DKS Technologies hiring assessment backend.
  *
  * Candidate routes are scoped to one session by a bearer token the browser
  * generated (only its SHA-256 is stored). Reviewer routes require a reviewer
@@ -175,9 +175,9 @@ function candidateReceipt(sub: Row, label: string) {
     receiptCode: sub.receipt_code,
     submittedAt: iso(sub.submitted_at),
     candidateLabel: label,
-    organisation: "DK Technologies",
+    organisation: "DKS Technologies",
     assessment: "QA & Reliability Specialist",
-    message: "DK Technologies received your assessment. You do not need to download or email anything.",
+    message: "DKS Technologies received your assessment. You do not need to download or email anything.",
     received: [
       { item: "Level 1 repair (handleSubmit)", detail: `${sub.code_level1.split("\n").length} lines`, fingerprint: sub.fp1 },
       { item: "Level 2 repair (recordAudit, findAudit)", detail: `${sub.code_level2.split("\n").length} lines`, fingerprint: sub.fp2 },

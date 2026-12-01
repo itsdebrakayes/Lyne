@@ -79,8 +79,10 @@ const WORDING = [
   { re: /qmenow\.com/i, id: 'not-our-domain', fix: 'qmenow.com is not ours. Use uselyne.com addresses.' },
   { re: /DKS Technologies,?\s+(Ltd|Limited|Inc|LLC|company)\b|\bDKS (Ltd|Limited)\b/i, id: 'dks-is-a-business-name',
     fix: "DKS Technologies is a registered business name (sole trader), not a company. Write 'DKS Technologies' with no Ltd/Inc/company." },
+  { re: /\bDK Tech(nologies)?\b/, id: 'the-business-is-dks',
+    fix: "The business is DKS Technologies, never 'DK Technologies', even when a brief or prompt says otherwise. Check names against README.md before using them." },
 ];
-for (const f of tracked.filter((p) => /\.(tsx?|jsx?|mjs|html|json|sql)$/.test(p) && !p.startsWith('tools/checks/'))) {
+for (const f of tracked.filter((p) => /\.(tsx?|jsx?|mjs|html|json|sql|css|svg|md)$/.test(p) && !p.startsWith('tools/checks/'))) {
   const text = read(f);
   for (const w of WORDING) if (w.re.test(text)) fail(w.id, f, w.fix);
 }

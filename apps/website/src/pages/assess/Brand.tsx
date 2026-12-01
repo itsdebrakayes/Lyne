@@ -12,7 +12,7 @@ export function DkWordmark({ sub }: { sub?: string }) {
     <div className="flex items-center gap-3 min-w-0">
       <DkMark className="h-7 w-auto shrink-0" />
       <div className="min-w-0 leading-tight">
-        <div className="font-display font-semibold text-[15px] text-white tracking-tight whitespace-nowrap">DK Technologies</div>
+        <div className="font-display font-semibold text-[15px] text-white tracking-tight whitespace-nowrap">DKS Technologies</div>
         {sub ? <div className="text-[11.5px] text-[color:var(--dk-text-3)] truncate">{sub}</div> : null}
       </div>
     </div>
@@ -46,7 +46,7 @@ export function Pill({ tone = 'neutral', children, className = '' }: { tone?: To
   );
 }
 
-/** Accessible modal (focus trap, Escape, labelled) in the DK style. */
+/** Accessible modal (focus trap, Escape, labelled) in the DKS style. */
 export function Modal({
   open,
   onOpenChange,

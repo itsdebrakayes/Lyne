@@ -1,4 +1,4 @@
--- Input-integrity evidence for the DK Technologies assessment.
+-- Input-integrity evidence for the DKS Technologies assessment.
 --
 -- The candidate's browser counts blocked pastes, text that arrived without key
 -- presses, script-generated events, typing rhythm and pointer movement. The

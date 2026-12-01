@@ -1,5 +1,5 @@
 /**
- * Client for the DK Technologies assessment API (Supabase Edge Function
+ * Client for the DKS Technologies assessment API (Supabase Edge Function
  * `assess-api`). The candidate pages and the reviewer dashboard both talk to it;
  * neither holds any grading logic. Everything authoritative happens on the server.
  */

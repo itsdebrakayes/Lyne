@@ -17,7 +17,7 @@
  */
 import type { IntegrityCounts, Moments } from './api';
 
-export const COPY_NOTICE = 'Copying is turned off in the DK Technologies assessment. Type your work in the assessment page.';
+export const COPY_NOTICE = 'Copying is turned off in the DKS Technologies assessment. Type your work in the assessment page.';
 
 const GAP_LIMIT_MS = 1500;
 const FAST_GAP_MS = 35;

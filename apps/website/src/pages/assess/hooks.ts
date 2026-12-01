@@ -2,7 +2,7 @@ import * as React from 'react';
 import faviconUrl from './assets/dk-favicon.svg';
 
 /**
- * Makes the tab say DK Technologies (title and icon), loads the DK fonts, and
+ * Makes the tab say DKS Technologies (title and icon), loads the DKS fonts, and
  * marks the page noindex. Everything is restored on unmount so client-side
  * navigation back to a Lyne page shows Lyne again.
  */
