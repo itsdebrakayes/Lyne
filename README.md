@@ -525,7 +525,7 @@ When the email and name belong to a reviewer, a password field appears instead. 
 **Rules for changing it.**
 
 - A Supabase function must read the request body before it replies, or the hosted platform drops the response. `assess-api`'s router does this for every request; keep it.
-- Deploy from the owner's main checkout (the only place the private files are) with `supabase functions deploy assess-api --project-ref edavcmrruwxnmzktvwoz --no-verify-jwt` and the same for `assess-run`, or with the Supabase MCP `deploy_edge_function`. The website change goes out through the normal GoDaddy publish.
+- Deploy from the owner's main checkout (the only place the private files are) with `npx supabase@2 functions deploy assess-api --project-ref edavcmrruwxnmzktvwoz --no-verify-jwt --use-api` and the same for `assess-run` (and `assess-impl-api`, `assess-impl-run`), or with the Supabase MCP `deploy_edge_function`. Use CLI 2.x with `--use-api`: the Homebrew build here (1.77.9) cannot bundle the QuickJS package the runners use. Sign in first with `supabase login`, which keeps the token in the macOS keychain. The website change goes out through the normal GoDaddy publish.
 - Apply migrations by hand, as for the main database.
 - After changing anything, run `python3 supabase/tests/assess/acceptance.py <api-url> <setup-token>` against a reviewer setup token made for the test (an `@example.test` reviewer), then run `supabase/tests/assess/clean-synthetic.sql` to remove every synthetic row. Real candidates are never `is_test`, so the clean-up cannot touch them.
 
