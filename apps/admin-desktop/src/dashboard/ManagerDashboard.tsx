@@ -25,7 +25,7 @@ import { CalendarDays, MapPin } from 'lucide-react';
 import { Shell as QxShell, Head as QxHead, Pills as QxPills, RefreshIcon as QxRefresh, Freshness, greetingFor } from '@/design/ui';
 import { MgrDataProvider, MgrOverviewQX, mgrTab, MGR_TAB_HEAD } from './qx/MgrTabsQX';
 import { buildMgrData } from './qx/mgrLiveData';
-import { labelFor, makeWindow, rowsIn, shiftDays, today, windowDaysOf } from './dateWindow';
+import { labelFor, makeWindow, rowsIn, shiftDays, today, weeksEnding, windowDaysOf } from './dateWindow';
 import { DateWindowChip } from './DateWindowChip';
 import { ManagerReadinessWorkspace, type ReadinessService } from '../components/dashboard/ReadinessWorkspace';
 import { SessionsWorkspace } from '../components/dashboard/SessionsWorkspace';
@@ -209,6 +209,13 @@ export default function ManagerDashboard() {
     };
   }, [d.servedByHour]);
 
+  /* The eight weeks up to the day being looked at, for the weekly wait columns
+     on Targets. Each is weighted by visits, as the period figures are. */
+  const waitWeeks = useMemo(() => weeksEnding(anchor, 8).map((w) => {
+    const t = periodTotals(rowsIn(summary, w));
+    return { from: w.from, wait: t.achievedWait, visits: t.totalToday };
+  }), [summary, anchor]);
+
   /* Everything the ported manager screens read, mapped from the live layer. */
   const liveData = useMemo(() => buildMgrData({
     periodLabel: win.days > 1 ? labelFor(win) : undefined,
@@ -230,9 +237,10 @@ export default function ManagerDashboard() {
     balking: d.balking,
     todayJoined: totalToday, todayCompleted: completed, todayNoShows: noShows,
     todayLeft: left,
+    waitWeeks,
   }), [branchName, org, d.admin, d.queues, d.presence, windowData.services, d.staff, windowData.staff, d.productivity,
        windowData.hourly, windowData.daily, win, d.effectiveTarget, d.targets, d.branchTargets, d.balking,
-       achievedWait, completed, totalToday, noShows, avgService, left, servedHours]);
+       achievedWait, completed, totalToday, noShows, avgService, left, servedHours, waitWeeks]);
 
 
   /* The manager asks; the supervisor acts. Sending lands in the bell of every

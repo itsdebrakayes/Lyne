@@ -339,6 +339,20 @@
   background: var(--c-ink); opacity: .55; border-radius: 2px; z-index: 1;
 }
 
+/* ── weekly columns against a target ──
+   One column per week, the target drawn across all of them as a dashed line.
+   The line sits on the tracks, so its bottom offset skips the label row under
+   them (16px label + 6px gap) and then climbs the track by --tgt (0 to 1). */
+.qx-tcols { --track: 230px; position: relative; display: flex; align-items: flex-end; gap: 10px; padding-top: 6px; }
+.qx-tcol { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: center; gap: 6px; }
+.qx-tcol .v { height: 16px; font-size: 11px; font-weight: 700; color: var(--c-dim); white-space: nowrap; }
+.qx-tcol .tr { height: var(--track); width: 100%; display: flex; align-items: flex-end; justify-content: center; }
+.qx-tcol .tr i { display: block; width: 58%; max-width: 34px; min-height: 2px; border-radius: 7px 7px 3px 3px; background: var(--c-primary); }
+.qx-tcol .tr i.bad { background: var(--c-bad); }
+.qx-tcol .l { height: 16px; font-size: 11px; font-weight: 600; color: var(--c-faint); white-space: nowrap; }
+.qx-tline { position: absolute; left: 0; right: 0; bottom: calc(22px + var(--track) * var(--tgt, 0)); border-top: 2px dashed var(--c-line-2); pointer-events: none; }
+.qx-legend-sw.line { height: 0; border-radius: 0; background: none; border-top: 2px dashed var(--c-line-2); }
+
 /* ── channel split (two real channels; a donut is wrong for n=2) ── */
 .qx-split { display: flex; flex-direction: column; gap: 14px; }
 .qx-splitbar { display: flex; height: 40px; border-radius: 12px; overflow: hidden; gap: 3px; }
@@ -961,57 +975,61 @@
 .ql-linecard { display: flex; flex-direction: column; }
 
 /* ═══════════════ Supervisor desk assignment ═══════════════
-   AVAILABILITY COLOUR — a deliberate, scoped exception to the two-colour rule.
-   On this board colour answers one question: can I put this person on a desk?
-   That is functional, the way red is, not decorative — so it earns its place.
-     green  free to cover   — drag them anywhere
+   AVAILABILITY COLOUR. On this board colour answers one question: can I put
+   this person on a desk? It stays inside Lyne's own colours:
+     blue   free to cover   — drag them anywhere
      grey   serving         — busy, but fine
      amber  break / due     — NOT available to place
      red    idle with queue — needs you now
-   Nowhere else in the system uses green. */
-.qx { --c-free: #2E7D4F; --c-free-soft: #E4F2E9; }
-.qx[data-theme="dark"] { --c-free: #63C088; --c-free-soft: rgba(99, 192, 136, .16); }
+   Picking someone draws a blue ring round them, so a picked person still
+   shows their own state underneath. */
+.qx { --c-free: var(--c-primary); --c-free-soft: var(--c-primary-soft); }
 
 .qs-pool { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 10px; }
 .qs-person {
-  display: flex; align-items: center; gap: 12px; padding: 12px 14px; border-radius: 16px;
-  border: 1.5px solid var(--c-line-2); background: var(--c-surface); color: var(--c-text);
-  text-align: left; min-height: 68px; width: 100%;
+  display: flex; align-items: center; gap: 11px; padding: 10px 12px 10px 10px; border-radius: 14px;
+  border: 1.5px solid var(--c-line); background: var(--c-surface); color: var(--c-text);
+  text-align: left; min-height: 60px; width: 100%;
 }
-/* the avatars were cramped — bigger, rounder, with room to breathe */
-.qs-person .qx-av { width: 40px; height: 40px; border-radius: 13px; font-size: 12.5px; letter-spacing: .04em; flex: none; }
+.qs-person .qx-av { width: 36px; height: 36px; border-radius: 11px; font-size: 12px; letter-spacing: .04em; flex: none; }
 .qs-person .nm { flex: 1; min-width: 0; }
 .qs-person .nm b { display: block; font-size: 13px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .qs-person .nm small { display: block; font-size: 11.5px; margin-top: 2px; font-weight: 600; }
-.qs-person[aria-pressed="true"] { border-color: var(--c-primary); background: var(--c-primary-soft); box-shadow: 0 0 0 3px var(--c-primary-soft); }
 .qs-person[draggable="true"] { cursor: grab; }
 .qs-person[draggable="true"]:active { cursor: grabbing; }
-.qs-person.is-free { border-color: color-mix(in oklab, var(--c-free) 55%, transparent); background: var(--c-free-soft); }
+.qs-person.is-free { border-color: color-mix(in oklab, var(--c-free) 40%, transparent); background: var(--c-free-soft); }
 .qs-person.is-free .nm small { color: var(--c-free); font-weight: 800; }
 .qs-person.is-serving .nm small { color: var(--c-dim); }
-.qs-person.is-break { border-color: color-mix(in oklab, var(--c-warn) 55%, transparent); background: var(--c-warn-soft); opacity: .96; }
+.qs-person.is-break { border-color: transparent; background: var(--c-warn-soft); opacity: .96; }
 .qs-person.is-break .nm small { color: var(--c-warn); font-weight: 800; }
-.qs-person.is-idle { border-color: var(--c-bad); background: var(--c-bad-soft); }
+.qs-person.is-idle { border-color: transparent; background: var(--c-bad-soft); }
 .qs-person.is-idle .nm small { color: var(--c-bad); font-weight: 800; }
 .qs-person.is-off { opacity: .5; }
 .qs-person:disabled { cursor: not-allowed; }
+.qs-person[aria-pressed="true"] { border-color: var(--c-primary); box-shadow: 0 0 0 2px var(--c-primary); }
 
-/* a wider board: every service, every counter it owns */
-.qs-lane { border-radius: 18px; border: 1px solid var(--c-line); background: var(--c-surface-2); padding: 14px; }
-.qs-lanetop { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; }
-.qs-lanetop .qx-av { width: 32px; height: 32px; border-radius: 11px; font-size: 10.5px; }
+/* One section per line, stacked. Each line's windows sit in one row that
+   scrolls sideways, so a line with twelve windows stays one line tall. The row
+   runs to the section's right edge, which is why the right padding moves
+   from the section onto its header. */
+.qs-lane { border-radius: 16px; border: 1px solid var(--c-line); background: var(--c-surface-2); padding: 14px 0 12px 14px; }
+.qs-lanetop { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; padding-right: 14px; }
+.qs-lane > .qs-desks { padding-right: 14px; }
+.qs-lanetop .qx-av { width: 34px; height: 34px; border-radius: 10px; font-size: 10.5px; background: var(--c-primary); color: var(--c-primary-ink); box-shadow: none; }
 .qs-lanetop b { font-size: 13px; font-weight: 700; }
 .qs-lanetop small { display: block; color: var(--c-dim); font-size: 11.5px; font-weight: 600; }
 .qs-lanetop .qx-chip { margin-left: auto; }
-.qs-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(178px, 1fr)); gap: 10px; }
+.qs-grid { display: flex; gap: 10px; overflow-x: auto; scroll-snap-type: x proximity; padding: 2px 14px 6px 2px; }
+.qs-grid > .qs-slot { flex: 0 0 176px; scroll-snap-align: start; }
 .qs-slot {
-  min-height: 116px; border-radius: 15px; padding: 12px; text-align: left; width: 100%;
+  min-height: 104px; border-radius: 13px; padding: 12px; text-align: left; width: 100%;
   border: 1.5px dashed var(--c-line-2); background: var(--c-surface);
   display: flex; flex-direction: column; gap: 9px; color: var(--c-text);
 }
 .qs-slot.filled { border-style: solid; }
+.qs-slot.filled:not(.alert) { border-color: var(--c-line); }
 .qs-slot.alert { border-color: var(--c-bad); background: var(--c-bad-soft); }
-.qs-slot.drop { border-color: var(--c-primary); background: var(--c-primary-soft); box-shadow: 0 0 0 3px var(--c-primary-soft); }
+.qs-slot.drop { border-color: var(--c-primary); background: var(--c-primary-soft); box-shadow: 0 0 0 2px var(--c-primary); }
 .qs-slot .lbl { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
 .qs-slot .lbl b { font-size: 12.5px; font-weight: 800; letter-spacing: .02em; }
 .qs-slot .lbl small { font-size: 10.5px; font-weight: 700; color: var(--c-faint); }
@@ -1065,9 +1083,9 @@
 .qs-fitcontent { align-self: stretch; display: flex; flex-direction: column; }
 .qs-fitcontent > .qs-boardscroll { flex: 1 1 auto; min-height: 220px; max-height: none; }
 
-.qs-boardscroll { display: flex; flex-direction: column; gap: 16px; max-height: 340px; overflow-y: auto; padding-right: 4px; }
-.qs-boardscroll .qs-desks { grid-template-columns: repeat(auto-fill, minmax(132px, 1fr)); }
-.qs-boardscroll .qs-desk { min-height: 74px; padding: 9px 10px; }
+.qs-boardscroll { display: flex; flex-direction: column; gap: 12px; max-height: 420px; overflow-y: auto; padding-right: 4px; }
+.qs-boardscroll .qs-desks { display: flex; gap: 8px; overflow-x: auto; scroll-snap-type: x proximity; padding: 2px 14px 6px 2px; }
+.qs-boardscroll .qs-desk { flex: 0 0 140px; min-height: 74px; padding: 9px 10px; border-radius: 12px; background: var(--c-surface); scroll-snap-align: start; }
 .qs-boardscroll .nm { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* Every checkbox in the app, not only the list selector below. The native box

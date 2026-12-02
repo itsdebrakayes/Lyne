@@ -259,7 +259,7 @@ Mobile build-time variables (`EXPO_PUBLIC_API_URL`, `EXPO_PUBLIC_SITE_URL`, `EXP
 
 ## 8. Database
 
-**Targets** are set by the executive for the company and refined by a manager for their branch. Every save needs a reason, and each metric that moved is written to `target_changes` (migration 044) with its old and new value; both Targets tabs show that change history (`GET /targets/history`).
+**Targets** are set by the executive for the company and refined by a manager for their branch. Every save needs a reason, and each metric that moved is written to `target_changes` (migration 044) with its old and new value; both Targets tabs show that change history (`GET /targets/history`). The manager's Targets tab opens with one card per target (where the branch is, the number it is held to, met or not) and closes with the last eight weeks' average wait against the wait target, drawn from the daily summary, beside where each number comes from (company target or this branch's own).
 
 **Reports** (Reports tab, managers and executives; `dashboard/reportDoc.ts`) are written as a study, not a printout: introduction, methodology with sample sizes, numbered figures each with a "what this shows" paragraph and an analysis, observations, a final analysis with reasoned recommendations, limitations and appendices. Every sentence is generated from the period's figures; charts are table cells so Word keeps them.
 

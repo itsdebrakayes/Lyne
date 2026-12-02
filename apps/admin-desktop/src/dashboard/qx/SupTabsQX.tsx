@@ -170,7 +170,7 @@ const SUP_STATE_LABEL: Record<SupStaff['state'], string> = {
   serving: 'Serving', break: 'On Break', idle: 'Idle With People Waiting',
   unassigned: 'Free To Cover', off: 'Not On Today',
 };
-/* Availability, not sentiment: green can be placed, grey is busy but fine,
+/* Availability, not sentiment: blue can be placed, grey is busy but fine,
    amber cannot be placed, red needs you now. */
 const SUP_STATE_KIND: Record<SupStaff['state'], 'free' | 'neutral' | 'soon' | 'busy' | 'closed'> = {
   unassigned: 'free', serving: 'neutral', break: 'soon', idle: 'busy', off: 'closed',
@@ -188,7 +188,7 @@ const SUP_STATE_KIND: Record<SupStaff['state'], 'free' | 'neutral' | 'soon' | 'b
  *
  * AVAILABILITY IS COLOUR-CODED, and it answers one question — can I put this
  * person on a desk?
- *   green  free to cover    can be placed
+ *   blue   free to cover    can be placed
  *   grey   serving          busy, working normally
  *   amber  on break / due   NOT placeable, and that is the point of the colour
  *   red    idle with queue  needs attention now
@@ -273,7 +273,7 @@ export function SupDesksTab() {
       <Card span={12} title={<>Who Is In This Section<span className="qx-count">{roster.length}</span></>}
         cap={picked
           ? 'Now choose a desk below — or drag them onto one'
-          : 'Drag someone onto a desk, or tap them and then tap the desk. Green can be placed; amber cannot.'}>
+          : 'Drag someone onto a desk, or tap them and then tap the desk. Blue can be placed; amber cannot.'}>
         <div className="qs-pool">
           {roster.map((s) => {
             const canPlace = PLACEABLE.includes(s.state);
@@ -825,9 +825,21 @@ export function SupOverviewQX({ onNav }: { onNav: (k: string) => void }) {
         {/* Scrolls rather than growing without limit — a branch can have 25
             desks and this is the at-a-glance card, not the planner. */}
         <div className="qs-boardscroll">
-          {byService.map(([svc, desks]) => (
-            <div key={svc}>
-              <div className="qs-lanehead">{svc} · {desks.filter((x) => staffAt(x.id)).length} of {desks.length} covered</div>
+          {byService.map(([svc, desks]) => {
+            const svcCovered = desks.filter((x) => staffAt(x.id)).length;
+            const svcWaiting = desks.reduce((t, x) => t + x.waiting, 0);
+            return (
+            <div className="qs-lane" key={svc}>
+              <div className="qs-lanetop">
+                <span className="qx-av">{initials(svc)}</span>
+                <div style={{ minWidth: 0 }}>
+                  <b>{svc}</b>
+                  <small>{svcCovered} of {desks.length} desks covered · {svcWaiting} waiting</small>
+                </div>
+                <Chip dir={svcCovered < desks.length && svcWaiting > 0 ? 'bad' : 'flat'} arrow="none">
+                  {svcCovered}/{desks.length}
+                </Chip>
+              </div>
               <div className="qs-desks">
                 {desks.map((dk) => {
                   const who = staffAt(dk.id);
@@ -847,8 +859,8 @@ export function SupOverviewQX({ onNav }: { onNav: (k: string) => void }) {
                       title={who ? 'Tap to take them off this desk' : picked ? 'Tap to place them here' : undefined}
                       style={{
                         borderStyle: who ? 'solid' : 'dashed',
-                        borderColor: picked ? 'var(--c-primary)' : alert ? 'var(--c-bad)' : undefined,
-                        background: picked ? 'var(--c-primary-soft)' : undefined,
+                        borderColor: picked ? 'var(--c-primary)' : alert ? 'var(--c-bad)' : who ? 'var(--c-line)' : undefined,
+                        background: picked ? 'var(--c-primary-soft)' : alert ? 'var(--c-bad-soft)' : undefined,
                       }}>
                       <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 6 }}>
                         <b style={{ fontSize: 11.5, fontWeight: 800 }}>{dk.label}</b>
@@ -869,7 +881,8 @@ export function SupOverviewQX({ onNav }: { onNav: (k: string) => void }) {
                 })}
               </div>
             </div>
-          ))}
+            );
+          })}
         </div>
       </Card>
 

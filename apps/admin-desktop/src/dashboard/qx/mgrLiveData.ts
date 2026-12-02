@@ -66,6 +66,8 @@ export type MgrLiveInput = {
   balking: any;
   /** today's own funnel counts, from today's analytics summary row */
   todayJoined: number; todayCompleted: number; todayNoShows: number; todayLeft: number;
+  /** average wait per week, oldest first */
+  waitWeeks?: MgrTabData['waitWeeks'];
 };
 
 export function buildMgrData(i: MgrLiveInput): MgrTabData {
@@ -250,6 +252,7 @@ export function buildMgrData(i: MgrLiveInput): MgrTabData {
     org: i.org,
     managerName: titleCase(i.managerName) || '—',
     staff, services, hours, heatRows, svcHeat, dow, targets,
+    waitWeeks: i.waitWeeks,
     windowLabel: i.windowLabel,
     faq: i.faq,
     servedToday: i.servedToday,

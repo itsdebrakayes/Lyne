@@ -24,9 +24,10 @@ import { ClosuresPanel } from '../../components/dashboard/ClosuresPanel';
 import { LobbyScreensPanel } from '../../components/dashboard/LobbyScreensPanel';
 import { BranchTwoFactorPanel, MicrosoftAccountPanel } from '../../components/dashboard/TwoFactorPanel';
 import { createContext, useContext, useMemo, useState } from 'react';
+import type { CSSProperties, ElementType } from 'react';
 import { useSectorTerms, lower } from '@/hooks/useSectorTerms';
 import {
-  AlertTriangle, ArrowRight, Check, CheckCircle2, ChevronDown, Clock, Coffee, Download,
+  AlertTriangle, ArrowRight, Building2, Check, CheckCircle2, ChevronDown, Clock, Coffee, Download, MapPin, Timer,
   FileText, Headphones, Mail, MessageSquare, Plus, TrendingUp, UserX, Users, Waypoints, Zap, PlayCircle,
 } from 'lucide-react';
 import {
@@ -93,6 +94,8 @@ export type MgrTabData = {
   svcHeat: number[][];
   dow: { labels: string[]; values: number[] };
   targets: MgrTargetRow[];
+  /** Average wait per week, oldest first, for the weekly columns on Targets. */
+  waitWeeks?: Array<{ from: string; wait: number; visits: number }>;
   faq: Array<{ q: string; a: string }>;
   openFrom: string; openTo: string;
   generatedOn: string;
@@ -185,6 +188,9 @@ export const MGR_FIXTURES: MgrTabData = {
   branchName: 'Half Way Tree', org: 'Tax Administration Jamaica', managerName: 'Andre Blake',
   staff: FX_STAFF, services: FX_SERVICES, hours: FX_HOURS, svcHeat: FX_SVC_HEAT, dow: FX_DOW,
   targets: FX_TARGETS, faq: FX_FAQ, openFrom: '8:00am', openTo: '4:00pm',
+  waitWeeks: [['2026-06-03', 41], ['2026-06-10', 38], ['2026-06-17', 35], ['2026-06-24', 33],
+    ['2026-07-01', 29], ['2026-07-08', 27], ['2026-07-15', 31], ['2026-07-22', 37]]
+    .map(([from, wait]) => ({ from: from as string, wait: wait as number, visits: 1240 })),
   generatedOn: '28 July 2026',
   servedToday: 218,
   todayByHour: [12, 26, 41, 58, 54, 33, 47, 29, 14],
@@ -560,6 +566,56 @@ function mgrLastChanged(who?: string | null, when?: string | null) {
   return `Last changed${day ? ` ${day}` : ''}${who ? ` by ${who}` : ''}.`;
 }
 
+/** How far a target is missed, worded for its direction: a wait runs over, a completion rate falls short. */
+function targetGap(t: MgrTargetRow, eff: number): string {
+  const gap = Math.abs(+(t.now - eff).toFixed(1));
+  return `${gap}${t.unit === '%' ? '%' : ` ${t.unit}`} ${t.goodWhen === 'down' ? 'Over' : 'Short'}`;
+}
+
+const TARGET_ICON: Record<string, ElementType> = { wait: Clock, done: CheckCircle2, noshow: UserX, svc: Timer };
+
+function TargetStat({ t, eff, ok }: { t: MgrTargetRow; eff: number; ok: boolean }) {
+  /* A completion rate reads against 100%. The others have no ceiling, so the
+     scale is the larger of now and the target with room above, and the notch
+     shows the target on the same scale. */
+  const scale = t.goodWhen === 'up' && t.unit === '%' ? 100 : Math.max(t.now, eff, 0.1) * 1.25;
+  const at = (v: number) => Math.max(0, Math.min(100, (v / scale) * 100));
+  const pc = t.unit === '%';
+  return (
+    <Stat span={3} icon={TARGET_ICON[t.key] || TrendingUp} tone={ok ? 'primary' : 'bad'} label={t.label}
+      value={pc ? `${t.now}%` : t.now} unit={pc ? undefined : t.unit}
+      chip={ok ? { dir: 'good', text: 'Met', arrow: 'none' } : { dir: 'bad', text: targetGap(t, eff), arrow: 'none' }}
+      meter={{ pct: at(t.now), target: at(eff), tone: ok ? 'primary' : 'bad' }}
+      foot={`${t.branch != null ? 'Branch' : 'Company'} target ${eff}${pc ? '%' : ` ${t.unit}`}`} />
+  );
+}
+
+function weekLabel(iso: string) {
+  const [y, m, day] = iso.split('-').map(Number);
+  return new Date(y, m - 1, day).toLocaleDateString([], { day: 'numeric', month: 'short' });
+}
+
+/** One column per week, the wait target dashed across them; a week over it is red. */
+function WaitWeeks({ weeks, target }: { weeks: NonNullable<MgrTabData['waitWeeks']>; target: number }) {
+  if (!weeks.some((w) => w.visits > 0)) {
+    return <div className="qx-empty">No visits in these eight weeks yet. The columns fill in week by week.</div>;
+  }
+  const top = Math.max(target, ...weeks.map((w) => w.wait)) * 1.15 || 1;
+  return (
+    <div className="qx-tcols" style={{ '--tgt': target / top } as CSSProperties}>
+      <i className="qx-tline" aria-hidden="true" />
+      {weeks.map((w) => (
+        <div className="qx-tcol" key={w.from}
+          title={w.visits ? `Week of ${weekLabel(w.from)}: ${w.wait} min average wait, ${fmtN(w.visits)} visits` : `Week of ${weekLabel(w.from)}: no visits`}>
+          <span className="v">{w.visits ? `${w.wait} min` : '—'}</span>
+          <span className="tr">{w.visits ? <i className={w.wait > target ? 'bad' : ''} style={{ height: `${(w.wait / top) * 100}%` }} /> : null}</span>
+          <span className="l">{weekLabel(w.from)}</span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
 export function MgrTargetsTab() {
   const d = useMgr();
   /* Draft values start from whatever this branch is actually held to — its own
@@ -579,16 +635,18 @@ export function MgrTargetsTab() {
   const effective = (t: MgrTargetRow) => (vals[t.key] ?? t.branch ?? t.company);
   const isMet = (t: MgrTargetRow) => (t.goodWhen === 'down' ? t.now <= effective(t) : t.now >= effective(t));
   const met = d.targets.filter(isMet).length;
+  const waitTarget = d.targets.find((t) => t.key === 'wait');
 
   return (
     <div className="qx-grid">
+      {d.targets.map((t) => <TargetStat key={t.key} t={t} eff={effective(t)} ok={isMet(t)} />)}
+
       <Card span={7} title="What This Branch Is Held To"
         cap="You set these for this branch. Where you do not, the company target applies.">
         <div style={{ display: 'flex', flexDirection: 'column' }}>
           {d.targets.map((t) => {
             const ok = isMet(t);
             const eff = effective(t);
-            const gap = Math.abs(+(t.now - eff).toFixed(1));
             const unit = t.unit === '%' ? '%' : ` ${t.unit}`;
             return (
               <div className="qx-setrow" key={t.key}>
@@ -600,7 +658,7 @@ export function MgrTargetsTab() {
                       Currently <b style={{ color: 'var(--c-text)' }}>{t.now}{unit}</b>
                     </span>
                     <Chip dir={ok ? 'good' : 'bad'} arrow="none">
-                      {ok ? 'Meeting Target' : `${gap}${unit} Over`}
+                      {ok ? 'Meeting Target' : targetGap(t, eff)}
                     </Chip>
                     {t.branch != null ? <span className="qx-tag">Branch Override</span> : null}
                   </div>
@@ -693,6 +751,43 @@ export function MgrTargetsTab() {
             : 'Wait time is the usual cause, and the usual fix is cover at the peak hour rather than more staff overall.'} />
       </div>
       <TargetHistory />
+
+      {waitTarget ? (
+        <Card span={7} title="Average Wait Against Target"
+          cap={`Each of the last eight weeks at ${d.branchName}, against the ${effective(waitTarget)} min target.`}
+          tools={(
+            <div className="qx-legend" aria-label="Legend" style={{ margin: 0 }}>
+              <span><i className="qx-legend-sw" />Inside Target</span>
+              <span><i className="qx-legend-sw bad" />Over Target</span>
+              <span><i className="qx-legend-sw line" />{effective(waitTarget)} Min Target</span>
+            </div>
+          )}>
+          <WaitWeeks weeks={d.waitWeeks || []} target={effective(waitTarget)} />
+        </Card>
+      ) : null}
+      <Card span={waitTarget ? 5 : 12} title="Where These Numbers Come From"
+        cap="The number this branch is measured against, and who sets it.">
+        <div className="qx-movers">
+          {d.targets.map((t) => {
+            const u = t.unit === '%' ? '%' : ` ${t.unit}`;
+            const own = t.branch != null;
+            return (
+              <div className="qx-mover" key={t.key}>
+                <span className="rk">{own ? <MapPin size={13} /> : <Building2 size={13} />}</span>
+                <span className="tx">
+                  <b>{t.label}: {own ? t.branch : t.company}{u}</b>
+                  <small>{own
+                    ? `This branch's own target. The company target is ${t.company}${u}.`
+                    : 'The company target, set by your executive. This branch follows it.'}</small>
+                </span>
+              </div>
+            );
+          })}
+        </div>
+        <div style={{ marginTop: 12 }}>
+          <Note icon={Clock} title="Last Changed" body={mgrLastChanged(d.targetsSetBy, d.targetsSetAt)} />
+        </div>
+      </Card>
     </div>
   );
 }
