@@ -35,6 +35,7 @@ import { useNavBarLift, useTopPad } from '../../lib/insets';
 import { useRefresh } from '../../lib/useRefresh';
 import { useContentColumn, useContentColumnInner } from '../../lib/stage';
 import { ErrorCard } from '../../components/Feedback';
+import CourtDoors from '../../components/CourtDoors';
 import { PublicSession, clockLabel, sessionDayLabel } from '../main/SessionScreen';
 import { RootStackParamList } from '../../navigation/AppNavigator';
 
@@ -284,7 +285,11 @@ export default function BusinessScreen() {
             </View>
           )}
 
-          {sessions.length > 0 && (
+          {business?.sector === 'judiciary' && (
+            <CourtDoors businessId={businessId} businessName={name} style={{ marginTop: 26 }} />
+          )}
+
+          {sessions.length > 0 && business?.sector !== 'judiciary' && (
             <View style={{ marginTop: 26 }}>
               <Text style={{ fontFamily: font.extra, fontSize: 17, color: colors.ink, letterSpacing: -0.4 }}>
                 Book &amp; check in

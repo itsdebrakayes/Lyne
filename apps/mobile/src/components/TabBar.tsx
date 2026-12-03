@@ -5,6 +5,7 @@ import { useQuery } from '@tanstack/react-query';
 import { LinearGradient } from 'expo-linear-gradient';
 import api from '../lib/apiClient';
 import { syncLiveTicket } from '../lib/liveTicket';
+import { calledHint } from '../lib/calledHint';
 import { TicketRecord } from '../lib/mobileData';
 import { colors, font, shadow, hexToRgba } from '../lib/theme';
 import Icon, { IconName } from './Icon';
@@ -55,7 +56,7 @@ export function ActiveTicketPill() {
       ? `${ticket.ticket_number} · being served`
       : `Ticket ${ticket.ticket_number} · ${ahead} ahead`;
   const sub = called
-    ? 'Head to the counter and show your code'
+    ? calledHint(ticket)
     : `${ticket.branch_name || 'Your branch'} · ~${ticket.estimated_wait_minutes} min`;
   return (
     <TouchableOpacity

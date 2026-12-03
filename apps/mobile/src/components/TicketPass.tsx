@@ -179,7 +179,7 @@ function endedWord(status: string): string {
 
 export function TicketPass({
   branchName, serviceName, ticketNumber, joinedAt, endedAt, remainingMinutes,
-  place, ahead, inLine, status, children, nowLabel = 'at the counter',
+  place, ahead, inLine, status, children, nowLabel = 'at the counter', etaLabel = 'seen at about',
   locationLabel = 'Branch', serviceLabel = 'Service',
 }: {
   branchName: string;
@@ -195,6 +195,8 @@ export function TicketPass({
   status: string;
   /** Under "Now" once called: "at the counter", "being seen". */
   nowLabel?: string;
+  /** Under the expected time while waiting: "seen at about", "called at about". */
+  etaLabel?: string;
   /** "Branch" / "Service"; a hospital says "Hospital" / "Department". */
   locationLabel?: string;
   serviceLabel?: string;
@@ -250,7 +252,7 @@ export function TicketPass({
               {called ? 'Now' : active ? progress.dueLabel : clockOf(endedAt)}
             </Text>
             <Text style={{ fontFamily: font.semibold, fontSize: 11.5, color: 'rgba(255,255,255,.5)', marginTop: 2 }}>
-              {called ? nowLabel : active ? 'seen at about' : endedWord(status)}
+              {called ? nowLabel : active ? etaLabel : endedWord(status)}
             </Text>
           </View>
         </View>

@@ -138,7 +138,7 @@ export default function HomeScreen() {
     queryFn: () => api.get<Array<{
       registration_id: string; registration_code: string; appointment_time?: string | null;
       registration_status: string; queue_ticket_id?: string | null;
-      session: { id: string; name: string; session_date: string; starts_at?: string | null; business_name?: string; location_name?: string | null };
+      session: { id: string; name: string; session_date: string; starts_at?: string | null; business_name?: string; location_name?: string | null; sector?: string | null };
     }>>('/sessions/mine'),
     enabled: Boolean(user?.id),
     refetchInterval: 120_000,
@@ -423,7 +423,7 @@ export default function HomeScreen() {
               activeOpacity={0.9}
               onPress={() => navigation.navigate('Session', { sessionId: b.session.id })}
               accessibilityRole="button"
-              accessibilityLabel={`${isToday ? 'Check in for' : 'Your booking:'} ${b.session.name}, ${when}`}
+              accessibilityLabel={`${isToday ? 'Check in for' : b.session.sector === 'judiciary' ? 'Your court date:' : 'Your booking:'} ${b.session.name}, ${when}`}
               style={{ backgroundColor: isToday ? colors.accent : colors.surface, borderRadius: 22, padding: 16, marginTop: 14,
                 borderWidth: isToday ? 0 : 1, borderColor: colors.borderSoft, ...(isToday ? shadow.depth : {}) }}
             >
@@ -440,7 +440,7 @@ export default function HomeScreen() {
                     {[when, time].filter(Boolean).join(' · ')}
                   </Text>
                   <Text numberOfLines={2} style={{ fontFamily: font.medium, fontSize: 12.5, marginTop: 3, color: isToday ? 'rgba(255,255,255,.8)' : colors.muted }}>
-                    {[b.appointment_time ? 'Appointment' : null, b.session.business_name, b.session.name.split(' — ')[0]].filter(Boolean).join(' · ')}
+                    {[b.session.sector === 'judiciary' ? 'Court date' : b.appointment_time ? 'Appointment' : null, b.session.business_name, b.session.name.split(' — ')[0]].filter(Boolean).join(' · ')}
                   </Text>
                 </View>
                 <View style={{ borderRadius: 999, paddingVertical: 8, paddingHorizontal: 14,

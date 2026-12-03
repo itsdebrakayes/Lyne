@@ -29,6 +29,7 @@ import { labelFor, makeWindow, rowsIn, shiftDays, today, windowDaysOf } from './
 import { DateWindowChip } from './DateWindowChip';
 import { ManagerReadinessWorkspace, type ReadinessService } from '../components/dashboard/ReadinessWorkspace';
 import { SessionsWorkspace } from '../components/dashboard/SessionsWorkspace';
+import { CourtsTab, COURTS_TAB, courtsHead, withCourtsTab } from '../components/dashboard/CourtsWorkspace';
 import { CustomerCasesWorkspace } from '../components/dashboard/CustomerCasesWorkspace';
 import { CustomerDirectory } from '../components/dashboard/CustomerDirectory';
 import { parseDateOnly } from '../lib/dates';
@@ -170,12 +171,12 @@ export default function ManagerDashboard() {
     staff: ['Staff & Counters', 'Who Is On Each Counter Right Now.'],
     services: ['Services', `This Week At ${branchName}, Against Your Wait Target.`],
     readiness: ['Readiness', `See why ${lower(terms.visitor.many)} could not finish, and keep every service checklist current.`],
-    sessions: ['Sessions', `A capped day ${lower(terms.visitor.many)} register for in advance, then check in on arrival.`],
+    sessions: [terms.session.many, `A capped day ${lower(terms.visitor.many)} register for in advance, then check in on arrival.`],
     busy: ['Busy Times', 'When To Add A Counter, And When To Train.'],
     targets: ['Targets', 'Your Branch Targets, Within The Company Target.'],
     reports: ['Reports', 'A Preview Of What The Export Will Contain.'],
     settings: ['Settings', 'Branch Details Shown To Customers.'],
-    support: ['Help & Support', 'Common Questions For Branch Managers.'],
+    support: ['Help & Support', `Common Questions For ${terms.roles.manager}s.`],
   };
   const heat = buildHeatmap(d.heatmap);
   // The bell honours this manager's own "Alerts To Me" choices, so turning a
@@ -332,12 +333,12 @@ export default function ManagerDashboard() {
       loading={d.firstLoad.loading} failed={d.firstLoad.failed} onRetry={() => d.refreshAll()}
       brand="Lyne"
       brandSub={org}
-      nav={NAV.map((n) => ({ key: n.key, label: n.key === 'cases' ? `${terms.visitor.one} Cases` : n.label, icon: n.icon, group: n.group === 'utility' ? 'Account' : 'Main' }))}
+      nav={withCourtsTab(NAV, terms.sector, COURTS_TAB).map((n) => ({ key: n.key, label: n.key === 'cases' ? `${terms.visitor.one} Cases` : n.key === 'sessions' ? terms.session.many : n.label, icon: n.icon, group: n.group === 'utility' ? 'Account' : 'Main' }))}
       active={tab}
       onNav={setTab}
       notifications={notify.unread}
       notify={notify}
-      account={{ name: d.admin?.name || 'Manager', role: 'Branch Manager', email: d.admin?.staffRecord.email, onSignOut: logout }}
+      account={{ name: d.admin?.name || terms.roles.manager, role: terms.roles.manager, email: d.admin?.staffRecord.email, onSignOut: logout }}
       search={SEARCHABLE[tab] ? { value: q, onChange: setQ, placeholder: SEARCHABLE[tab] } : undefined}
       context={<><MapPin size={13} /><span>{branchName}</span><b>· {liveData.services.length} Services</b></>}
       railCard={
@@ -352,10 +353,10 @@ export default function ManagerDashboard() {
       onTheme={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
       head={
         <QxHead
-          title={tab === 'overview' ? greetingFor(d.admin?.name) : (MGR_TAB_HEAD[tab]?.title ?? titles[tab]?.[0] ?? '')}
+          title={tab === 'overview' ? greetingFor(d.admin?.name) : tab === 'courts' ? courtsHead('manager').title : (MGR_TAB_HEAD[tab]?.title ?? titles[tab]?.[0] ?? '')}
           sub={tab === 'overview'
             ? `Here's what's happening on the floor at ${branchName}.`
-            : (MGR_TAB_HEAD[tab]?.sub ?? titles[tab]?.[1] ?? '')}
+            : tab === 'courts' ? courtsHead('manager').sub : (MGR_TAB_HEAD[tab]?.sub ?? titles[tab]?.[1] ?? '')}
           live={<Freshness at={d.lastUpdatedAt} fetching={d.isFetching} failed={d.hasError} />}
           right={<>
             {/* Only show the period pill on tabs it actually drives.
@@ -366,9 +367,9 @@ export default function ManagerDashboard() {
                                 the pack said Last 30 Days) */}
             {tab === 'cases'
               ? <QxPills value={casePeriod} onChange={setCasePeriod} options={[['7', '7 Days'], ['30', '30 Days'], ['90', '90 Days']]} />
-              : !['readiness', 'sessions', 'reports'].includes(tab) ? <QxPills value={period} onChange={setPeriod}
+              : !['readiness', 'sessions', 'courts', 'reports'].includes(tab) ? <QxPills value={period} onChange={setPeriod}
                 options={[['today', 'Today'], ['7', '7 Days'], ['30', '30 Days']]} /> : null}
-            {['readiness', 'sessions', 'reports'].includes(tab)
+            {['readiness', 'sessions', 'courts', 'reports'].includes(tab)
               ? <span className="qx-datechip"><CalendarDays size={14} />{todayLabel}</span>
               : <DateWindowChip window={tab === 'cases' ? caseWin : win} onChange={setAnchor} />}
             <button type="button" className="qx-btn ghost" onClick={() => d.refreshAll()}><QxRefresh size={14} />Update</button>
@@ -386,6 +387,7 @@ export default function ManagerDashboard() {
         {tab === 'overview' ? <MgrOverviewQX onNav={setTab} />
           : tab === 'readiness' ? <ManagerReadinessWorkspace businessId={d.businessId} branchId={d.branchId} services={readinessServices.data || []} />
             : tab === 'sessions' ? <SessionsWorkspace businessId={d.businessId} branchId={d.branchId} />
+            : tab === 'courts' ? <CourtsTab role="manager" businessId={d.businessId} branchId={d.branchId} />
             : tab === 'cases' ? <CustomerCasesWorkspace businessId={d.businessId} branchId={d.branchId} window={caseWin} />
             : tab === 'customers' ? <CustomerDirectory businessId={d.businessId} branchId={d.branchId} window={win} windowLabel={liveData.windowLabel} />
             : mgrTab(tab, setTab)}

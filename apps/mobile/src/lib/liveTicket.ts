@@ -17,6 +17,7 @@ import { Platform } from 'react-native';
 import api from './apiClient';
 import { LiveActivity, TicketState } from '../../modules/live-activity/src';
 import { dismissLiveTicketNotification, updateLiveTicketNotification } from './notifications';
+import { calledHint } from './calledHint';
 
 type LiveTicket = {
   id: string;
@@ -30,6 +31,7 @@ type LiveTicket = {
   service_name?: string | null;
   joined_at?: string | null;
   verification_code?: string | null;
+  court?: { room?: string | null } | null;
 };
 
 const LIVE = ['waiting', 'called', 'in_service'];
@@ -109,6 +111,7 @@ export async function syncLiveTicket(ticket: LiveTicket | null | undefined): Pro
     ahead: state.ahead,
     estimatedWaitMinutes: state.waitMinutes,
     branchName: ticket.branch_name ?? undefined,
+    calledHint: calledHint(ticket),
   }).catch(() => {});
 }
 

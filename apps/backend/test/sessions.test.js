@@ -30,7 +30,7 @@ require.cache[poolPath] = {
 const sessionsRouter = require('../src/routes/sessions');
 const {
   referenceKey, surnameKey, createRegistrationCode,
-  registrationWindow, evaluateEligibility, shapeSession,
+  registrationWindow, evaluateEligibility, shapeSession, typicalWait,
   ELIGIBILITY_DENIED, CODE_ALPHABET,
 } = sessionsRouter.__internals;
 
@@ -260,4 +260,12 @@ test('a session carries its sector vocabulary, so the portal never says "Custome
   });
   assert.equal(shaped.terms.visitor.many, 'Court Users');
   assert.equal(shaped.terms.identifier.label, 'Ticket Number');
+});
+
+test('a court date shows a typical wait only when enough matters have been called to make one', () => {
+  assert.deepEqual(typicalWait({ avg_wait: '47.6', called: 12 }), { minutes: 48, from: 12 });
+  assert.deepEqual(typicalWait({ avg_wait: '30', called: 4 }), { minutes: null, from: 4 }, 'four matters are not a pattern');
+  assert.deepEqual(typicalWait({ avg_wait: null, called: 0 }), { minutes: null, from: 0 });
+  assert.deepEqual(typicalWait(null), { minutes: null, from: 0 });
+  assert.equal(typicalWait({ avg_wait: '0.2', called: 9 }).minutes, 1, 'never a zero-minute wait');
 });

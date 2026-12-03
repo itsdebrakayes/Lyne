@@ -16,6 +16,7 @@
  *   • Every pass logs per-table counts, so there is a record of what went.
  */
 const pool = require('../db/pool');
+const { DEFAULT_KEEP_DAYS: COURT_KEEP_DAYS } = require('../routes/courtRecord');
 
 const months = (name, fallback) => {
   const raw = Number(process.env[name]);
@@ -48,6 +49,20 @@ const CONFIG = {
 };
 
 /**
+ * The rows (as `alias`) of a court sitting that is past the court's keep
+ * window, with nothing of it still waiting to go back. `set` makes it an UPDATE.
+ */
+const courtSittingDone = (alias, set = '') => `
+  JOIN scheduled_sessions ss ON ss.id = ${alias}.session_id
+  JOIN businesses b ON b.id = ss.business_id AND b.sector = 'judiciary'
+  LEFT JOIN court_record_settings s ON s.business_id = ss.business_id
+  ${set}
+ WHERE ss.session_date <= CURDATE() - INTERVAL COALESCE(s.keep_days, ?) DAY
+   AND NOT EXISTS (SELECT 1 FROM hearing_outcomes w
+                    WHERE w.session_id = ss.id AND w.delivered_at IS NULL
+                      AND w.erased_at IS NULL AND w.outcome <> 'stood_down')`;
+
+/**
  * Each step is (label, sql, params). Ordered so the most sensitive data goes
  * first: if a later step fails, the documents are already gone rather than
  * still sitting there because an unrelated table errored.
@@ -61,6 +76,40 @@ function buildSteps() {
       count: 'SELECT COUNT(*) AS n FROM intake_forms WHERE created_at < DATE_SUB(NOW(), INTERVAL ? MONTH)',
       run: 'DELETE FROM intake_forms WHERE created_at < DATE_SUB(NOW(), INTERVAL ? MONTH)',
       params: [CONFIG.documents],
+    },
+
+    // ── The court record ──────────────────────────────────────────────────
+    // The court's own case system is the record (routes/courtRecord.js). Once
+    // it has confirmed an outcome, and the court's chosen number of days after
+    // the hearing has passed, the case details here go: the case number, the
+    // clerk's note, the sitting's list, and the case number people registered
+    // with. What stays is counts. Nothing is touched while any outcome of that
+    // sitting is still waiting for the court's system. Stood down is never
+    // sent, so it only waits for the days.
+    {
+      label: 'hearing_outcomes (case details, back with the court)',
+      count: `SELECT COUNT(*) AS n FROM hearing_outcomes o
+                LEFT JOIN court_record_settings s ON s.business_id = o.business_id
+               WHERE o.erased_at IS NULL AND (o.delivered_at IS NOT NULL OR o.outcome = 'stood_down')
+                 AND DATE(o.recorded_at) <= CURDATE() - INTERVAL COALESCE(s.keep_days, ?) DAY`,
+      run: `UPDATE hearing_outcomes o
+              LEFT JOIN court_record_settings s ON s.business_id = o.business_id
+               SET o.reference = NULL, o.reference_key = NULL, o.note = NULL, o.erased_at = NOW()
+             WHERE o.erased_at IS NULL AND (o.delivered_at IS NOT NULL OR o.outcome = 'stood_down')
+               AND DATE(o.recorded_at) <= CURDATE() - INTERVAL COALESCE(s.keep_days, ?) DAY`,
+      params: [COURT_KEEP_DAYS],
+    },
+    {
+      label: 'session_cause_list (a court sitting\'s list, back with the court)',
+      count: `SELECT COUNT(*) AS n FROM session_cause_list cl ${courtSittingDone('cl')}`,
+      run: `DELETE cl FROM session_cause_list cl ${courtSittingDone('cl')}`,
+      params: [COURT_KEEP_DAYS],
+    },
+    {
+      label: 'session_registrations (case numbers, back with the court)',
+      count: `SELECT COUNT(*) AS n FROM session_registrations r ${courtSittingDone('r')} AND r.reference IS NOT NULL`,
+      run: `UPDATE session_registrations r ${courtSittingDone('r', 'SET r.reference = NULL')} AND r.reference IS NOT NULL`,
+      params: [COURT_KEEP_DAYS],
     },
 
     // ── Visits ────────────────────────────────────────────────────────────
@@ -177,4 +226,4 @@ async function runRetentionSweep(options = {}) {
   return { dryRun, config: CONFIG, results };
 }
 
-module.exports = { runRetentionSweep, RETENTION_CONFIG: CONFIG };
+module.exports = { runRetentionSweep, RETENTION_CONFIG: CONFIG, __internals: { buildSteps } };

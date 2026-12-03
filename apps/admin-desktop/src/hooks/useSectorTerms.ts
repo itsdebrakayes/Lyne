@@ -32,6 +32,8 @@ export interface SectorWordPair {
   many: string;
 }
 
+export type StaffRole = 'line_staff' | 'supervisor' | 'manager' | 'executive' | 'kiosk_clerk';
+
 export interface SectorTerms {
   sector: string;
   label: string;
@@ -42,6 +44,10 @@ export interface SectorTerms {
   section: SectorWordPair;
   /** null = this sector collects no identifier at the desk. Omit the field. */
   identifier: { label: string; hint: string } | null;
+  /** Job title per staff role: "Court Administrator" where others say "Branch Manager". */
+  roles: Record<StaffRole, string>;
+  /** A scheduled day: "Sitting" in a court, "Session" elsewhere. */
+  session: SectorWordPair;
 }
 
 /** Must stay character-for-character identical to GOVERNMENT_DEFAULTS on the
@@ -55,6 +61,8 @@ export const GOVERNMENT_TERMS: SectorTerms = Object.freeze({
   server: { one: 'Officer', many: 'Officers' },
   section: { one: 'Section', many: 'Sections' },
   identifier: { label: 'TRN', hint: 'Nine-digit Tax Registration Number' },
+  roles: { line_staff: 'Line Staff', supervisor: 'Supervisor', manager: 'Branch Manager', executive: 'Executive', kiosk_clerk: 'Kiosk' },
+  session: { one: 'Session', many: 'Sessions' },
 });
 
 /** Mid-sentence form. "What members need", not "What Members need". */
@@ -66,5 +74,10 @@ export function useSectorTerms(): SectorTerms {
   // A partial object is as dangerous as a missing one — a half-filled row would
   // put "undefined" on screen. Require the one field every profile must have.
   if (!terms || !terms.visitor?.many) return GOVERNMENT_TERMS;
-  return terms;
+  if (terms.roles?.manager && terms.session?.many) return terms;
+  return {
+    ...terms,
+    roles: terms.roles?.manager ? terms.roles : GOVERNMENT_TERMS.roles,
+    session: terms.session?.many ? terms.session : GOVERNMENT_TERMS.session,
+  };
 }

@@ -24,6 +24,10 @@ When you add a feature, add its row. When a fix touches a row, re-walk it.
 | Leave the line | Ticket → Leave | Ticket disappears here and from the admin Live line; reason recorded |
 | Plan your visit / busy times | Branch → Busy times, Plan your visit (premium) | Hour-by-hour bars for the chosen day; free and premium are visibly different |
 | Sessions and bookings | Organisation with a session → Register / Check in | Access code issued; check-in turns it into a ticket in the right line |
+| Court check-in | Pearson Specter → At the courthouse? → case number + surname | Ticket shows "Court No. 9", "2nd Floor, East Wing", matters ahead and who presides; a wrong surname says the number is not on today's list with those details |
+| Court page | Search → Pearson Specter → Justice Row Courthouse | Title "At the court"; "At the courthouse?" and "Court date coming up?" cards; no Now, Later or Book; only the Registry is listed, never a courtroom; an empty registry reads "Leave now" and "no wait", never "~0 min" |
+| Court date | Court page → Court date coming up? → Tomorrow + SU2025CV03233 + Smith | The day is chosen from the published sittings only; the result shows the courtroom and where it is, the listed time, the number of matters on the list and the typical wait (or "Not enough past sittings yet"); Done goes Home, where the card reads "Court date · Pearson Specter · Court No. 9"; View shows "You are following this matter", "Listed for 10:00 AM" and no mention of walk-ins; reminders at 6 PM the evening before and 7 AM on the day |
+| Court ticket on the day | Court ticket while waiting, called, heard | "Where to go" → "Now calling · go in now" → "Being heard now"; a video sitting shows Join the video hearing to the holder only; after an adjournment the next date appears in words with the reason |
 | Line helper | Account → Line helper | A helper can hold a place for someone; the hold shows on both phones |
 | Notifications | Account → Notifications | Called / almost-your-turn alerts arrive; the opt-in switches persist after relaunch |
 | Offline banner | Turn off Wi-Fi and data | Banner appears; it clears within ~5 s of the connection returning |
@@ -37,6 +41,7 @@ When you add a feature, add its row. When a fix touches a row, re-walk it.
 | Walk-in ticket | Tap → choose service → type name → Join | A printed-style ticket with number and place; the same ticket appears in the admin Live line alongside app joiners (one line, not two) |
 | Kiosk header | Always visible | Lyne mark and a live clock ticking each second; no organisation name until the kiosk reads its branch from the API |
 | Reset for next person | Ticket screen countdown | Returns to the start screen once at zero, exactly once |
+| Court check-in | Kiosk at a court → Touch To Begin → I Have A Case Or Ticket Number → case number + surname | Ticket names the courtroom in large type, where it is, matters ahead and "Go To Court No. 9 Now" |
 
 ## Admin desktop (`apps/admin-desktop`, Electron, Mac universal + Windows)
 
@@ -80,6 +85,25 @@ Common to every role:
 | Targets | Targets tab | Saving shows "Saved" for ~3 s and every branch figure is measured against it |
 | Readiness | Readiness tab | Publishing a checklist shows it in the mobile service screen |
 | Reports | Reports tab | Preview builds; card lifts only once the document is visible; Download gives a .doc/.pdf |
+
+### Courts (organisations with sector `judiciary`; Courts tab)
+
+| Feature | How | Proof |
+|---|---|---|
+| Week check | Supervisor or manager → Courts → Week Check | Next week's sittings by day as drafts; ticking Checked sticks after reload; the count of checked sittings moves; only a manager or executive sees Publish, and publishing turns the drafts live |
+| Drop in a list | Week Check → drop a List of Sittings PDF or CSV | "N matters read into M sittings"; lines it could not place are listed with the reason; dropping the same file again changes nothing |
+| Clerk's desk | Courtroom Clerk → Courts → Courtroom | Opens on the clerk's own courtroom; the dark Live Line stage reads "Your Courtroom Is Free" with the next case number large and "Call SU…" as the main button, a flagged matter first; the phone changes to Now calling |
+| Called | Desk after Call | "Called — Waiting For Them", Since You Called counting; Matter In Court moves it to "In Court Now" without a code; Call Again keeps the timer; Not Here · Stand Down puts it back in Waiting marked Stood down 1× today |
+| Record the outcome | Desk, In Court Now → How Did It End? | Disposed Of, Next Stage, Adjourned (grouped reasons), Stood Down; Record stays disabled until a reason and, for Next Stage and Adjourned, a next date are chosen; the date appears on the person's phone |
+| Watching a courtroom | Registry Supervisor, Court Administrator or the Division → Courts → Courtroom | Same running order with "Watching. The Courtroom Clerk calls and records." and no Call or outcome controls |
+| Court job titles | Sign in as each role on a court | Account menu reads Courtroom Clerk, Registry Supervisor, Court Administrator, Court Administration Division; never Branch Manager |
+| Floor | Manager → Courts → Floor | Every courtroom today with who presides, now hearing, waiting and dealt with |
+| Clerk's nav | Sign in as pearson.clerk (Harvey Specter, Court No. 9) | Nav reads Courts, Bench List, Service checklist, Sittings & Check-In, History, My stats; no Live Line or Tickets; the side card reads "N Matters Remaining" |
+| Bench list | Courts → Bench List | Read-only list in order with priority flags; a restricted matter shows the case number only; clicking a row opens Here, Now, Before, Courtroom and Earlier Appearances with judge and clerk |
+| Courtroom history | Courtroom Clerk → History | One card per day with "N matters dealt with · Before …"; each matter shows the outcome, reason, next date, judge and clerk; 7, 14 and 30 days |
+| Court record feed | History, top | "Not yet connected to the court's case system" until a connector key exists; once connected, the waiting count, each row "In the court's system" or "Waiting to go", and a warning when the oldest has waited over a day; erased rows read "Case details are with the court's system only"; the note says case details go 6 days after the hearing, once confirmed |
+| Sittings by day | Sittings & Check-In, or Sessions on any organisation | One card per day, today outlined, the days ahead first; "Show N earlier days" opens the rest; a court says Sittings |
+| Statistics | Supervisor and up → Courts → Statistics | Adjournment reasons by group, average wait and Hearing Date Certainty for the period |
 
 ### Executive
 

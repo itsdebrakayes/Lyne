@@ -6,7 +6,8 @@
  *   ALLOW_DEMO_SWITCH=true MYSQL_HOST=127.0.0.1 MYSQL_PORT=3308 node scripts/demo-switch.js bank
  *   (or: bash scripts/demo-switch.sh bank)
  *
- * Profiles: bank, creditunion, court, hospital, blueharbour.
+ * Profiles: bank, creditunion, court, hospital, blueharbour. The judiciary demo
+ * (Pearson Specter) has its own pearson.* logins: seed-demo-judiciary.js.
  *
  * WHY THIS EXISTS. The seven demo logins (secrets/staff-logins.txt) were made
  * so a demo can open the real admin app and sign in as each role. On
@@ -30,7 +31,7 @@
 const crypto = require('crypto');
 const path = require('path');
 const dotenv = require('dotenv');
-const { createClient } = require('@supabase/supabase-js');
+const { adminClient, loginIds } = require('./lib/supabaseLogins');
 
 dotenv.config({ path: path.resolve(__dirname, '../../../.env') });
 dotenv.config({ path: path.resolve(__dirname, '../.env'), override: false });
@@ -140,23 +141,14 @@ async function main() {
     process.exit(1);
   }
 
-  const supabaseUrl = process.env.SUPABASE_URL;
-  const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_SERVICE_KEY;
-  if (!supabaseUrl || !serviceKey) {
+  const supabase = adminClient();
+  if (!supabase) {
     console.error('Missing SUPABASE_URL / SUPABASE_SERVICE_KEY in .env.');
     process.exit(1);
   }
 
   // Logins first: nothing is written unless all seven are found.
-  const supabase = createClient(supabaseUrl, serviceKey, { auth: { persistSession: false, autoRefreshToken: false } });
-  const users = [];
-  for (let page = 1; ; page += 1) {
-    const { data, error } = await supabase.auth.admin.listUsers({ page, perPage: 1000 });
-    if (error) throw error;
-    users.push(...data.users);
-    if (data.users.length < 1000) break;
-  }
-  const uidFor = new Map(users.map((u) => [String(u.email || '').toLowerCase(), u.id]));
+  const uidFor = await loginIds(supabase);
   const missing = PERSONAS.filter((p) => !uidFor.get(p.email));
   if (missing.length) {
     console.error(`These demo logins do not exist in Supabase: ${missing.map((p) => p.email).join(', ')}. Nothing was changed.`);

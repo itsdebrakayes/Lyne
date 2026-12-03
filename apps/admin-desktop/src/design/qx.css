@@ -1290,6 +1290,16 @@ input[type="checkbox"]:disabled { opacity: .45; cursor: not-allowed; }
 .qx-sescard .fill { display: block; height: 5px; border-radius: 999px; background: var(--c-surface-3); overflow: hidden; }
 .qx-sescard .fill i { display: block; height: 100%; border-radius: 999px; background: var(--c-primary); }
 .qx-sescard .cap { display: block; margin-top: 6px; color: var(--c-dim); font-size: 10.5px; font-weight: 700; }
+.qx-sesdays { display: grid; gap: 12px; }
+.qx-sesday { padding: 12px; border-radius: 16px; border: 1px solid var(--c-line); background: var(--c-surface); }
+.qx-sesday[data-today="true"] { border-color: var(--c-primary); }
+.qx-sesday[data-past="true"] { background: var(--c-surface-2); }
+.qx-sesday > header { display: flex; align-items: center; gap: 8px; margin: 0 2px 10px; color: var(--c-text); }
+.qx-sesday > header svg { color: var(--c-primary); }
+.qx-sesday > header b { font-size: 13.5px; font-weight: 800; }
+.qx-sesday > header span { margin-left: auto; color: var(--c-dim); font-size: 11px; font-weight: 700; }
+.qx-sesday[data-past="true"] .qx-sescard { background: var(--c-surface); }
+.qx-sesmore { justify-self: start; }
 
 /* ── check-in: the clerk's whole job ─────────────────────── */
 .qx-checkin { display: flex; gap: 9px; align-items: stretch; }

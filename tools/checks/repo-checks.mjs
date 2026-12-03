@@ -39,7 +39,8 @@ const fail = (check, where, fix) => failures.push({ check, where, fix });
 
 /* 2. Demo-only files never enter production (CLAUDE.md rule 4). */
 const DEMO_ONLY = [/^database\/demo_.*\.sql$/, /^database\/seed\.sql$/, /^docker-compose\.demo\.yml$/, /^scripts\/demo-.*\.sh$/, /^README\.demo\.md$/,
-  /^apps\/backend\/scripts\/(sync-demo-test-accounts|seed-demo-healthcare|demo-switch|seed-demo-bank-history)\.js$/];
+  /^apps\/backend\/scripts\/(sync-demo-test-accounts|demo-switch|seed-demo-[a-z-]+)\.js$/,
+  /^apps\/backend\/scripts\/lib\/supabaseLogins\.js$/];
 {
   const branch = process.env.GITHUB_REF_NAME;
   const files = branch === 'production' ? tracked

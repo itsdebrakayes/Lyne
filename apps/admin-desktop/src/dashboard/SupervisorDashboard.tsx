@@ -24,6 +24,7 @@ import { useTour } from '../hooks/useTour';
 import { Shell as QxShell, Head as QxHead, Pills as QxPills, RefreshIcon as QxRefresh, Freshness, greetingFor } from '@/design/ui';
 import { SupDataProvider, supTab, SupOverviewQX, SUP_TAB_HEAD } from './qx/SupTabsQX';
 import { SessionsWorkspace } from '../components/dashboard/SessionsWorkspace';
+import { CourtsTab, COURTS_TAB, courtsHead, withCourtsTab } from '../components/dashboard/CourtsWorkspace';
 import { buildSupData } from './qx/supLiveData';
 
 const SUP_FAQ = [
@@ -158,7 +159,7 @@ export default function SupervisorDashboard() {
   const titles: Record<string, [string, string]> = {
     overview: ['Your Floor, Right Now', `${scopeName} — Live Queues, Waits And What Needs Attention.`],
     staff: ['Staff', `Who's Serving In ${sectionName || branchName} And How Today Is Going.`],
-    sessions: ['Sessions', 'A Capped Day People Registered For — Check Them In As They Arrive.'],
+    sessions: [terms.session.many, 'A Capped Day People Registered For — Check Them In As They Arrive.'],
     busy: ['Busy Times', 'When The Branch Is Busiest — Plan Cover And Breaks.'],
     targets: ['Targets', 'The Branch Targets Your Manager Set — For Reference.'],
     support: ['Help & Support', 'Common Questions For Supervisors.'],
@@ -210,12 +211,12 @@ export default function SupervisorDashboard() {
       loading={d.firstLoad.loading} failed={d.firstLoad.failed} onRetry={() => d.refreshAll()}
       brand="Lyne"
       brandSub={scopeName}
-      nav={NAV.map((n) => ({ key: n.key, label: n.key === 'cases' ? `${terms.visitor.one} Cases` : n.label, icon: n.icon, group: n.group === 'utility' ? 'Account' : 'Main' }))}
+      nav={withCourtsTab(NAV, terms.sector, COURTS_TAB).map((n) => ({ key: n.key, label: n.key === 'cases' ? `${terms.visitor.one} Cases` : n.key === 'sessions' ? terms.session.many : n.label, icon: n.icon, group: n.group === 'utility' ? 'Account' : 'Main' }))}
       active={tab}
       onNav={setTab}
       notifications={notify.unread}
       notify={notify}
-      account={{ name: d.admin?.name || 'Supervisor', role: 'Supervisor', email: d.admin?.staffRecord.email, onSignOut: logout }}
+      account={{ name: d.admin?.name || terms.roles.supervisor, role: terms.roles.supervisor, email: d.admin?.staffRecord.email, onSignOut: logout }}
       search={tab === 'staff' ? { value: q, onChange: setQ, placeholder: 'Search staff by name or code…' } : undefined}
       context={<><MapPin size={13} /><span>{scopeName}</span><b>· {liveData.desks.length} Desks</b></>}
       railCard={
@@ -230,10 +231,10 @@ export default function SupervisorDashboard() {
       onTheme={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
       head={
         <QxHead
-          title={tab === 'overview' ? greetingFor(d.admin?.name) : (SUP_TAB_HEAD[tab]?.title ?? titles[tab]?.[0] ?? '')}
+          title={tab === 'overview' ? greetingFor(d.admin?.name) : tab === 'courts' ? courtsHead('supervisor').title : (SUP_TAB_HEAD[tab]?.title ?? titles[tab]?.[0] ?? '')}
           sub={tab === 'overview'
             ? `Here's how ${sectionName || branchName} is covered right now.`
-            : (SUP_TAB_HEAD[tab]?.sub ?? titles[tab]?.[1] ?? '')}
+            : tab === 'courts' ? courtsHead('supervisor').sub : (SUP_TAB_HEAD[tab]?.sub ?? titles[tab]?.[1] ?? '')}
           live={<Freshness at={d.lastUpdatedAt} fetching={d.isFetching} failed={d.hasError} />}
           right={<>
             {/* The pills drive the window cards on Busy Times and nothing
@@ -259,6 +260,7 @@ export default function SupervisorDashboard() {
       <SupDataProvider value={liveData}>
         {tab === 'overview' ? <SupOverviewQX onNav={setTab} />
           : tab === 'sessions' ? <SessionsWorkspace businessId={d.businessId} branchId={d.branchId} canEdit={false} canDoor canClose />
+            : tab === 'courts' ? <CourtsTab role="supervisor" businessId={d.businessId} branchId={d.branchId} />
             : tab === 'cases' ? <CustomerCasesWorkspace businessId={d.businessId} branchId={d.branchId} />
             : tab === 'customers' ? <CustomerDirectory businessId={d.businessId} branchId={d.branchId} />
             : supTab(tab, setTab)}
