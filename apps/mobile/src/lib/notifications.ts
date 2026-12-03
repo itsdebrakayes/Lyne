@@ -4,6 +4,7 @@ import * as Notifications from 'expo-notifications';
 import * as Location from 'expo-location';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import api from './apiClient';
+import { calledHint } from './calledHint';
 
 /* The push token this phone registered, kept so sign-out can unregister it, and
    a flag for an unregister that could not reach the server (offline), retried on
@@ -59,6 +60,8 @@ type LiveTicketInput = {
   ahead: number;
   estimatedWaitMinutes: number;
   branchName?: string;
+  /** From calledHint(ticket): where to go once called. */
+  calledHint?: string;
 };
 
 /**
@@ -74,7 +77,7 @@ export async function updateLiveTicketNotification(input: LiveTicketInput) {
       ? `${input.ticketNumber} · being served`
       : `Ticket ${input.ticketNumber} · ${input.ahead} ahead`;
   const body = status === 'called'
-    ? 'Head to the counter and show your code'
+    ? input.calledHint || calledHint()
     : `${input.branchName || 'Your branch'} · ~${input.estimatedWaitMinutes} min`;
 
   await ensureNotificationChannels();
@@ -102,6 +105,7 @@ export async function dismissLiveTicketNotification() {
 
 type DepartureReminderInput = {
   ticketId?: string;
+  branchId?: string;
   branchName: string;
   branchLatitude?: number;
   branchLongitude?: number;
@@ -210,6 +214,22 @@ function distanceKm(aLat: number, aLng: number, bLat: number, bLng: number) {
   return r * 2 * Math.atan2(Math.sqrt(aa), Math.sqrt(1 - aa));
 }
 
+/**
+ * The drive to the branch: live traffic from the server (Mapbox, POST
+ * /travel/drive-time), or the straight-line guess at 30 km/h when the server
+ * cannot be reached. The server falls back to the same guess on its side.
+ */
+async function driveMinutes(input: DepartureReminderInput, lat: number, lng: number): Promise<number> {
+  if (input.branchId) {
+    try {
+      const r = await api.post<{ minutes: number }>('/travel/drive-time', { branch_id: input.branchId, lat, lng });
+      if (Number.isFinite(r.minutes)) return r.minutes;
+    } catch { /* offline: the guess below */ }
+  }
+  const km = distanceKm(lat, lng, input.branchLatitude as number, input.branchLongitude as number);
+  return Math.max(5, Math.ceil((km / 30) * 60));
+}
+
 export async function scheduleDepartureReminder(input: DepartureReminderInput) {
   if (input.branchLatitude === undefined || input.branchLongitude === undefined) return null;
 
@@ -217,14 +237,7 @@ export async function scheduleDepartureReminder(input: DepartureReminderInput) {
   if (permission.status !== 'granted') return null;
 
   const current = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
-  const km = distanceKm(
-    current.coords.latitude,
-    current.coords.longitude,
-    input.branchLatitude,
-    input.branchLongitude
-  );
-
-  const travelMinutes = Math.max(5, Math.ceil((km / 30) * 60));
+  const travelMinutes = await driveMinutes(input, current.coords.latitude, current.coords.longitude);
   const leadTime = input.leadTimeMinutes ?? 10;
   const secondsUntilReminder = Math.max(60, (input.estimatedWaitMinutes - travelMinutes - leadTime) * 60);
 
@@ -315,4 +328,43 @@ export async function scheduleQueueUpdateNotification(title: string, body: strin
     content: { title, body, data: { ticketId } },
     trigger: null,
   });
+}
+
+/**
+ * Reminders for a court date the person is following: the evening before at
+ * 6pm, and 7am on the day. A court date cannot be moved by the person, so the
+ * reminder is about getting there, not about choosing. Either one already
+ * past is skipped, and following the same matter again replaces both rather
+ * than stacking duplicates.
+ */
+export async function scheduleCourtDateReminders(input: {
+  registrationId: string;
+  sessionId: string;
+  date: string;
+  courtroom: string;
+  court?: string | null;
+  startsAt?: string;
+}): Promise<number> {
+  if (!(await ensureNotificationPermission())) return 0;
+  const [y, m, d] = input.date.slice(0, 10).split('-').map(Number);
+  const where = [input.courtroom, input.court].filter(Boolean).join(', ');
+  const sits = input.startsAt ? ` The court sits at ${input.startsAt}.` : '';
+  const plan = [
+    { id: `court-date-${input.registrationId}-eve`, at: new Date(y, m - 1, d - 1, 18, 0, 0),
+      title: 'Court tomorrow', body: `${where}.${sits} Bring your summons or notice.` },
+    { id: `court-date-${input.registrationId}-day`, at: new Date(y, m - 1, d, 7, 0, 0),
+      title: 'Court today', body: `${where}.${sits} Check in on Lyne when you reach the courthouse.` },
+  ];
+  let scheduled = 0;
+  for (const p of plan) {
+    await Notifications.cancelScheduledNotificationAsync(p.id).catch(() => {});
+    if (p.at.getTime() <= Date.now()) continue;
+    await Notifications.scheduleNotificationAsync({
+      identifier: p.id,
+      content: { title: p.title, body: p.body, data: { kind: 'court_date', sessionId: input.sessionId } },
+      trigger: { type: Notifications.SchedulableTriggerInputTypes.DATE, date: p.at },
+    });
+    scheduled += 1;
+  }
+  return scheduled;
 }

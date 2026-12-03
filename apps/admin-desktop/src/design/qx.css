@@ -363,8 +363,14 @@
 
    A table that is wider than its card is a normal thing; a table whose columns
    sit on top of each other is not. The row keeps its real width and the
-   container scrolls. */
-.qx-table { overflow-x: auto; }
+   container scrolls.
+
+   The header and every row are separate grids, so they line up only if they
+   are the same width. The table is itself a one-column grid: that column is as
+   wide as the widest row, and the header and every row stretch to it. Without
+   this, one long name made its row wider than the header and every number sat
+   to the right of its column's title. */
+.qx-table { overflow-x: auto; display: grid; }
 .qx-thead, .qx-trow { display: grid; gap: 10px; align-items: center; min-width: max-content; }
 .qx-thead { padding: 0 4px 9px; border-bottom: 1px solid var(--c-line); }
 .qx-thead span { color: var(--c-faint); font-size: 10px; font-weight: 800; letter-spacing: .1em; text-transform: uppercase; }
@@ -375,6 +381,9 @@
 .qx-cellmain .qx-av { width: 32px; height: 32px; font-size: 9.5px; letter-spacing: .02em; border-radius: 10px; }
 .qx-cellmain b { display: block; font-size: 12.5px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .qx-cellmain small { display: block; color: var(--c-faint); font-size: 11px; }
+/* A cell whose text gives way to its column: cut with an ellipsis, and never
+   the reason a row is wider than its card. */
+.qx-clip { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; contain: inline-size; }
 .qx-num { font-size: 13.5px; font-weight: 700; }
 .qx-num u { text-decoration: none; font-size: 11px; color: var(--c-faint); font-weight: 700; }
 .qx-end { display: flex; justify-content: flex-end; }
@@ -940,6 +949,8 @@
   margin-inline: -26px; margin-bottom: -22px; padding: 14px 26px 18px;
   background: #0E1B2E; box-shadow: 0 -22px 22px -4px #0E1B2E;
 }
+/* A short card (Clock In) has nothing to scroll past: no sticky band behind the button. */
+.ql-acts.plain { position: static; margin-inline: 0; margin-bottom: 0; padding: 0; background: none; box-shadow: none; }
 .ql-btn {
   display: inline-flex; align-items: center; justify-content: center; gap: 9px;
   min-height: 54px; padding: 0 24px; border: 0; border-radius: 15px;
@@ -1288,6 +1299,16 @@ input[type="checkbox"]:disabled { opacity: .45; cursor: not-allowed; }
 .qx-sescard .fill { display: block; height: 5px; border-radius: 999px; background: var(--c-surface-3); overflow: hidden; }
 .qx-sescard .fill i { display: block; height: 100%; border-radius: 999px; background: var(--c-primary); }
 .qx-sescard .cap { display: block; margin-top: 6px; color: var(--c-dim); font-size: 10.5px; font-weight: 700; }
+.qx-sesdays { display: grid; gap: 12px; }
+.qx-sesday { padding: 12px; border-radius: 16px; border: 1px solid var(--c-line); background: var(--c-surface); }
+.qx-sesday[data-today="true"] { border-color: var(--c-primary); }
+.qx-sesday[data-past="true"] { background: var(--c-surface-2); }
+.qx-sesday > header { display: flex; align-items: center; gap: 8px; margin: 0 2px 10px; color: var(--c-text); }
+.qx-sesday > header svg { color: var(--c-primary); }
+.qx-sesday > header b { font-size: 13.5px; font-weight: 800; }
+.qx-sesday > header span { margin-left: auto; color: var(--c-dim); font-size: 11px; font-weight: 700; }
+.qx-sesday[data-past="true"] .qx-sescard { background: var(--c-surface); }
+.qx-sesmore { justify-self: start; }
 
 /* ── check-in: the clerk's whole job ─────────────────────── */
 .qx-checkin { display: flex; gap: 9px; align-items: stretch; }
@@ -1666,3 +1687,14 @@ html[data-present] .qx-main .qx-mc { max-height: calc(86vh / 1.25); }
 .qx-icon.on { background: var(--c-primary); color: #fff; border-color: var(--c-primary); }
 /* Zoomed, a KPI card on a 1280-wide screen is too narrow for label and chip on one line. */
 html[data-present] .qx-stat .top { flex-wrap: wrap; row-gap: 6px; }
+
+/* Behind the dashboard the page is the canvas, not the app's dark default:
+   any frame the dashboard has not painted yet shows grey, never black. */
+html:has(.qx-shell), body:has(.qx-shell), #root:has(.qx-shell) { background-color: #EFF2F7; }
+
+/* First load: grey cards in the page's shape, then the real page fades in. */
+.qx-skelcard { min-height: 120px; }
+.qx-skelnote { grid-column: span 12; text-align: center; font-size: 12px; font-weight: 700; color: var(--c-faint); padding: 4px 0 10px; }
+.qx-fadein { animation: qx-fadein .25s ease-out both; }
+@keyframes qx-fadein { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .qx-fadein { animation: none; } }

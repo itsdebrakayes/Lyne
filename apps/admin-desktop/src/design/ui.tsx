@@ -9,10 +9,11 @@
  * hover-any-point reading are unchanged) onto the new tokens, plus an optional
  * prior-period series.
  */
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, useTransition } from 'react';
 import type { CSSProperties, ElementType, ReactNode } from 'react';
 import { ArrowDownRight, ArrowUpRight, ChevronDown, Minus, Presentation, RefreshCw, Search } from 'lucide-react';
 import { usePresentationMode } from '@/lib/presentation';
+import { useNow, useTimeout } from '../lib/timing';
 import './qx.css';
 
 /* ─────────────────────── helpers ─────────────────────── */
@@ -20,8 +21,8 @@ let _id = 0;
 const nextId = (p: string) => `${p}${++_id}`;
 
 export const initials = (name?: string) => {
-  if (!name) return 'Q';
-  const p = name.trim().split(/\s+/);
+  /* Letters only: "Teller (Presenter)" is TP, never "T(". */
+  const p = (name || '').split(/\s+/).map((w) => w.replace(/[^\p{L}]/gu, '')).filter(Boolean);
   return ((p[0]?.[0] || '') + (p[1]?.[0] || '')).toUpperCase() || 'Q';
 };
 export const hueFor = (name?: string) => {
@@ -76,7 +77,7 @@ export type QxNav = { key: string; label: string; icon: ElementType; badge?: num
 export function Shell({
   brand, brandSub, nav, active, onNav, railCard, account,
   search, context, notifications, notify, theme, onTheme,
-  head, children,
+  head, loading, failed, onRetry, children,
 }: {
   brand: string; brandSub?: string;
   nav: QxNav[]; active: string; onNav: (k: string) => void;
@@ -90,9 +91,22 @@ export function Shell({
   notify?: QxNotify;
   theme?: 'light' | 'dark'; onTheme?: () => void;
   head?: ReactNode;
+  /** First load: nothing to show yet. The body is a skeleton of the page instead of blank cards. */
+  loading?: boolean;
+  /** Nothing could be loaded at all: say so, with a way to try again. */
+  failed?: boolean;
+  onRetry?: () => void;
   children: ReactNode;
 }) {
   const [presenting, togglePresenting] = usePresentationMode();
+  /* A tab change renders the next screen in the background: the highlight
+     moves at once and the current screen stays up until the next is ready,
+     instead of the window going blank (it read as a crash on a shared screen). */
+  const [, startNav] = useTransition();
+  const [pendingKey, setPendingKey] = useState<string | null>(null);
+  useEffect(() => { setPendingKey(null); }, [active]);
+  const go = (k: string) => { setPendingKey(k); startNav(() => onNav(k)); };
+  const shown = pendingKey ?? active;
   const groups = useMemo(() => {
     const out: Array<{ label?: string; items: QxNav[] }> = [];
     for (const item of nav) {
@@ -120,8 +134,8 @@ export function Shell({
               {g.items.map((it) => {
                 const Icon = it.icon;
                 return (
-                  <button key={it.key} type="button" className={active === it.key ? 'on' : ''}
-                    aria-current={active === it.key ? 'page' : undefined} onClick={() => onNav(it.key)}>
+                  <button key={it.key} type="button" className={shown === it.key ? 'on' : ''}
+                    aria-current={shown === it.key ? 'page' : undefined} onClick={() => go(it.key)}>
                     <Icon /><span>{it.label}</span>
                     {it.badge ? <span className="badge">{it.badge}</span> : null}
                   </button>
@@ -185,7 +199,11 @@ export function Shell({
           </div>
         </header>
         {head}
-        <div className="qx-body">{children}</div>
+        <div className="qx-body">
+          {failed ? <LoadFailed onRetry={onRetry} />
+            : loading ? <BodySkeleton />
+            : <div className="qx-fadein">{children}</div>}
+        </div>
       </div>
     </div>
   );
@@ -307,11 +325,7 @@ export function Freshness({ at, fetching, failed }: { at: number; fetching?: boo
   /* Ticks so the label ages on its own. Without it "Updated 14:32" is written
      once and then sits there while the clock moves, which is the same lie in a
      more specific font. */
-  const [, tick] = useState(0);
-  useEffect(() => {
-    const id = setInterval(() => tick((n) => n + 1), 20_000);
-    return () => clearInterval(id);
-  }, []);
+  useNow(20_000);
 
   if (failed) {
     return (
@@ -930,8 +944,10 @@ export function Note({ icon: Icon, tone, title, body }: { icon: ElementType; ton
  * eyeballed. `data` is 0..1 intensity; `display` optionally supplies what to
  * print (e.g. actual visit counts) instead of the percentage.
  */
-export function Heatmap({ colLabels, rowLabels, data, display, unit = '%', closedCols = [] }: {
+export function Heatmap({ colLabels, rowLabels, data, display, unit = '%', closedCols = [], scale = ['Quiet', 'Busiest'] }: {
   colLabels: string[];
+  /** The legend's two ends, palest first. */
+  scale?: [string, string];
   /** Columns that are shut (a day nobody is open). Drawn as one "Closed" band
    *  down the column instead of a row of pale zeros that read as "quiet". */
   closedCols?: number[];
@@ -983,11 +999,11 @@ export function Heatmap({ colLabels, rowLabels, data, display, unit = '%', close
         </table>
       </div>
       <div className="qx-heatleg">
-        Quiet
+        {scale[0]}
         <span>
           {[0, 0.33, 0.66, 1].map((v) => <i key={v} style={{ background: bg(v) }} />)}
         </span>
-        Busiest
+        {scale[1]}
       </div>
     </>
   );
@@ -1044,3 +1060,62 @@ function SignOutIcon() { return <svg viewBox="0 0 24 24" fill="none" stroke="cur
 function MoonIcon() { return <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M21 12.8A9 9 0 1111.2 3a7 7 0 009.8 9.8z" /></svg>; }
 function SunIcon() { return <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="12" cy="12" r="4" /><path d="M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.5 1.5M17.5 17.5L19 19M19 5l-1.5 1.5M6.5 17.5L5 19" /></svg>; }
 function BellIcon() { return <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M18 8a6 6 0 10-12 0c0 7-3 9-3 9h18s-3-2-3-9M13.7 21a2 2 0 01-3.4 0" /></svg>; }
+
+/* ══════════════════════ first load and failure ══════════════════════ */
+
+/** The page's shape in grey while its figures arrive, so the screen is never
+    blank (a blank window read as a crash on a shared screen). Capped by the
+    caller: it never stands in for more than a few seconds. */
+export function BodySkeleton() {
+  const bar = (w: string, h = 12, mt = 0) => <div className="qx-skel" style={{ width: w, height: h, marginTop: mt }} />;
+  return (
+    <div className="qx-grid" role="status" aria-live="polite" aria-label="Loading your figures">
+      {[0, 1, 2, 3].map((i) => (
+        <div key={i} className="qx-card qx-skelcard" style={{ gridColumn: 'span 3' }}>
+          {bar('45%', 11)}{bar('60%', 30, 14)}{bar('80%', 10, 14)}
+        </div>
+      ))}
+      <div className="qx-card qx-skelcard" style={{ gridColumn: 'span 8' }}>
+        {bar('30%', 13)}{bar('50%', 10, 8)}<div className="qx-skel" style={{ height: 220, marginTop: 18, borderRadius: 12 }} />
+      </div>
+      <div className="qx-card qx-skelcard" style={{ gridColumn: 'span 4' }}>
+        {bar('40%', 13)}{[0, 1, 2, 3, 4].map((i) => <div key={i} style={{ display: 'flex', gap: 10, marginTop: 18, alignItems: 'center' }}>
+          <div className="qx-skel" style={{ width: 30, height: 30, borderRadius: 10 }} />{bar('70%', 11)}
+        </div>)}
+      </div>
+      <div className="qx-skelnote">Loading your figures…</div>
+    </div>
+  );
+}
+
+export function LoadFailed({ onRetry }: { onRetry?: () => void }) {
+  return (
+    <div className="qx-grid">
+      <div className="qx-card" style={{ gridColumn: 'span 12', padding: 28, textAlign: 'center' }}>
+        <b style={{ fontSize: 16 }}>Your Figures Did Not Load</b>
+        <p style={{ color: 'var(--c-dim)', fontWeight: 600, fontSize: 13, margin: '8px 0 16px' }}>
+          Lyne could not reach the server. Check the internet connection, then try again.
+        </p>
+        {onRetry ? <button type="button" className="qx-btn" onClick={onRetry}>Try Again</button> : null}
+      </div>
+    </div>
+  );
+}
+
+/** First-load state for a dashboard: skeleton while nothing has arrived and
+    some query is still out, for at most `capMs`; failed when nothing arrived
+    and the attempts failed. */
+export function useFirstLoad(queries: Array<{ dataUpdatedAt: number; failureCount: number; fetchStatus: string }>, capMs = 4000) {
+  const [capped, setCapped] = useState(false);
+  useTimeout(() => setCapped(true), capMs);
+  const enabled = queries.filter((q) => q.fetchStatus !== 'idle' || q.dataUpdatedAt > 0 || q.failureCount > 0);
+  const loadedAny = queries.some((q) => q.dataUpdatedAt > 0);
+  const pending = enabled.filter((q) => q.dataUpdatedAt === 0 && q.failureCount === 0).length;
+  const share = enabled.length ? 1 - pending / enabled.length : 0;
+  return {
+    /* Hold the skeleton until most of the page can be drawn at once, so cards
+       do not pop in one by one, but never past the cap. */
+    loading: !capped && (enabled.length === 0 || share < 0.75),
+    failed: !loadedAny && queries.some((q) => q.failureCount > 0),
+  };
+}

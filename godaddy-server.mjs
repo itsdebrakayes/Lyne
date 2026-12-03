@@ -66,7 +66,7 @@ const BUILD_MISSING_PAGE = `<!doctype html>
   <code>postinstall</code> step is allowed to run.</p>
 </div></body></html>`;
 
-function sendFile(request, response, filePath) {
+function sendFile(request, response, filePath, extraHeaders = {}) {
   const extension = extname(filePath).toLowerCase();
   const isAsset = filePath.startsWith(resolve(distDirectory, "assets") + sep);
 
@@ -78,6 +78,7 @@ function sendFile(request, response, filePath) {
     "Referrer-Policy": "strict-origin-when-cross-origin",
     "X-Content-Type-Options": "nosniff",
     "X-Frame-Options": "SAMEORIGIN",
+    ...extraHeaders,
   });
 
   if (request.method === "HEAD") {
@@ -137,8 +138,11 @@ const server = createServer((request, response) => {
   }
 
   // React Router owns application routes, so unknown extensionless paths
-  // receive the app shell and are resolved client-side.
-  sendFile(request, response, indexFile);
+  // receive the app shell and are resolved client-side. The unlisted hiring
+  // assessment (/assess, /assess/review) is told to stay out of search
+  // indexes at the HTTP level too, for crawlers that never run the page.
+  const unlisted = pathname === "/assess" || pathname.startsWith("/assess/");
+  sendFile(request, response, indexFile, unlisted ? { "X-Robots-Tag": "noindex, nofollow, noarchive" } : {});
 });
 
 server.listen(port, "0.0.0.0", () => {

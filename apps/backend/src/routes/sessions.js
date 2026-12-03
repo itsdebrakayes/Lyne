@@ -50,6 +50,7 @@ const crypto = require('crypto');
 const { randomUUID: uuidv4 } = require('crypto');
 const { z } = require('zod');
 const pool = require('../db/pool');
+const { seal, fingerprint } = require('../lib/fieldCrypto');
 const { requireAuth, optionalAuth } = require('../middleware/auth');
 const {
   requireStaffRole, requireBranchAccess, assertBusinessAccess,
@@ -60,6 +61,7 @@ const { planSession, sittingHours } = require('../utils/sessionPlan');
 const { SECTOR_JOIN, SECTOR_COLUMNS, withTerms } = require('../utils/sectorTerms');
 const { issueTicketSlot, beginSlotTransaction } = require('../utils/ticketSlot');
 const { projectedWaitMinutes } = require('../utils/etaMath');
+const { courtDetails } = require('../utils/courtTicket');
 const {
   appointmentWindow, appointmentTiming, appointmentInsertIndex, appointmentMessage, slotLabel,
 } = require('../utils/appointments');
@@ -122,6 +124,12 @@ function surnameKey(value) {
 const SESSION_SELECT = `
   ss.id, ss.business_id, ss.branch_id, ss.service_id, ss.queue_id,
   ss.name, ss.description, ss.venue_name, ss.venue_address,
+  -- Who sits, and whether the court's own list made this sitting (migration 056).
+  ss.presiding, ss.external_ref IS NOT NULL AS from_feed,
+  -- In person, by video or hybrid; whether a video link is set (never the link
+  -- itself: that goes only to staff and the people listed); the week check.
+  ss.hearing_mode, ss.meeting_url IS NOT NULL AS has_meeting_link, ss.checked_at,
+  (SELECT st.full_name FROM staff st WHERE st.id = ss.checked_by) AS checked_by_name,
   -- A calendar date, formatted as one. Left as a DATE it comes back through the
   -- driver as a Date object pinned to local midnight, so a client in any other
   -- zone renders the Saturday sitting as the Friday. A court date is not an
@@ -156,6 +164,8 @@ function shapeSession(row) {
   return withTerms({
     ...row,
     requires_eligibility: Boolean(row.requires_eligibility),
+    from_feed: Boolean(Number(row.from_feed)),
+    has_meeting_link: Boolean(Number(row.has_meeting_link)),
     capacity,
     registered_count: registered,
     checked_in_count: Number(row.checked_in_count) || 0,
@@ -353,6 +363,10 @@ const createSessionSchema = z.object({
   appointment_early_minutes: z.number().int().min(0).max(240).nullish(),
   appointment_late_minutes:  z.number().int().min(0).max(240).nullish(),
   status: z.enum(['draft', 'open', 'closed', 'in_progress', 'completed', 'cancelled']).optional(),
+  hearing_mode: z.enum(['in_person', 'remote', 'hybrid']).optional(),
+  // A video link lets anyone into the hearing: https only, stored sealed.
+  meeting_url: z.string().trim().max(600).url('Enter the full video link, starting https://')
+    .refine((u) => u.startsWith('https://'), 'The video link must start with https://').nullish().or(z.literal('')),
 });
 
 const causeListSchema = z.object({
@@ -576,7 +590,7 @@ router.post('/public/:id/register', optionalAuth, async (req, res) => {
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         registrationId, session.id, req.dbUser?.id || null,
-        name || null, phone || null, email || null,
+        seal(name || null), seal(phone || null), seal(email || null),
         reference || null, eligibility.appointment_time || null, eligibility.verified ? 1 : 0, code, movedFrom,
         parsed.data.sms_consent && phone ? new Date() : null,
       ]
@@ -642,6 +656,10 @@ router.post('/public/:id/cancel', requireAuth, async (req, res) => {
 // SHARED — check-in, used by both the portal and the clerk's desk
 // ═════════════════════════════════════════════════════════════
 
+/* The person themself, signed in, as opposed to a kiosk or a member of staff
+   checking them in. Only they are given a sitting's video link. */
+const holdsTicket = (req, ticket) => Boolean(!req.dbStaff && req.dbUser?.id && ticket?.user_id === req.dbUser.id);
+
 async function checkIn(req, res, channel) {
   const parsed = checkInSchema.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: validationMessage(parsed.error) });
@@ -701,7 +719,10 @@ async function checkIn(req, res, channel) {
       const appointment = ticket?.appointment_at && registration.appointment_time
         ? { time: slotLabel(registration.appointment_time), timing: 'on_time', message: null }
         : null;
-      return res.status(200).json({ already_checked_in: true, registration_id: registration.id, ticket, appointment });
+      return res.status(200).json({
+        already_checked_in: true, registration_id: registration.id, ticket, appointment,
+        court: ticket ? await courtDetails(ticket, { owner: holdsTicket(req, ticket) }) : null,
+      });
     }
 
     // Check-in is a same-day act by definition: it puts you in TODAY's line.
@@ -757,7 +778,7 @@ async function checkIn(req, res, channel) {
         time: slotLabel(registration.appointment_time),
         slot_at: slot.slot_at,
         timing,
-        message: appointmentMessage(timing, registration.appointment_time, apptWindow),
+        message: appointmentMessage(timing, registration.appointment_time, apptWindow, { court: session.sector === 'judiciary' }),
       };
       if (timing === 'early') {
         await conn.rollback();
@@ -813,13 +834,13 @@ async function checkIn(req, res, channel) {
     const ticketId = uuidv4();
     await conn.query(
       `INSERT INTO queue_tickets
-         (id, queue_id, user_id, guest_name, guest_phone, guest_access_token,
+         (id, queue_id, user_id, guest_name, guest_name_hash, guest_phone, guest_access_token,
           ticket_number, verification_code, position, status, estimated_wait_minutes, channel,
           appointment_at, notify_consent_at, sms_stop_code)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'waiting', ?, ?, ?, ?, ?)`,
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'waiting', ?, ?, ?, ?, ?)`,
       [
         ticketId, queue.id, ownerId,
-        registration.guest_name || null, registration.guest_phone || null, guestToken,
+        seal(registration.guest_name || null), fingerprint(registration.guest_name), seal(registration.guest_phone || null), guestToken,
         ticketNumber, verificationCode, position, estimatedWait, channel,
         honoured ? appointment.slot_at : null,
         /* A guest's yes from registering comes with them; an account's is on the account. */
@@ -893,6 +914,7 @@ async function checkIn(req, res, channel) {
       verified: Boolean(registration.verified),
       ticket,
       appointment,
+      court: await courtDetails(ticket, { owner: holdsTicket(req, ticket) }),
       // Returned once, at creation. It is not readable from any later response.
       guest_access_token: guestToken,
     });
@@ -1238,7 +1260,7 @@ router.put('/:id', requireAuth, requireStaffRole(...STAFF_EDIT),
         'branch_id', 'service_id', 'queue_id', 'name', 'description', 'venue_name', 'venue_address',
         'session_date', 'starts_at', 'ends_at', 'capacity', 'second_factor',
         'registration_opens_at', 'registration_closes_at', 'arrive_minutes_before', 'status',
-        'appointment_early_minutes', 'appointment_late_minutes',
+        'appointment_early_minutes', 'appointment_late_minutes', 'hearing_mode',
       ];
       const sets = [];
       const params = [];
@@ -1251,6 +1273,10 @@ router.put('/:id', requireAuth, requireStaffRole(...STAFF_EDIT),
       if (parsed.data.requires_eligibility !== undefined) {
         sets.push('requires_eligibility = ?');
         params.push(parsed.data.requires_eligibility ? 1 : 0);
+      }
+      if (parsed.data.meeting_url !== undefined) {
+        sets.push('meeting_url = ?');
+        params.push(parsed.data.meeting_url ? seal(parsed.data.meeting_url) : null);
       }
       if (!sets.length) return res.status(400).json({ error: 'Nothing to update.' });
 
@@ -1285,11 +1311,8 @@ router.get('/:id/registrations', requireAuth, requireStaffRole(...STAFF_VIEW, 'l
     const where = ['r.session_id = ?'];
     const params = [session.id];
     if (req.query.status) { where.push('r.status = ?'); params.push(req.query.status); }
-    if (req.query.q) {
-      where.push('(r.reference LIKE ? OR r.guest_name LIKE ? OR r.registration_code LIKE ?)');
-      const like = `%${req.query.q}%`;
-      params.push(like, like, like);
-    }
+    /* Names are sealed (src/lib/fieldCrypto.js): the search matches here, after the pool opens them. */
+    const needle = String(req.query.q || '').trim().toLowerCase();
 
     const [rows] = await pool.query(
       `SELECT r.id, r.registration_code, r.reference, r.appointment_time, r.verified, r.status,
@@ -1304,9 +1327,13 @@ router.get('/:id/registrations', requireAuth, requireStaffRole(...STAFF_VIEW, 'l
         -- Appointments in slot order first, then everybody else as before.
         ORDER BY r.appointment_time IS NULL, r.appointment_time,
                  r.checked_in_at IS NULL, r.checked_in_at, r.registered_at
-        LIMIT 1000`,
+        LIMIT ${needle ? 20000 : 1000}`,
       params
     );
+    const shown = needle
+      ? rows.filter((r) => [r.reference, r.guest_name, r.user_name, r.registration_code]
+        .some((v) => String(v || '').toLowerCase().includes(needle))).slice(0, 1000)
+      : rows;
 
     /* The court's own summary of its day: who is expected, who came, who did
        not, and how much of it we could actually vouch for.
@@ -1340,8 +1367,8 @@ router.get('/:id/registrations', requireAuth, requireStaffRole(...STAFF_VIEW, 'l
       },
       // True when the list below is not the whole session — so the screen can
       // say so rather than letting a 1000-row cap read as "that is everybody".
-      truncated: rows.length >= 1000,
-      registrations: rows.map((r) => ({
+      truncated: shown.length >= 1000,
+      registrations: shown.map((r) => ({
         ...r,
         verified: Boolean(r.verified),
         appointment_time: slotLabel(r.appointment_time),
@@ -1404,7 +1431,7 @@ router.post('/:id/registrations', requireAuth,
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [
           registrationId, session.id,
-          parsed.data.name || null, parsed.data.phone || null, parsed.data.email || null,
+          seal(parsed.data.name || null), seal(parsed.data.phone || null), seal(parsed.data.email || null),
           parsed.data.reference, appointmentTime, eligibility.verified && !overridden ? 1 : 0, code,
         ]
       );
@@ -1491,6 +1518,271 @@ router.post('/check-in-by-code', requireAuth,
       res.status(500).json({ error: 'Failed to check in.' });
     }
   });
+
+// POST /api/sessions/check-in-by-reference — the court's front desk or kiosk
+//
+// body: { reference, surname? }. At a court the person is already on the list:
+// they hold a case or ticket number, not a code. This finds which of TODAY's
+// sittings at the caller's branch lists that number, registers them on it if
+// nobody has yet (verified, because the list said so), and runs the same
+// check-in as every other door. A wrong surname and an unlisted number get the
+// one same answer, as on the public portal.
+const referenceCheckInSchema = z.object({
+  reference: z.string().trim().min(1, 'Enter your case or ticket number.').max(60),
+  surname: z.string().trim().max(120).optional(),
+});
+
+router.post('/check-in-by-reference', requireAuth,
+  requireStaffRole(...STAFF_VIEW, 'line_staff', 'kiosk_clerk'), async (req, res) => {
+    const parsed = referenceCheckInSchema.safeParse(req.body);
+    if (!parsed.success) return res.status(400).json({ error: validationMessage(parsed.error) });
+    const key = referenceKey(parsed.data.reference);
+    if (!key) return res.status(400).json({ error: 'Enter your case or ticket number.' });
+
+    const conn = await pool.getConnection();
+    let session;
+    let code;
+    try {
+      await conn.beginTransaction();
+      const branchId = scopedBranchId(req, req.body.branch_id);
+      const [found] = await conn.query(
+        `SELECT ${SESSION_SELECT} ${SESSION_FROM}
+           JOIN session_cause_list cl ON cl.session_id = ss.id AND cl.reference_key = ?
+          WHERE ss.session_date = CURDATE() AND ss.business_id = ?
+            AND ss.status IN ('open','closed','in_progress')
+            ${branchId ? 'AND ss.branch_id = ?' : ''}
+          ORDER BY ss.starts_at LIMIT 1 FOR UPDATE`,
+        branchId ? [key, req.dbStaff?.business_id, branchId] : [key, req.dbStaff?.business_id]
+      );
+      session = found[0];
+      const eligibility = session
+        ? await evaluateEligibility(conn, session, parsed.data)
+        : { eligible: false };
+      if (!eligibility.eligible) {
+        await conn.rollback();
+        return res.status(404).json({ error: 'That number is not on today’s list here with those details. Check it against your summons or ticket, or see the front desk.' });
+      }
+
+      const [existing] = await conn.query(
+        `SELECT registration_code FROM session_registrations
+          WHERE session_id = ? AND reference_key = ? AND status IN ('registered','checked_in') LIMIT 1`,
+        [session.id, key]
+      );
+      code = existing[0]?.registration_code;
+      if (!code) {
+        code = createRegistrationCode();
+        await conn.query(
+          `INSERT INTO session_registrations
+             (id, session_id, reference, appointment_time, verified, registration_code)
+           VALUES (?, ?, ?, ?, 1, ?)`,
+          [uuidv4(), session.id, parsed.data.reference, eligibility.appointment_time || null, code]
+        );
+      }
+      await conn.commit();
+    } catch (err) {
+      await conn.rollback();
+      console.error('sessions check-in-by-reference:', err);
+      return res.status(500).json({ error: 'Failed to check in.' });
+    } finally {
+      conn.release();
+    }
+    req.params.id = session.id;
+    req.body = { code };
+    return checkIn(req, res, 'kiosk');
+  });
+
+// PATCH /api/sessions/:id/check — a registrar has compared this sitting with
+// the court's own list ({ checked: true }), or takes that back. A later file
+// that changes the sitting clears it again (routes/listFeed.js).
+router.patch('/:id/check', requireAuth, requireStaffRole(...STAFF_VIEW),
+  auditLog('session_check', 'scheduled_session'), async (req, res) => {
+    const checked = req.body?.checked !== false;
+    try {
+      const session = await loadOwnedSession(req, res);
+      if (!session) return;
+      await pool.query(
+        'UPDATE scheduled_sessions SET checked_at = IF(?, NOW(), NULL), checked_by = IF(?, ?, NULL) WHERE id = ?',
+        [checked, checked, req.dbStaff?.id || null, session.id]
+      );
+      const [rows] = await pool.query(`SELECT ${SESSION_SELECT}, ${SECTOR_COLUMNS} ${SESSION_FROM} WHERE ss.id = ?`, [session.id]);
+      res.json(shapeSession(rows[0]));
+    } catch (err) {
+      console.error('sessions check:', err);
+      res.status(500).json({ error: 'Failed to save the check.' });
+    }
+  });
+
+/* How long matters in one courtroom have waited, check-in to called, over the
+   last eight weeks. Fewer than five called matters is not a pattern, and a
+   figure built on two would be read as a promise. */
+const TYPICAL_WAIT_WEEKS = 8;
+const TYPICAL_WAIT_MIN_CALLED = 5;
+function typicalWait(row) {
+  const called = Number(row?.called) || 0;
+  if (called < TYPICAL_WAIT_MIN_CALLED || row?.avg_wait == null) return { minutes: null, from: called };
+  return { minutes: Math.max(1, Math.round(Number(row.avg_wait))), from: called };
+}
+
+const courtDateSchema = z.object({
+  reference: z.string().trim().min(1, 'Enter your case or ticket number.').max(60),
+  surname: z.string().trim().min(2, 'Enter your surname as it appears on your summons.').max(120),
+  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Choose the day of your sitting.'),
+  business_id: z.string().max(64).optional(),
+});
+
+// POST /api/sessions/court-date — a court user with a date already set by the
+// court. There is no day to choose and nothing to book: the number on their
+// summons, their surname and the date find the matter on a published list.
+// They follow it on their account (an ordinary registration, so Home shows it
+// and the day's check-in is one tap) and learn which courtroom, how many
+// matters are listed, and how long that courtroom's matters have waited.
+// Same single answer as check-in for anything that does not match.
+router.post('/court-date', requireAuth, async (req, res) => {
+  if (!req.dbUser) return res.status(403).json({ error: 'Sign in to follow your court date.' });
+  const parsed = courtDateSchema.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: validationMessage(parsed.error) });
+  const key = referenceKey(parsed.data.reference);
+  if (!key) return res.status(400).json({ error: 'Enter your case or ticket number.' });
+
+  const scope = parsed.data.business_id ? 'AND ss.business_id = ?' : '';
+  const conn = await pool.getConnection();
+  let session;
+  let registrationId;
+  let appointment;
+  try {
+    await conn.beginTransaction();
+    const [found] = await conn.query(
+      `SELECT ${SESSION_SELECT} ${SESSION_FROM}
+         JOIN session_cause_list cl ON cl.session_id = ss.id AND cl.reference_key = ?
+        WHERE ss.session_date = ? AND ss.session_date >= CURDATE() AND b.sector = 'judiciary'
+          AND ss.status IN (${PUBLIC_STATUSES.map(() => '?').join(',')}) ${scope}
+        ORDER BY ss.starts_at LIMIT 1 FOR UPDATE`,
+      [key, parsed.data.date, ...PUBLIC_STATUSES, ...(parsed.data.business_id ? [parsed.data.business_id] : [])]
+    );
+    session = found[0];
+    const eligibility = session ? await evaluateEligibility(conn, session, parsed.data) : { eligible: false };
+    if (!eligibility.eligible) {
+      await conn.rollback();
+      return res.status(404).json({ error: 'That number is not on a published list for that day with those details. Lists are published the week before; check your summons or notice, or ask the registry.' });
+    }
+    appointment = eligibility.appointment_time || null;
+    const [existing] = await conn.query(
+      `SELECT id, user_id FROM session_registrations
+        WHERE session_id = ? AND reference_key = ? AND status IN ('registered','checked_in') LIMIT 1`,
+      [session.id, key]
+    );
+    if (existing[0] && existing[0].user_id && existing[0].user_id !== req.dbUser.id) {
+      await conn.rollback();
+      return res.status(409).json({ error: 'This matter is already followed on another phone. Ask the registry if that was not you.' });
+    }
+    if (existing[0]) {
+      registrationId = existing[0].id;
+      if (!existing[0].user_id) {
+        await conn.query('UPDATE session_registrations SET user_id = ? WHERE id = ?', [req.dbUser.id, registrationId]);
+      }
+    } else {
+      registrationId = uuidv4();
+      await conn.query(
+        `INSERT INTO session_registrations (id, session_id, user_id, reference, appointment_time, verified, registration_code)
+         VALUES (?, ?, ?, ?, ?, 1, ?)`,
+        [registrationId, session.id, req.dbUser.id, parsed.data.reference, appointment, createRegistrationCode()]
+      );
+    }
+    await conn.commit();
+  } catch (err) {
+    await conn.rollback();
+    console.error('sessions court-date:', err);
+    return res.status(500).json({ error: 'Could not find your court date. Try again shortly.' });
+  } finally {
+    conn.release();
+  }
+
+  let typical = typicalWait(null);
+  try {
+    const room = session.service_id ? 'ss.service_id = ?' : 'ss.branch_id = ?';
+    const [[waited]] = await pool.query(
+      `SELECT AVG(TIMESTAMPDIFF(MINUTE, t.joined_at, t.called_at)) AS avg_wait, COUNT(*) AS called
+         FROM session_registrations r
+         JOIN scheduled_sessions ss ON ss.id = r.session_id
+         JOIN queue_tickets t ON t.id = r.queue_ticket_id
+        WHERE ${room} AND t.called_at IS NOT NULL
+          AND ss.session_date BETWEEN CURDATE() - INTERVAL ? WEEK AND CURDATE() - INTERVAL 1 DAY`,
+      [session.service_id || session.branch_id, TYPICAL_WAIT_WEEKS]
+    );
+    typical = typicalWait(waited);
+  } catch (err) {
+    console.error('sessions court-date wait:', err);
+  }
+  res.json({
+    registration_id: registrationId,
+    appointment_time: slotLabel(appointment),
+    listed: Number(session.cause_list_count) || 0,
+    typical_wait_minutes: typical.minutes,
+    typical_from: typical.from,
+    session: shapeSession(session),
+  });
+});
+
+// POST /api/sessions/check-in-by-case — a court user checks in from their own
+// phone with the number on their summons or ticket. Same rules as the kiosk:
+// today's list, the surname when the sitting asks for it, one generic answer
+// when anything does not match, so the endpoint cannot be used to learn who is
+// listed. The ticket belongs to the signed-in person.
+router.post('/check-in-by-case', requireAuth, async (req, res) => {
+  if (!req.dbUser) return res.status(403).json({ error: 'Sign in to check in from your phone.' });
+  const parsed = referenceCheckInSchema.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: validationMessage(parsed.error) });
+  const key = referenceKey(parsed.data.reference);
+  if (!key) return res.status(400).json({ error: 'Enter your case or ticket number.' });
+
+  const conn = await pool.getConnection();
+  let session;
+  let code;
+  try {
+    await conn.beginTransaction();
+    const [found] = await conn.query(
+      `SELECT ${SESSION_SELECT} ${SESSION_FROM}
+         JOIN session_cause_list cl ON cl.session_id = ss.id AND cl.reference_key = ?
+        WHERE ss.session_date = CURDATE() AND ss.status IN ('open','closed','in_progress')
+        ORDER BY ss.starts_at LIMIT 1 FOR UPDATE`,
+      [key]
+    );
+    session = found[0];
+    const eligibility = session ? await evaluateEligibility(conn, session, parsed.data) : { eligible: false };
+    if (!eligibility.eligible) {
+      await conn.rollback();
+      return res.status(404).json({ error: 'That number is not on today’s list with those details. Check it against your summons or ticket, or ask at the courthouse.' });
+    }
+    const [existing] = await conn.query(
+      `SELECT id, registration_code, user_id FROM session_registrations
+        WHERE session_id = ? AND reference_key = ? AND status IN ('registered','checked_in') LIMIT 1`,
+      [session.id, key]
+    );
+    if (existing[0] && existing[0].user_id && existing[0].user_id !== req.dbUser.id) {
+      await conn.rollback();
+      return res.status(409).json({ error: 'This matter is already checked in on another phone. Ask at the courthouse if that was not you.' });
+    }
+    code = existing[0]?.registration_code;
+    if (!code) {
+      code = createRegistrationCode();
+      await conn.query(
+        `INSERT INTO session_registrations (id, session_id, user_id, reference, appointment_time, verified, registration_code)
+         VALUES (?, ?, ?, ?, ?, 1, ?)`,
+        [uuidv4(), session.id, req.dbUser.id, parsed.data.reference, eligibility.appointment_time || null, code]
+      );
+    }
+    await conn.commit();
+  } catch (err) {
+    await conn.rollback();
+    console.error('sessions check-in-by-case:', err);
+    return res.status(500).json({ error: 'Failed to check in.' });
+  } finally {
+    conn.release();
+  }
+  req.params.id = session.id;
+  req.body = { code };
+  return checkIn(req, res, 'web');
+});
 
 // POST /api/sessions/:id/check-in — the desk check-in
 router.post('/:id/check-in', requireAuth,
@@ -1640,6 +1932,7 @@ router.__internals = {
   registrationWindow,
   evaluateEligibility,
   shapeSession,
+  typicalWait,
   ELIGIBILITY_DENIED,
   CODE_ALPHABET,
 };

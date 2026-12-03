@@ -6,7 +6,8 @@
  *   ALLOW_DEMO_SWITCH=true MYSQL_HOST=127.0.0.1 MYSQL_PORT=3308 node scripts/demo-switch.js bank
  *   (or: bash scripts/demo-switch.sh bank)
  *
- * Profiles: bank, creditunion, court, hospital, blueharbour.
+ * Profiles: bank, creditunion, court, hospital, blueharbour. The judiciary demo
+ * (Pearson Specter) has its own pearson.* logins: seed-demo-judiciary.js.
  *
  * WHY THIS EXISTS. The seven demo logins (secrets/staff-logins.txt) were made
  * so a demo can open the real admin app and sign in as each role. On
@@ -30,7 +31,7 @@
 const crypto = require('crypto');
 const path = require('path');
 const dotenv = require('dotenv');
-const { createClient } = require('@supabase/supabase-js');
+const { adminClient, loginIds } = require('./lib/supabaseLogins');
 
 dotenv.config({ path: path.resolve(__dirname, '../../../.env') });
 dotenv.config({ path: path.resolve(__dirname, '../.env'), override: false });
@@ -140,23 +141,14 @@ async function main() {
     process.exit(1);
   }
 
-  const supabaseUrl = process.env.SUPABASE_URL;
-  const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_SERVICE_KEY;
-  if (!supabaseUrl || !serviceKey) {
+  const supabase = adminClient();
+  if (!supabase) {
     console.error('Missing SUPABASE_URL / SUPABASE_SERVICE_KEY in .env.');
     process.exit(1);
   }
 
   // Logins first: nothing is written unless all seven are found.
-  const supabase = createClient(supabaseUrl, serviceKey, { auth: { persistSession: false, autoRefreshToken: false } });
-  const users = [];
-  for (let page = 1; ; page += 1) {
-    const { data, error } = await supabase.auth.admin.listUsers({ page, perPage: 1000 });
-    if (error) throw error;
-    users.push(...data.users);
-    if (data.users.length < 1000) break;
-  }
-  const uidFor = new Map(users.map((u) => [String(u.email || '').toLowerCase(), u.id]));
+  const uidFor = await loginIds(supabase);
   const missing = PERSONAS.filter((p) => !uidFor.get(p.email));
   if (missing.length) {
     console.error(`These demo logins do not exist in Supabase: ${missing.map((p) => p.email).join(', ')}. Nothing was changed.`);
@@ -164,6 +156,7 @@ async function main() {
   }
 
   const pool = require('../src/db/pool');
+  const { seal, fingerprint } = require('../src/lib/fieldCrypto');
   const conn = await pool.getConnection();
   try {
     const [[biz]] = await conn.query('SELECT id, name FROM businesses WHERE id = ?', [profile.business]);
@@ -187,9 +180,9 @@ async function main() {
       const seat = profile[persona.key];
       await conn.query(
         `INSERT INTO staff
-           (id, business_id, branch_id, section_id, role_id, supabase_uid, staff_code, full_name, email,
+           (id, business_id, branch_id, section_id, role_id, supabase_uid, staff_code, full_name, email, email_hash,
             phone, assigned_service_id, availability_status, is_active)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, '+1-876-000-0000', ?, 'active', TRUE)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', TRUE)
          ON DUPLICATE KEY UPDATE
            business_id = VALUES(business_id), branch_id = VALUES(branch_id), section_id = VALUES(section_id),
            role_id = VALUES(role_id), supabase_uid = VALUES(supabase_uid),
@@ -197,7 +190,7 @@ async function main() {
            availability_status = 'active', is_active = TRUE`,
         // A section only for a supervisor whose profile names one (migration 043).
         [persona.id, profile.business, seat.branch, seat.section || null, persona.role, uidFor.get(persona.email),
-         persona.code, seat.name, persona.email, seat.service]
+         persona.code, seal(seat.name), seal(persona.email), fingerprint(persona.email), seal('+1-876-000-0000'), seat.service]
       );
     }
 
@@ -272,7 +265,7 @@ async function main() {
        so Saturday Banking can be registered for live. */
     let customerReport = null;
     if (customerEmail) {
-      const [[cust]] = await conn.query('SELECT id, full_name FROM users WHERE LOWER(email) = ? LIMIT 1', [customerEmail]);
+      const [[cust]] = await conn.query('SELECT id, full_name FROM users WHERE email_hash = ? LIMIT 1', [fingerprint(customerEmail)]);
       if (!cust) {
         customerReport = 'No customer account with that email in this database; bookings left as they were.';
       } else {
@@ -300,7 +293,7 @@ async function main() {
         );
         if (slot) {
           await conn.query('UPDATE session_registrations SET user_id = ?, guest_name = ? WHERE id = ?',
-            [cust.id, cust.full_name, slot.id]);
+            [cust.id, seal(cust.full_name), slot.id]);
           customerReport = `${cust.full_name}: ${slot.name}, ${String(slot.appointment_time).slice(0, 5)} (${slot.registration_code}); no other bookings, so they can register live.`;
         } else {
           customerReport = `${cust.full_name}: no appointment slot left today; no other bookings.`;

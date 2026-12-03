@@ -567,9 +567,8 @@ function DoorRegisterPanel({ session, onDone }: { session: AdminSession; onDone:
 
 /**
  * Tier 2 of the traffic-court design: the organisation exports the list it
- * already produces and we match against it. Paste rather than file upload,
- * deliberately — a court clerk can paste a column out of a spreadsheet or an
- * email in five seconds, where a file picker means finding a download folder.
+ * already produces and we match against it, pasted or chosen as a CSV/TSV/text
+ * file. Both land in the same box, so staff see what was read before loading.
  *
  * The parser is forgiving on separators because we are reading somebody else's
  * export, not a format we specified.
@@ -580,10 +579,23 @@ function CauseListPanel({ session, onDone }: { session: AdminSession; onDone: ()
   const [raw, setRaw] = useState('');
   const [replace, setReplace] = useState(true);
 
+  const [fileError, setFileError] = useState('');
+  const chooseFile = async (file: File | undefined) => {
+    setFileError('');
+    if (!file) return;
+    if (!/\.(csv|tsv|txt)$/i.test(file.name)) {
+      setFileError('Choose a .csv, .tsv or .txt file. From Excel, use File → Save As → CSV.');
+      return;
+    }
+    setRaw(await file.text());
+  };
+
   const entries = useMemo(() => raw
-    .split('\n')
+    .split(/\r?\n/)
     .map((line) => line.trim())
     .filter(Boolean)
+    /* An export's column-heading row names the columns and carries no digits. */
+    .filter((line, i) => !(i === 0 && !/\d/.test(line) && /reference|ref\b|ticket|surname|name/i.test(line)))
     .map((line) => {
       const parts = line.split(/\t|,|;|\s{2,}/).map((p) => p.trim()).filter(Boolean);
       /* A column that reads as a time is the appointment (migration 042), from
@@ -625,13 +637,19 @@ function CauseListPanel({ session, onDone }: { session: AdminSession; onDone: ()
         placeholder={'TKT-040013, Wright, Court 3\nTKT-040026, Campbell, Court 3\nTKT-040039, Brown, Court 1'}
         aria-label="Paste the list"
       />
+      <label className="qx-btn ghost" style={{ marginTop: 8, display: 'inline-flex', cursor: 'pointer' }}>
+        <FileUp size={14} />Choose A File
+        <input type="file" accept=".csv,.tsv,.txt,text/csv,text/plain" hidden
+          onChange={(e) => { void chooseFile(e.target.files?.[0]); e.target.value = ''; }} />
+      </label>
+      {fileError ? <p className="qx-hint" role="alert">{fileError}</p> : null}
       {/* Says what it read back before anything is committed — a court that
           pastes 400 lines needs to see 400 before pressing the button, not
           discover afterwards that a stray header row cost them three. */}
       <p className="qx-hint">
         {entries.length
           ? `Read ${entries.length} ${entries.length === 1 ? 'entry' : 'entries'}${entries.some((e) => e.time) ? `, ${entries.filter((e) => e.time).length} with an appointment time. Check-in opens ${session.appointment_window?.early ?? 15} minutes before each time and the slot is held ${session.appointment_window?.late ?? 10} minutes after` : ''}. Separate columns with a comma, a tab, or two spaces.`
-          : 'Paste or type the list above. Commas, tabs and two-space columns all work.'}
+          : 'Paste the list above or choose a CSV file. Commas, tabs and two-space columns all work.'}
       </p>
 
       <label className="qx-checkline">
@@ -949,6 +967,90 @@ function SessionRegistrations({ terms, rows, q, onSearch, showReference }: {
   );
 }
 
+function dayHeading(iso: string, today: string): string {
+  const [y, m, d] = iso.split('-').map(Number);
+  const date = new Date(y, m - 1, d);
+  const pretty = date.toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' });
+  const diff = Math.round((date.getTime() - new Date(today).getTime()) / 86_400_000);
+  if (diff === 0) return `Today · ${pretty}`;
+  if (diff === 1) return `Tomorrow · ${pretty}`;
+  if (diff === -1) return `Yesterday · ${pretty}`;
+  return pretty;
+}
+
+/**
+ * The picker, one card per calendar day: today and the days ahead first, the
+ * days already sat folded away until asked for (or until one of them is open).
+ */
+function SessionDays({ list, active, today, onSelect }: {
+  list: AdminSession[];
+  active: string;
+  today: string;
+  onSelect: (id: string) => void;
+}) {
+  const terms = useSectorTerms();
+  const [showEarlier, setShowEarlier] = useState(false);
+
+  const { coming, earlier } = useMemo(() => {
+    const byDay = new Map<string, AdminSession[]>();
+    for (const s of list) byDay.set(s.session_date, [...(byDay.get(s.session_date) || []), s]);
+    const days = [...byDay.entries()].map(([date, rows]) => ({
+      date,
+      rows: rows.sort((a, b) => (a.starts_at || '').localeCompare(b.starts_at || '') || a.name.localeCompare(b.name)),
+    }));
+    return {
+      coming: days.filter((d) => d.date >= today).sort((a, b) => a.date.localeCompare(b.date)),
+      earlier: days.filter((d) => d.date < today).sort((a, b) => b.date.localeCompare(a.date)),
+    };
+  }, [list, today]);
+
+  const activeDate = list.find((s) => s.id === active)?.session_date || '';
+  const earlierOpen = showEarlier || !coming.length || (activeDate !== '' && activeDate < today);
+  const days = earlierOpen ? [...coming, ...earlier] : coming;
+  const word = (n: number) => `${n} ${lower(n === 1 ? terms.session.one : terms.session.many)}`;
+
+  return (
+    <div className="qx-sesdays">
+      {days.map((day) => (
+        <section key={day.date} className="qx-sesday" data-today={day.date === today} data-past={day.date < today}>
+          <header>
+            <CalendarDays size={14} />
+            <b>{dayHeading(day.date, today)}</b>
+            <span>{word(day.rows.length)}</span>
+          </header>
+          <div className="qx-sesrow">
+            {day.rows.map((s) => (
+              <button
+                key={s.id}
+                type="button"
+                className="qx-sescard"
+                data-on={s.id === active}
+                onClick={() => onSelect(s.id)}
+              >
+                <small><Clock size={12} />{timeLabel(s.starts_at)}{s.ends_at ? ` – ${timeLabel(s.ends_at)}` : ''}</small>
+                <b>{s.name}</b>
+                <span className="meta">
+                  <Status kind={STATUS_KIND[s.status]}>{STATUS_WORD[s.status]}</Status>
+                </span>
+                <span className="fill">
+                  <i style={{ width: `${Math.min(100, (s.registered_count / Math.max(1, s.capacity)) * 100)}%` }} />
+                </span>
+                <span className="cap">{s.registered_count} of {s.capacity} places taken</span>
+              </button>
+            ))}
+          </div>
+        </section>
+      ))}
+      {earlier.length > 0 && coming.length > 0 && !(activeDate !== '' && activeDate < today) && (
+        <button type="button" className="qx-btn ghost qx-sesmore" onClick={() => setShowEarlier((v) => !v)}>
+          <ChevronDown size={14} style={{ transform: showEarlier ? 'rotate(180deg)' : undefined }} />
+          {showEarlier ? 'Hide earlier days' : `Show ${earlier.length} earlier ${earlier.length === 1 ? 'day' : 'days'}`}
+        </button>
+      )}
+    </div>
+  );
+}
+
 export function SessionsScreen() {
   const terms = useSectorTerms();
   const d = useSessions();
@@ -1044,33 +1146,13 @@ export function SessionsScreen() {
       {/* ── the picker ───────────────────────────────────── */}
       <Card
         span={12}
-        title={<>Sessions<span className="qx-count">{list.length}</span></>}
-        cap="Pick a day to run"
+        title={<>{terms.session.many}<span className="qx-count">{list.length}</span></>}
+        cap="One card per day"
         tools={canEdit ? (
-          <button type="button" className="qx-btn ghost" onClick={() => setCreating(true)}><Plus size={14} />New Session</button>
+          <button type="button" className="qx-btn ghost" onClick={() => setCreating(true)}><Plus size={14} />New {terms.session.one}</button>
         ) : undefined}
       >
-        <div className="qx-sesrow">
-          {list.map((s) => (
-            <button
-              key={s.id}
-              type="button"
-              className="qx-sescard"
-              data-on={s.id === active}
-              onClick={() => setSelectedId(s.id)}
-            >
-              <small><CalendarDays size={12} />{dayLabel(s.session_date)}</small>
-              <b>{s.name}</b>
-              <span className="meta">
-                <Status kind={STATUS_KIND[s.status]}>{STATUS_WORD[s.status]}</Status>
-              </span>
-              <span className="fill">
-                <i style={{ width: `${Math.min(100, (s.registered_count / Math.max(1, s.capacity)) * 100)}%` }} />
-              </span>
-              <span className="cap">{s.registered_count} of {s.capacity} places taken</span>
-            </button>
-          ))}
-        </div>
+        <SessionDays list={list} active={active} today={today} onSelect={setSelectedId} />
       </Card>
 
       {session ? (

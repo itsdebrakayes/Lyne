@@ -157,6 +157,8 @@ export default function SessionScreen() {
     ? reference.trim().length > 0 && (!needsSurname || surname.trim().length > 0)
     : Boolean(user?.id) || name.trim().length > 0;
   const isToday = s ? String(s.session_date).slice(0, 10) === todayISO() : false;
+  /* A court date is set by the court and followed, not booked. */
+  const isCourt = s?.sector === 'judiciary';
   const early = s?.appointment_window?.early ?? 15;
   const late = s?.appointment_window?.late ?? 10;
 
@@ -288,7 +290,7 @@ export default function SessionScreen() {
           ) : null}
           <View style={{ height: 1, backgroundColor: colors.borderSoft }} />
           <Detail icon="ticket" label="Day" value={`${sessionDayLabel(s.session_date)}${isToday ? ' (today)' : ''}`} />
-          <Detail icon="clock" label="Hours" value={`${clockLabel(s.starts_at)}${s.ends_at ? `–${clockLabel(s.ends_at)}` : ''}`} />
+          <Detail icon="clock" label={isCourt ? 'Court sits' : 'Hours'} value={`${clockLabel(s.starts_at)}${s.ends_at ? `–${clockLabel(s.ends_at)}` : ''}`} />
           {s.location_name || s.location_address ? (
             <Detail icon="pin" label="Where" value={[s.location_name, s.location_address].filter(Boolean).join(' · ')} />
           ) : null}
@@ -301,11 +303,11 @@ export default function SessionScreen() {
               <Icon name="check" size={24} color={holding.status === 'checked_in' ? colors.accent : colors.successInk} />
             </View>
             <Text style={{ fontFamily: font.extra, fontSize: 19, color: colors.ink, marginTop: 10, textAlign: 'center' }}>
-              {holding.status === 'checked_in' ? 'You are checked in' : 'Your place is held'}
+              {holding.status === 'checked_in' ? 'You are checked in' : isCourt ? 'You are following this matter' : 'Your place is held'}
             </Text>
             {holding.appointment ? (
               <Text style={{ fontFamily: font.extra, fontSize: 15, color: colors.accent, marginTop: 2 }}>
-                Appointment at {clockLabel(holding.appointment)}
+                {isCourt ? 'Listed for' : 'Appointment at'} {clockLabel(holding.appointment)}
               </Text>
             ) : null}
             <Text style={{ fontFamily: font.extra, fontSize: 34, letterSpacing: 5, color: colors.ink, marginTop: 16 }}>
@@ -315,9 +317,11 @@ export default function SessionScreen() {
             <Text style={{ fontFamily: font.medium, fontSize: 13, lineHeight: 19, color: colors.muted, textAlign: 'center', marginTop: 12, maxWidth: 300 }}>
               {holding.status === 'checked_in'
                 ? 'Your ticket is live. Open it to see your place in line.'
-                : holding.appointment
-                  ? `Check in from ${clockLabel(holding.appointment, -early)} to ${clockLabel(holding.appointment, late)} and you will be called at your time, ahead of walk-ins. Later than that, you join the line in the usual order.`
-                  : 'Check in when you arrive. Your place in the line is taken from when you check in, so come any time during the session hours.'}
+                : isCourt
+                  ? 'When you reach the courthouse, check in here with one tap. Matters are called as the people in them check in and the court is ready.'
+                  : holding.appointment
+                    ? `Check in from ${clockLabel(holding.appointment, -early)} to ${clockLabel(holding.appointment, late)} and you will be called at your time, ahead of walk-ins. Later than that, you join the line in the usual order.`
+                    : 'Check in when you arrive. Your place in the line is taken from when you check in, so come any time during the session hours.'}
             </Text>
 
             {holding.status === 'checked_in' && holding.ticketId ? (
@@ -429,7 +433,7 @@ export default function SessionScreen() {
             <Icon name="back" size={19} color={colors.ink} />
           </TouchableOpacity>
           <Text style={{ fontFamily: font.extra, fontSize: 22, color: colors.ink, letterSpacing: -0.5 }}>
-            {holding ? 'Your booking' : 'Book and check in'}
+            {holding ? (isCourt ? 'Your court date' : 'Your booking') : 'Book and check in'}
           </Text>
         </View>
         {body()}
@@ -459,7 +463,7 @@ function Detail({ icon, label, value }: { icon: any; label: string; value: strin
   );
 }
 
-function Problem({ text }: { text: string }) {
+export function Problem({ text }: { text: string }) {
   return (
     <View style={{ flexDirection: 'row', gap: 9, alignItems: 'flex-start', backgroundColor: colors.dangerSoft, borderRadius: radius.m, padding: 12, alignSelf: 'stretch', marginTop: 4 }}>
       <Icon name="shield" size={16} color={colors.danger} />
@@ -468,7 +472,7 @@ function Problem({ text }: { text: string }) {
   );
 }
 
-function Field({ label, value, onChange, placeholder, autoCapitalize, keyboardType }: {
+export function Field({ label, value, onChange, placeholder, autoCapitalize, keyboardType }: {
   label: string; value: string; onChange: (v: string) => void; placeholder: string;
   autoCapitalize?: 'none' | 'words' | 'characters'; keyboardType?: 'phone-pad';
 }) {
@@ -497,8 +501,8 @@ function Field({ label, value, onChange, placeholder, autoCapitalize, keyboardTy
   );
 }
 
-/* Local tokens — the shared `t.card` carries a margin these do not want. */
-const c = {
+/* Shared with CourtCheckInScreen. The shared `t.card` carries a margin these do not want. */
+export const c = {
   card: {
     backgroundColor: colors.surface,
     borderRadius: radius.xl,

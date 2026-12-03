@@ -26,6 +26,7 @@ const {
   displayLimiter,
   displayProbeLimiter,
   sessionLookupLimiter,
+  listFeedLimiter,
   paymentLimiter,
   generalLimiter,
 } = require('./middleware/rateLimiter');
@@ -160,6 +161,18 @@ const { router: paymentsRouter, webhookHandler } = require('./routes/payments');
 const { requirePayments } = require('./lib/premium');
 app.post('/api/payments/webhook', requirePayments, express.raw({ type: 'application/json' }), webhookHandler);
 
+/* A court's list, sent by its own connector or dropped in by a registrar
+   (migration 056). A week's list is bigger than any ordinary request, so these
+   two routes have their own body limits, parsed here before the general parser. */
+const listFeed = require('./routes/listFeed');
+app.post('/api/list-feed/lists', listFeedLimiter, express.json({ limit: '12mb' }), listFeed.receive);
+app.post('/api/list-feed/upload', listFeedLimiter, ...listFeed.upload);
+/* And what the courtroom clerks recorded, collected by the same connector and
+   confirmed once the court's own system has it (migration 058). */
+const courtRecord = require('./routes/courtRecord');
+app.post('/api/list-feed/records/collect', listFeedLimiter, express.json({ limit: '16kb' }), courtRecord.collect);
+app.post('/api/list-feed/records/received', listFeedLimiter, express.json({ limit: '256kb' }), courtRecord.received);
+
 // Body parsing
 app.use(express.json({ limit: '1mb' }));
 
@@ -204,6 +217,9 @@ app.use('/api/tickets',        require('./routes/tickets'));
 app.post('/api/sessions/public/:id/eligibility', sessionLookupLimiter);
 app.post('/api/sessions/public/:id/register',    sessionLookupLimiter);
 app.use('/api/sessions',       require('./routes/sessions'));
+app.use('/api/list-feed/records', courtRecord.router);
+app.use('/api/list-feed',      listFeed);
+app.use('/api/hearings',       require('./routes/hearings'));
 
 app.use('/api/staff',          require('./routes/staff'));
 app.use('/api/assignments',    require('./routes/assignments'));
@@ -220,6 +236,7 @@ app.use('/api/sms',            require('./routes/sms'));
 app.use('/api/history',        require('./routes/history'));
 app.use('/api/iap',            requirePayments, require('./routes/iap'));
 app.use('/api/saved',          require('./routes/saved'));
+app.use('/api/travel',         require('./routes/travel'));
 /* Premium, and gated inside the router — a branch can also refuse it. */
 app.use('/api/line-helper',    require('./routes/line-helper'));
 /* Card testing goes straight at create-intent, so the limiter is mounted on
@@ -298,6 +315,8 @@ app.use((err, req, res, _next) => {
       : (err.message || 'Internal server error.'),
   });
 });
+
+require('./lib/fieldCrypto').assertReady();
 
 const PORT = process.env.PORT || 4000;
 app.listen(PORT, () => {
@@ -454,7 +473,7 @@ app.listen(PORT, () => {
     const sim = reviewSimSettings();
     console.log(`[ReviewSimulator] ACTIVE for ${simOrganisations(sim).join(', ')}${sim.enabled ? ` (review account ${sim.email})` : ' (showcase only)'}.`);
     if (sim.demoIds.length) {
-      console.log(`[ReviewSimulator] Demo window for ${sim.demoIds.join(', ')}: ${sim.demoFrom && sim.demoUntil ? `${new Date(sim.demoFrom).toISOString()} to ${new Date(sim.demoUntil).toISOString()}` : 'NOT SET (DEMO_FROM and DEMO_UNTIL are both needed), so it stays off'}.`);
+      console.log(`[ReviewSimulator] Demo window for ${sim.demoIds.join(', ')}: ${sim.demoFrom && sim.demoUntil ? `${new Date(sim.demoFrom).toISOString()} to ${new Date(sim.demoUntil).toISOString()}` : 'NOT SET (DEMO_FROM and DEMO_UNTIL are both needed), so it stays off'}${sim.demoFrontAt ? `; first in line at the front ${new Date(sim.demoFrontAt).toISOString()}, ${sim.demoDepth} ahead, one every ${sim.demoStepMinutes} min` : ''}.`);
     }
   }
   console.log(

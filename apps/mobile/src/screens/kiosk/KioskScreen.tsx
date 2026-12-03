@@ -47,6 +47,7 @@ import { useAuth, KioskActor } from '../../hooks/useAuth';
 import {
   TriageQuestions, UrgentNotice, triageComplete, triagePayload, type TriageAnswers, type TriageQuestion,
 } from '../../components/TriageQuestions';
+import { useInterval, useNow } from '../../lib/timing';
 
 interface WalkInTicket {
   id: string;
@@ -57,7 +58,17 @@ interface WalkInTicket {
   triage_flag?: 'none' | 'possibly_urgent';
 }
 
-type Step = 'welcome' | 'choose' | 'service' | 'confirm' | 'triage' | 'details' | 'ticket' | 'booking';
+/** Where a court user goes, from the check-in reply (utils/courtTicket.js). */
+interface CourtInfo {
+  reference: string;
+  room: string;
+  where: string;
+  presiding: string | null;
+  hearing_mode: 'in_person' | 'remote' | 'hybrid';
+  matters_ahead: number;
+}
+
+type Step = 'welcome' | 'choose' | 'service' | 'confirm' | 'triage' | 'details' | 'ticket' | 'booking' | 'case';
 type Notify = 'sms' | 'screen';
 /* Whether this branch can text: the provider is on and the manager switched it on.
    The kiosk must not offer or promise a text otherwise, because the person would
@@ -103,11 +114,7 @@ function Chrome({ step, org, branch, onHome, withTriage = false }: {
   withTriage?: boolean;
 }) {
   const steps = withTriage ? STEPS : STEPS.filter((s) => s.key !== 'triage');
-  const [now, setNow] = useState(() => new Date());
-  useEffect(() => {
-    const id = setInterval(() => setNow(new Date()), 1000);
-    return () => clearInterval(id);
-  }, []);
+  const now = useNow(1000);
   const idx = steps.findIndex(s => s.key === step);
 
   return (
@@ -292,8 +299,10 @@ function Frame({ eyebrow, title, sub, children, onBack, primary, footNote, kx }:
    time; sending them through "pick a service" as a walk-in loses both. So the
    booking is the first card, as large as joining a line, not a small link under
    the start button. */
-function Choose({ onBooking, onJoin, onBack, kx }: {
+function Choose({ onBooking, onJoin, onBack, kx, court = false }: {
   onBooking: () => void; onJoin: () => void; onBack: () => void; kx: KioskScale;
+  /** A court: people come with a case or ticket number, not a booking code. */
+  court?: boolean;
 }) {
   const SMS_READY = useContext(SmsReady);
   const card = (opts: {
@@ -330,7 +339,7 @@ function Choose({ onBooking, onJoin, onBack, kx }: {
         </Text>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 18 }}>
           <Text style={{ fontFamily: font.extra, fontSize: kx.wide ? kx.s(19) : 15, color: opts.primary ? colors.accentInk : colors.accent }}>
-            {opts.primary ? 'Check In' : 'Choose A Service'}
+            {opts.primary ? 'Check In' : court ? 'Take A Number' : 'Choose A Service'}
           </Text>
           <Ionicons name="arrow-forward" size={kx.wide ? kx.s(20) : 16} color={opts.primary ? colors.accentInk : colors.accent} />
         </View>
@@ -347,7 +356,13 @@ function Choose({ onBooking, onJoin, onBack, kx }: {
       onBack={onBack}
     >
       <View style={{ flexDirection: kx.wide ? 'row' : 'column', gap: kx.wide ? kx.s(24) : 16, marginTop: 8 }}>
-        {card({
+        {court ? card({
+          icon: 'document-text-outline', primary: true,
+          title: 'I Have A Case Or Ticket Number',
+          body: 'Type the number on your summons, notice or traffic ticket. We tell you which courtroom to go to, and the court calls you when it is ready.',
+          onPress: onBooking,
+          label: 'I have a case or ticket number. Check in for my hearing.',
+        }) : card({
           icon: 'calendar-outline', primary: true,
           title: 'I Have An Appointment Or Booking',
           body: 'Type the code from your booking message or the Lyne app. You go into the line at your booked time.',
@@ -356,10 +371,12 @@ function Choose({ onBooking, onJoin, onBack, kx }: {
         })}
         {card({
           icon: 'people-outline',
-          title: 'Join A Line',
-          body: `No booking? Pick what you came for and take a place.${SMS_READY ? ' We can text you when you are called.' : ''}`,
+          title: court ? 'Something Else' : 'Join A Line',
+          body: court
+            ? 'Filing, paying, or a question for the registry. Take a number and wait to be called.'
+            : `No booking? Pick what you came for and take a place.${SMS_READY ? ' We can text you when you are called.' : ''}`,
           onPress: onJoin,
-          label: 'Join a line without a booking.',
+          label: court ? 'Something else. Take a number for the registry.' : 'Join a line without a booking.',
         })}
       </View>
     </Frame>
@@ -788,15 +805,71 @@ function Booking({ code, setCode, busy, error, onBack, onDone, kx }: {
   );
 }
 
-function Ticket({ ticket, serviceName, notify, onDone, kx }: {
+/* Checking in for a hearing. The person is already on the court's list, so the
+   number on their summons or ticket finds them; the surname is the second
+   check, as on the public portal. */
+function CaseNumber({ reference, setReference, surname, setSurname, busy, error, onBack, onDone, kx }: {
+  reference: string; setReference: (v: string) => void;
+  surname: string; setSurname: (v: string) => void;
+  busy: boolean; error: string; onBack: () => void; onDone: () => void; kx: KioskScale;
+}) {
+  const field = {
+    minHeight: 84, borderRadius: 18, borderWidth: 1, borderColor: colors.border,
+    backgroundColor: colors.surface, paddingHorizontal: 22,
+    fontFamily: font.extra, fontSize: kx.wide ? kx.s(30) : 24, color: colors.ink,
+  } as const;
+  const label = { fontFamily: font.bold, fontSize: kx.wide ? kx.s(15) : 13, color: colors.muted, marginBottom: 8 } as const;
+  return (
+    <Frame
+      kx={kx}
+      eyebrow="Here For A Hearing"
+      title="Type Your Case Or Ticket Number"
+      sub="It is on your summons, your notice of hearing or your traffic ticket. Spaces and dashes do not matter."
+      onBack={onBack}
+      primary={{ label: 'Check In', onPress: onDone, disabled: reference.trim().length < 4 || surname.trim().length < 2, busy }}
+    >
+      <Text style={label}>Case Or Ticket Number</Text>
+      <TextInput
+        value={reference}
+        onChangeText={(t) => setReference(t.slice(0, 40))}
+        placeholder="For example SU2026CV01234"
+        placeholderTextColor={colors.muted}
+        autoCapitalize="characters"
+        autoCorrect={false}
+        returnKeyType="next"
+        accessibilityLabel="Your case or ticket number"
+        style={{ ...field, letterSpacing: 2, textTransform: 'uppercase' }}
+      />
+      <Text style={[label, { marginTop: 18 }]}>Your Surname</Text>
+      <TextInput
+        value={surname}
+        onChangeText={(t) => setSurname(t.slice(0, 60))}
+        placeholder="As it appears on the list"
+        placeholderTextColor={colors.muted}
+        autoCapitalize="words"
+        autoCorrect={false}
+        returnKeyType="done"
+        onSubmitEditing={onDone}
+        accessibilityLabel="Your surname"
+        style={field}
+      />
+      {!!error && (
+        <Text style={{ fontFamily: font.semibold, fontSize: kx.wide ? kx.s(16) : 14, color: colors.danger, marginTop: 14, lineHeight: 21 }}>
+          {error}
+        </Text>
+      )}
+    </Frame>
+  );
+}
+
+function Ticket({ ticket, serviceName, notify, onDone, kx, court }: {
   ticket: WalkInTicket; serviceName: string; notify: Notify | null;
   onDone: () => void; kx: KioskScale;
+  /** Set for a hearing: the courtroom replaces the wait estimate. */
+  court?: CourtInfo | null;
 }) {
   const [left, setLeft] = useState(RESET_SECONDS);
-  useEffect(() => {
-    const id = setInterval(() => setLeft(s => (s <= 1 ? 0 : s - 1)), 1000);
-    return () => clearInterval(id);
-  }, []);
+  useInterval(() => setLeft(s => Math.max(0, s - 1)), left > 0 ? 1000 : null);
   /* Reset from an effect watching the counter, not from inside the tick — a
      setState-during-interval that calls a parent updater mid-render is how a
      terminal ends up resetting twice and losing the next person's first tap. */
@@ -813,16 +886,23 @@ function Ticket({ ticket, serviceName, notify, onDone, kx }: {
         }}>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
             <Ionicons name="checkmark-circle" size={26} color={colors.accent} />
-            <Text style={{ fontFamily: font.extra, fontSize: kx.wide ? kx.s(19) : 16, color: '#fff' }}>You're In The Line</Text>
+            <Text style={{ fontFamily: font.extra, fontSize: kx.wide ? kx.s(19) : 16, color: '#fff' }}>
+              {court ? "You're Checked In" : "You're In The Line"}
+            </Text>
           </View>
 
           <Text numberOfLines={1} adjustsFontSizeToFit style={{
             fontFamily: font.extra, fontSize: kx.wide ? kx.s(90) : 60, color: '#fff',
             letterSpacing: -2.6, marginTop: 18, alignSelf: 'stretch', textAlign: 'center',
           }}>
-            {ticket.ticket_number}
+            {court ? court.room : ticket.ticket_number}
           </Text>
-          {!!ticket.guest_name && (
+          {court ? (
+            <Text style={{ fontFamily: font.bold, fontSize: kx.wide ? kx.s(20) : 16, color: 'rgba(255,255,255,.72)', marginTop: 6, textAlign: 'center' }}>
+              {court.where.replace(`${court.room}, `, '')}
+            </Text>
+          ) : null}
+          {!court && !!ticket.guest_name && (
             <Text style={{ fontFamily: font.bold, fontSize: kx.wide ? kx.s(22) : 17, color: 'rgba(255,255,255,.72)', marginTop: 6 }}>
               {ticket.guest_name}
             </Text>
@@ -830,12 +910,20 @@ function Ticket({ ticket, serviceName, notify, onDone, kx }: {
 
           <View style={{ flexDirection: 'row', gap: kx.wide ? kx.s(54) : 34, marginTop: 26 }}>
             <View style={{ alignItems: 'center' }}>
-              <Text style={{ fontFamily: font.extra, fontSize: kx.wide ? kx.s(34) : 26, color: '#fff' }}>{ticket.position}</Text>
-              <Text style={{ fontFamily: font.semibold, fontSize: 12.5, color: 'rgba(255,255,255,.55)', marginTop: 3 }}>Place In Line</Text>
+              <Text style={{ fontFamily: font.extra, fontSize: kx.wide ? kx.s(34) : 26, color: '#fff' }}>
+                {court ? court.matters_ahead : ticket.position}
+              </Text>
+              <Text style={{ fontFamily: font.semibold, fontSize: 12.5, color: 'rgba(255,255,255,.55)', marginTop: 3 }}>
+                {court ? (court.matters_ahead === 1 ? 'Matter Ahead' : 'Matters Ahead') : 'Place In Line'}
+              </Text>
             </View>
             <View style={{ alignItems: 'center' }}>
-              <Text style={{ fontFamily: font.extra, fontSize: kx.wide ? kx.s(34) : 26, color: '#fff' }}>~{wait} min</Text>
-              <Text style={{ fontFamily: font.semibold, fontSize: 12.5, color: 'rgba(255,255,255,.55)', marginTop: 3 }}>Estimated Wait</Text>
+              <Text style={{ fontFamily: font.extra, fontSize: kx.wide ? kx.s(34) : 26, color: '#fff' }}>
+                {court ? ticket.ticket_number : `~${wait} min`}
+              </Text>
+              <Text style={{ fontFamily: font.semibold, fontSize: 12.5, color: 'rgba(255,255,255,.55)', marginTop: 3 }}>
+                {court ? 'Your Number Today' : 'Estimated Wait'}
+              </Text>
             </View>
           </View>
 
@@ -847,10 +935,12 @@ function Ticket({ ticket, serviceName, notify, onDone, kx }: {
         <View style={{ flex: kx.wide ? kx.s(1) : undefined, justifyContent: 'center', gap: 16 }}>
           {ticket.triage_flag === 'possibly_urgent' && <UrgentNotice large={kx.wide} atHospital />}
           <Text style={{ fontFamily: font.extra, fontSize: kx.wide ? kx.s(32) : 24, color: colors.ink, letterSpacing: -0.6 }}>
-            Keep This Number
+            {court ? `Go To ${court.room} Now` : 'Keep This Number'}
           </Text>
           <Text style={{ fontFamily: font.semibold, fontSize: kx.wide ? kx.s(17) : 14.5, color: colors.muted, lineHeight: 24 }}>
-            {notify === 'sms'
+            {court
+              ? `Wait outside ${court.room}. Matter ${court.reference} is called by its number when the court is ready for it, and shown on the screens.`
+              : notify === 'sms'
               ? "We'll text you when you're called, so you can wait nearby. The text says how to stop."
               : 'Watch the screens in the lobby — your number and name appear when it\'s your turn.'}
           </Text>
@@ -861,7 +951,9 @@ function Ticket({ ticket, serviceName, notify, onDone, kx }: {
           }}>
             <Ionicons name="time-outline" size={20} color={colors.accent} />
             <Text style={{ flex: 1, fontFamily: font.semibold, fontSize: 13.5, color: colors.ink, lineHeight: 20 }}>
-              If you miss your call, go to the front desk — you won't lose your place straight away.
+              {court
+                ? 'If you have to step away, tell the courtroom clerk. A matter that is not answered may be stood down to later in the day.'
+                : "If you miss your call, go to the front desk — you won't lose your place straight away."}
             </Text>
           </View>
 
@@ -917,13 +1009,16 @@ export default function KioskScreen() {
      a self-service terminal is a dead end: there is no one to ask. Now the only
      thing a walk-in must supply is a name. */
   const [notify, setNotify] = useState<Notify>('screen');
-  const [issued, setIssued] = useState<{ ticket: WalkInTicket; serviceName: string } | null>(null);
+  const [issued, setIssued] = useState<{ ticket: WalkInTicket; serviceName: string; court?: CourtInfo | null } | null>(null);
   const [error, setError] = useState('');
   const [dob, setDob] = useState('');
   const [bookingCode, setBookingCode] = useState('');
   const [reason, setReason] = useState('');
   const [answers, setAnswers] = useState<TriageAnswers>({});
   const healthcare = actor?.terms?.sector === 'healthcare';
+  const courtHouse = actor?.terms?.sector === 'judiciary';
+  const [caseRef, setCaseRef] = useState('');
+  const [surname, setSurname] = useState('');
 
   /* The chosen department's triage questions. Only hospitals have any; a
      department without them skips straight from the wait to the name. */
@@ -952,6 +1047,7 @@ export default function KioskScreen() {
     setStep('welcome'); setServiceId(null); setName(''); setPhone('');
     setNotify('screen'); setIssued(null); setError('');
     setDob(''); setReason(''); setAnswers({}); setBookingCode('');
+    setCaseRef(''); setSurname('');
   }, []);
 
   const checkIn = useMutation({
@@ -970,6 +1066,21 @@ export default function KioskScreen() {
     onError: (caught: unknown) => {
       haptics.error();
       setError(caught instanceof Error ? caught.message : 'Could not check you in. Ask a member of staff.');
+    },
+  });
+
+  const caseCheckIn = useMutation({
+    mutationFn: () => api.post<{ ticket: WalkInTicket; court?: CourtInfo | null }>(
+      '/sessions/check-in-by-reference', { reference: caseRef.trim(), surname: surname.trim() },
+    ),
+    onSuccess: (res) => {
+      haptics.success();
+      setIssued({ ticket: res.ticket, serviceName: res.court?.room || 'Your hearing', court: res.court || null });
+      setStep('ticket');
+    },
+    onError: (caught: unknown) => {
+      haptics.error();
+      setError(caught instanceof Error ? caught.message : 'Could not check you in. See the front desk.');
     },
   });
 
@@ -995,6 +1106,14 @@ export default function KioskScreen() {
     },
   });
 
+  /* Asked again every few minutes, so turning texts on or off reaches the kiosk. */
+  const smsStatus = useQuery({
+    queryKey: ['sms-status', actor?.branchId],
+    queryFn: () => api.get<{ branch?: boolean }>(`/sms/status?branch_id=${actor?.branchId}`),
+    enabled: Boolean(actor?.branchId),
+    refetchInterval: 5 * 60_000,
+  });
+
   if (!actor) {
     return (
       <View style={{ flex: 1, backgroundColor: colors.bg, alignItems: 'center', justifyContent: 'center' }}>
@@ -1005,14 +1124,6 @@ export default function KioskScreen() {
 
   const org = actor.businessName || 'Welcome';
   const branch = actor.branchName || '';
-
-  /* Asked again every few minutes, so turning texts on or off reaches the kiosk. */
-  const smsStatus = useQuery({
-    queryKey: ['sms-status', actor?.branchId],
-    queryFn: () => api.get<{ branch?: boolean }>(`/sms/status?branch_id=${actor?.branchId}`),
-    enabled: Boolean(actor?.branchId),
-    refetchInterval: 5 * 60_000,
-  });
 
   return (
     <SmsReady.Provider value={Boolean(smsStatus.data?.branch)}>
@@ -1027,8 +1138,8 @@ export default function KioskScreen() {
       )}
 
       {step === 'choose' && (
-        <Choose kx={kx} onBack={reset}
-          onBooking={() => { setError(''); setStep('booking'); }}
+        <Choose kx={kx} onBack={reset} court={courtHouse}
+          onBooking={() => { setError(''); setStep(courtHouse ? 'case' : 'booking'); }}
           onJoin={() => setStep('service')} />
       )}
 
@@ -1095,9 +1206,20 @@ export default function KioskScreen() {
         />
       )}
 
+      {step === 'case' && (
+        <CaseNumber
+          reference={caseRef} setReference={setCaseRef}
+          surname={surname} setSurname={setSurname}
+          busy={caseCheckIn.isPending} error={error} kx={kx}
+          onBack={() => { setError(''); setStep('choose'); }}
+          onDone={() => { setError(''); if (caseRef.trim().length >= 4 && surname.trim().length >= 2) caseCheckIn.mutate(); }}
+        />
+      )}
+
       {step === 'ticket' && issued && (
         <Ticket
           ticket={issued.ticket}
+          court={issued.court}
           serviceName={issued.serviceName}
           notify={notify}
           kx={kx}

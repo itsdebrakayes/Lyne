@@ -46,12 +46,11 @@ const GetApp = ({ mobile = false }: { mobile?: boolean }) => {
             transition={{ duration: 0.6 }}
             className="mx-auto max-w-2xl text-center"
           >
-            <div className="chip chip-mute mx-auto mb-5 w-fit">Free for everyone</div>
             <h1 className={`${mobile ? "text-4xl" : "text-5xl sm:text-6xl"} font-bold leading-[1.05] tracking-tight`}>
               Get <span className="serif accent-text">Lyne.</span>
             </h1>
             <p className="mx-auto mt-5 max-w-xl text-lg text-lyne-lavender/70">
-              Choose your store. The app is the same on both.
+              Available now on the App Store and Google Play. The app is the same on both.
             </p>
           </motion.div>
 

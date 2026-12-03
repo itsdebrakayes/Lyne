@@ -215,6 +215,16 @@ const sessionLookupLimiter = rateLimit({
   message: { error: 'Too many lookup attempts. Please wait 15 minutes, or contact the office directly.' },
 });
 
+/* The court's list connector (migration 056). A registry sends a few files a
+   day at most; anything more is somebody guessing at keys. */
+const listFeedLimiter = rateLimit({
+  windowMs:         15 * 60 * 1000,
+  max:              30,
+  standardHeaders:  true,
+  legacyHeaders:    false,
+  message: { error: 'Too many lists sent. Wait 15 minutes, then send again.' },
+});
+
 module.exports = {
   actorOrIp,
   authLimiter,
@@ -225,6 +235,7 @@ module.exports = {
   displayLimiter,
   displayProbeLimiter,
   sessionLookupLimiter,
+  listFeedLimiter,
   paymentLimiter,
   generalLimiter,
 };

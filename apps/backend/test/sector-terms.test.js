@@ -75,6 +75,38 @@ test('withTerms strips the sp_ scaffolding it read from', () => {
   assert.equal(row.id, 'biz-uni-001', 'unrelated columns must survive');
 });
 
+test('a court is run by court titles, everyone else keeps the default ones', () => {
+  const court = universityRow();
+  court.sector = 'judiciary';
+  assert.equal(shapeTerms(court).roles.manager, 'Court Administrator');
+  assert.equal(shapeTerms(court).roles.line_staff, 'Courtroom Clerk');
+  assert.equal(shapeTerms(universityRow()).roles.manager, 'Branch Manager');
+  assert.equal(shapeTerms(null).roles.executive, 'Executive');
+});
+
+test('a court\'s desk is its courtroom, its staff are clerks and its matters are dealt with; everyone else keeps counters, windows, staff and served', () => {
+  const court = universityRow();
+  court.sector = 'judiciary';
+  assert.deepEqual(shapeTerms(court).counter, { one: 'Courtroom', many: 'Courtrooms' });
+  assert.deepEqual(shapeTerms(court).window, { one: 'Courtroom', many: 'Courtrooms' });
+  assert.equal(shapeTerms(court).served, 'Dealt With');
+  assert.deepEqual(shapeTerms(court).staff, { one: 'Clerk', many: 'Clerks' });
+  assert.equal(shapeTerms(court).org, 'Judiciary');
+  assert.deepEqual(shapeTerms(universityRow()).counter, { one: 'Counter', many: 'Counters' });
+  assert.deepEqual(shapeTerms(null).window, { one: 'Window', many: 'Windows' });
+  assert.equal(shapeTerms(null).served, 'Served');
+  assert.deepEqual(shapeTerms(null).staff, { one: 'Staff', many: 'Staff' });
+  assert.equal(shapeTerms(universityRow()).org, 'Company');
+});
+
+test('a court sits, everyone else holds sessions', () => {
+  const court = universityRow();
+  court.sector = 'judiciary';
+  assert.deepEqual(shapeTerms(court).session, { one: 'Sitting', many: 'Sittings' });
+  assert.deepEqual(shapeTerms(universityRow()).session, { one: 'Session', many: 'Sessions' });
+  assert.deepEqual(shapeTerms(null).session, { one: 'Session', many: 'Sessions' });
+});
+
 test('withTerms passes a null row through untouched', () => {
   assert.equal(withTerms(null), null);
 });

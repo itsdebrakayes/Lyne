@@ -1,6 +1,6 @@
 {
   "name": "lyne-admin-desktop",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "description": "Lyne Admin Desktop App — Electron + React + Vite",
   "main": "dist-electron/main.js",
   "author": "Lyne",
@@ -95,15 +95,13 @@
         {
           "target": "dmg",
           "arch": [
-            "arm64",
-            "x64"
+            "universal"
           ]
         },
         {
           "target": "zip",
           "arch": [
-            "arm64",
-            "x64"
+            "universal"
           ]
         }
       ],
@@ -112,7 +110,8 @@
       "hardenedRuntime": true,
       "gatekeeperAssess": false,
       "entitlements": "build/entitlements.mac.plist",
-      "entitlementsInherit": "build/entitlements.mac.plist"
+      "entitlementsInherit": "build/entitlements.mac.plist",
+      "x64ArchFiles": "Contents/Resources/app.asar.unpacked/node_modules/@oxc-parser/**"
     },
     "dmg": {
       "title": "${productName}"

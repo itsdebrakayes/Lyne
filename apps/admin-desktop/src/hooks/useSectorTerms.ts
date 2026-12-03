@@ -32,6 +32,8 @@ export interface SectorWordPair {
   many: string;
 }
 
+export type StaffRole = 'line_staff' | 'supervisor' | 'manager' | 'executive' | 'kiosk_clerk';
+
 export interface SectorTerms {
   sector: string;
   label: string;
@@ -42,6 +44,20 @@ export interface SectorTerms {
   section: SectorWordPair;
   /** null = this sector collects no identifier at the desk. Omit the field. */
   identifier: { label: string; hint: string } | null;
+  /** Job title per staff role: "Court Administrator" where others say "Branch Manager". */
+  roles: Record<StaffRole, string>;
+  /** A scheduled day: "Sitting" in a court, "Session" elsewhere. */
+  session: SectorWordPair;
+  /** Where a person is seen. Screens say Counter in some places and Window in
+   *  others for the same desk; a court's desk is its courtroom. */
+  counter: SectorWordPair;
+  window: SectorWordPair;
+  /** What has happened once a person has been seen: "Served", or "Dealt With" in a court. */
+  served: string;
+  /** The people at the desks: "Staff", or a court's "Clerks". */
+  staff: SectorWordPair;
+  /** The whole organisation, where a screen says "the company target": "Judiciary" in a court. */
+  org: string;
 }
 
 /** Must stay character-for-character identical to GOVERNMENT_DEFAULTS on the
@@ -55,7 +71,19 @@ export const GOVERNMENT_TERMS: SectorTerms = Object.freeze({
   server: { one: 'Officer', many: 'Officers' },
   section: { one: 'Section', many: 'Sections' },
   identifier: { label: 'TRN', hint: 'Nine-digit Tax Registration Number' },
+  roles: { line_staff: 'Line Staff', supervisor: 'Supervisor', manager: 'Branch Manager', executive: 'Executive', kiosk_clerk: 'Kiosk' },
+  session: { one: 'Session', many: 'Sessions' },
+  counter: { one: 'Counter', many: 'Counters' },
+  window: { one: 'Window', many: 'Windows' },
+  served: 'Served',
+  staff: { one: 'Staff', many: 'Staff' },
+  org: 'Company',
 });
+
+/** True where each line is served at the one desk that bears its name: a
+ *  court's courtroom. Such a line has no other desk to overflow onto, and its
+ *  desk and its line are one thing, not two columns. */
+export const deskIsLine = (t: SectorTerms): boolean => t.counter.one === t.service.one;
 
 /** Mid-sentence form. "What members need", not "What Members need". */
 export const lower = (word: string): string => (word || '').toLowerCase();
@@ -66,5 +94,15 @@ export function useSectorTerms(): SectorTerms {
   // A partial object is as dangerous as a missing one — a half-filled row would
   // put "undefined" on screen. Require the one field every profile must have.
   if (!terms || !terms.visitor?.many) return GOVERNMENT_TERMS;
-  return terms;
+  if (terms.roles?.manager && terms.session?.many && terms.counter?.many && terms.window?.many && terms.served && terms.staff?.many && terms.org) return terms;
+  return {
+    ...terms,
+    roles: terms.roles?.manager ? terms.roles : GOVERNMENT_TERMS.roles,
+    session: terms.session?.many ? terms.session : GOVERNMENT_TERMS.session,
+    counter: terms.counter?.many ? terms.counter : GOVERNMENT_TERMS.counter,
+    window: terms.window?.many ? terms.window : GOVERNMENT_TERMS.window,
+    served: terms.served || GOVERNMENT_TERMS.served,
+    staff: terms.staff?.many ? terms.staff : GOVERNMENT_TERMS.staff,
+    org: terms.org || GOVERNMENT_TERMS.org,
+  };
 }

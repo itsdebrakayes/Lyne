@@ -1,0 +1,130 @@
+# Feature map
+
+What Lyne does, from the user's side: how a person reaches each feature, and
+what proves it works. An agent that changes a feature walks its row in the
+running app (see "How to check" at the end) and brings back the proof: a
+screenshot, a short recording, or the network response. A passing build or
+typecheck is not proof. A row is "done" only when the proof column is true
+on screen.
+
+When you add a feature, add its row. When a fix touches a row, re-walk it.
+
+## Customer mobile app (`apps/mobile`, iOS + Android, "Lyne: Skip the Wait")
+
+| Feature | How a user reaches it | Proof it works |
+|---|---|---|
+| Sign up / sign in | First launch → Get started → email + code, or Sign in | Lands on Home with the person's first name; a wrong code says so in words, no spinner left running |
+| Onboarding | After first sign-up: city, then sectors | Each step fades in fully readable; Finish lands on Home; never a washed-out or blank step |
+| Find an organisation | Home → search, or a sector tile | Typing "lignum" finds Lignum Bank; tiles show real organisations, never TAJ/PICA/NHT on production |
+| Branch and service | Organisation → branch → service | Branch shows Open/Closed matching its hours; service shows people waiting and estimated wait |
+| What to bring | Service screen, before joining | The service's checklist set by the manager (Readiness) appears before the Join button |
+| Join a line remotely | Service → Join | A ticket with number, place in line and estimated wait; the same ticket appears in the admin Live line within 30 s |
+| Live ticket | Ticket screen, and the Live Activity on iPhone | Place and wait change when staff call the person ahead, without touching the phone |
+| Time to leave | Join a line with location allowed | "Time to head out" arrives at wait minus drive time minus 10 min; `POST /api/travel/drive-time` answers `source: "traffic"` when `MAPBOX_TOKEN` is set (`estimate` otherwise); directions open in Apple/Google Maps/Waze |
+| Leave the line | Ticket → Leave | Ticket disappears here and from the admin Live line; reason recorded |
+| Plan your visit / busy times | Branch → Busy times, Plan your visit (premium) | Hour-by-hour bars for the chosen day; free and premium are visibly different |
+| Sessions and bookings | Organisation with a session → Register / Check in | Access code issued; check-in turns it into a ticket in the right line |
+| Court check-in | Pearson Specter → At the courthouse? → case number + surname | Ticket shows "Court No. 9", "2nd Floor, East Wing", matters ahead and who presides; a wrong surname says the number is not on today's list with those details |
+| Court page | Search → Pearson Specter → Justice Row Courthouse | Title "At the court"; "At the courthouse?" and "Court date coming up?" cards; no Now, Later or Book; only the Registry is listed, never a courtroom; an empty registry reads "Leave now" and "no wait", never "~0 min" |
+| Court date | Court page → Court date coming up? → Tomorrow + SU2025CV03233 + Smith | The day is chosen from the published sittings only; the result shows the courtroom and where it is, the listed time, the number of matters on the list and the typical wait (or "Not enough past sittings yet"); Done goes Home, where the card reads "Court date · Pearson Specter · Court No. 9"; View shows "You are following this matter", "Listed for 10:00 AM" and no mention of walk-ins; reminders at 6 PM the evening before and 7 AM on the day |
+| Court ticket on the day | Court ticket while waiting, called, heard | "Where to go" → "Now calling · go in now" → "Being heard now"; a video sitting shows Join the video hearing to the holder only; after an adjournment the next date appears in words with the reason |
+| Line helper | Account → Line helper | A helper can hold a place for someone; the hold shows on both phones |
+| Notifications | Account → Notifications | Called / almost-your-turn alerts arrive; the opt-in switches persist after relaunch |
+| Offline banner | Turn off Wi-Fi and data | Banner appears; it clears within ~5 s of the connection returning |
+| Account deletion | Account → Privacy & Security → Delete | Account and sign-in removed; signing in again is refused (App Store 5.1.1(v)) |
+| Update notice | Older app version than API's `APP_*_MINIMUM` | Required update blocks the app; optional one hides itself |
+
+## Kiosk (tablet in the branch: `apps/mobile` kiosk mode, and `apps/admin-desktop` kiosk window)
+
+| Feature | How a user reaches it | Proof it works |
+|---|---|---|
+| Walk-in ticket | Tap → choose service → type name → Join | A printed-style ticket with number and place; the same ticket appears in the admin Live line alongside app joiners (one line, not two) |
+| Kiosk header | Always visible | Lyne mark and a live clock ticking each second; no organisation name until the kiosk reads its branch from the API |
+| Reset for next person | Ticket screen countdown | Returns to the start screen once at zero, exactly once |
+| Court check-in | Kiosk at a court → Touch To Begin → I Have A Case Or Ticket Number → case number + surname | Ticket names the courtroom in large type, where it is, matters ahead and "Go To Court No. 9 Now" |
+
+## Admin desktop (`apps/admin-desktop`, Electron, Mac universal + Windows)
+
+Sign in with a staff login from `secrets/staff-logins.txt` (never print the passwords).
+Common to every role:
+
+| Feature | How a user reaches it | Proof it works |
+|---|---|---|
+| Sign in | Launch → email + password (+ authenticator code for managers and up) | Lands on the role's dashboard; an expired saved session signs out quietly, never "invalid token" |
+| First load | Any dashboard right after sign-in | Skeletons, never a black or blank screen; "Your Figures Did Not Load" + Try Again on failure |
+| Freshness | Top bar | "Updated …" ages on its own; turns stale when a refresh fails |
+| Move the window | Drag the top bar | Window moves on Mac and Windows; buttons in the bar still click |
+| One copy | Open the app twice | The second launch focuses the first window |
+| Idle sign-out | Leave it untouched | Warning with countdown, then signed out |
+| Tour | First sign-in for a role, or Help & Support → replay | Spotlight points at real parts of the loaded screen, never at a skeleton |
+
+### Line staff (officer at a counter)
+
+| Feature | How | Proof |
+|---|---|---|
+| Live line | Live line tab | Waiting people in order; Call next moves the first one to "called" and starts the timer at 0:00 |
+| Confirm the ticket | Live line → type the 4-character code | Correct code starts service; wrong code says so |
+| Finish a visit | Served / No-show / Couldn't finish + reason | Ticket leaves the line; reason appears in History and in manager reports |
+| Transfer | Live line → Transfer | Ticket appears in the other service's line at its arrival-time place; confirmation clears after 8 s |
+| Bookings & check-in | Bookings & Check-In tab | Today's appointments; check-in puts the person into the line |
+| Load the day's list | Sessions → Load Today's List → paste, or Choose A File (.csv/.tsv/.txt) | "Read N entries" matches the file's rows (a heading row is not counted) before Load |
+
+### Supervisor
+
+| Feature | How | Proof |
+|---|---|---|
+| Section board | Section Board tab | Each counter, who is at it, and its line, live |
+| Desk assignment | Desk Assignment tab | Moving an officer changes the counter they call from and the wait estimate |
+| Customer cases | Customer Cases tab, 7 or 30 days | People with repeated unresolved visits, flags visible (Lignum: Beverley Walters flagged) |
+
+### Branch manager
+
+| Feature | How | Proof |
+|---|---|---|
+| Overview | Overview tab | Waits, served, counters open, services behind target, "Do this next" |
+| Targets | Targets tab | Saving shows "Saved" for ~3 s and every branch figure is measured against it |
+| Readiness | Readiness tab | Publishing a checklist shows it in the mobile service screen |
+| Reports | Reports tab | Preview builds; card lifts only once the document is visible; Download gives a .doc/.pdf |
+
+### Courts (organisations with sector `judiciary`; Courts tab)
+
+| Feature | How | Proof |
+|---|---|---|
+| Week check | Supervisor or manager → Courts → Week Check | Next week's sittings by day as drafts; ticking Checked sticks after reload; the count of checked sittings moves; only a manager or executive sees Publish, and publishing turns the drafts live |
+| Drop in a list | Week Check → drop a List of Sittings PDF or CSV | "N matters read into M sittings"; lines it could not place are listed with the reason; dropping the same file again changes nothing |
+| Clerk's desk | Courtroom Clerk → Courts → Courtroom | Opens on the clerk's own courtroom; the dark Live Line stage reads "Your Courtroom Is Free" with the next case number large and "Call SU…" as the main button, a flagged matter first; the phone changes to Now calling |
+| Called | Desk after Call | "Called — Waiting For Them", Since You Called counting; Matter In Court moves it to "In Court Now" without a code; Call Again keeps the timer; Not Here · Stand Down puts it back in Waiting marked Stood down 1× today |
+| Record the outcome | Desk, In Court Now → How Did It End? | Disposed Of, Next Stage, Adjourned (grouped reasons), Stood Down; Record stays disabled until a reason and, for Next Stage and Adjourned, a next date are chosen; the date appears on the person's phone |
+| Watching a courtroom | Registry Supervisor, Court Administrator or the Division → Courts → Courtroom | Same running order with "Watching. The Courtroom Clerk calls and records." and no Call or outcome controls |
+| Court job titles | Sign in as each role on a court | Account menu reads Courtroom Clerk, Registry Supervisor, Court Administrator, Court Administration Division; never Branch Manager |
+| Floor | Manager → Courts → Floor | Every courtroom today with who presides, now hearing, waiting and dealt with |
+| Clerk's nav | Sign in as pearson.clerk (Harvey Specter, Court No. 9) | Nav reads Courts, Bench List, Service checklist, Sittings & Check-In, History, My stats; no Live Line or Tickets; the side card reads "N Matters Remaining" |
+| Bench list | Courts → Bench List | Read-only list in order with priority flags; a restricted matter shows the case number only; clicking a row opens Here, Now, Before, Courtroom and Earlier Appearances with judge and clerk |
+| Courtroom history | Courtroom Clerk → History | One card per day with "N matters dealt with · Before …"; each matter shows the outcome, reason, next date, judge and clerk; 7, 14 and 30 days |
+| Court record feed | History, top | "Not yet connected to the court's case system" until a connector key exists; once connected, the waiting count, each row "In the court's system" or "Waiting to go", and a warning when the oldest has waited over a day; erased rows read "Case details are with the court's system only"; the note says case details go 6 days after the hearing, once confirmed |
+| Sittings by day | Sittings & Check-In, or Sessions on any organisation | One card per day, today outlined, the days ahead first; "Show N earlier days" opens the rest; a court says Sittings |
+| Statistics | Supervisor and up → Courts → Statistics | Adjournment reasons by group, average wait and Hearing Date Certainty for the period |
+
+### Executive
+
+| Feature | How | Proof |
+|---|---|---|
+| Overview across branches | Overview, Branches, Managers | Every branch against its target; demand heatmap by branch |
+| Company report | Reports tab | Changing sections or branches rebuilds the preview immediately (no fake loading) |
+
+## Public API and server
+
+| Feature | Proof |
+|---|---|
+| Health | `curl https://api.uselyne.com/health` → 200 |
+| App version gate | `GET /api/app/version` → the `APP_*` values from `.env` |
+| Deploy | `bash deploy/verify.sh` ends with all checks passed |
+| Field encryption | Names, emails, phones and dates of birth read `enc:v1:…` in the database and plain in every screen; Client Cases search by part of a name, email or phone still finds the person; staff lists stay in name order; `npm run test:db` (field-encryption) passes |
+
+## How to check
+
+- Admin window in a browser: `preview_start` with `admin` (from `.claude/launch.json`), then sign in.
+  The packaged app: `npm --prefix apps/admin-desktop run package:mac`, open the .dmg from `release/`.
+- Mobile: iOS Simulator (see memory "mobile testing setup"), or `mobile-web` for layout only.
+  Mobile changes are checked on a device before promotion (CLAUDE.md rule 3).
+- Bring back a screenshot or recording of the proof column, not a description of it.

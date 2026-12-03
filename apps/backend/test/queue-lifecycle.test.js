@@ -104,10 +104,16 @@ test('a ticket cannot be served without being in service', async () => {
   assert.equal(ticketById('ticket-1').status, 'waiting');
 });
 
-test('a ticket cannot be called twice', async () => {
+test('calling again tells the person again but never restarts the call window', async () => {
   await setStatus('ticket-1', 'called', { call_timeout_seconds: 120 });
-  const again = await setStatus('ticket-1', 'called', { call_timeout_seconds: 120 });
-  assert.equal(again.status, 400, 're-calling would reset the call window and delay the no-show');
+  const first = { ...ticketById('ticket-1') };
+  assert.ok(first.call_expires_at, 'the first call must set the window');
+  const again = await setStatus('ticket-1', 'called', { call_timeout_seconds: 600, notes: 'Called again' });
+  assert.equal(again.status, 200, 'Recall on the desk must work');
+  const after = ticketById('ticket-1');
+  assert.equal(after.status, 'called');
+  assert.deepEqual(after.call_expires_at, first.call_expires_at, 're-calling must not delay the no-show');
+  assert.deepEqual(after.called_at, first.called_at, 'the No Show allowance counts from the first call');
 });
 
 test('a served ticket cannot be reopened', async () => {

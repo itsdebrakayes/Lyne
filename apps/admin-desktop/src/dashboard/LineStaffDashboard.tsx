@@ -8,7 +8,7 @@ import { useNotifications } from '@/hooks/useNotifications';
 import MessageComposer from '../components/MessageComposer';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { CalendarDays, MapPin } from 'lucide-react';
-import { Shell as QxShell, Head as QxHead, RefreshIcon as QxRefresh, Freshness, greetingFor } from '@/design/ui';
+import { Shell as QxShell, Head as QxHead, RefreshIcon as QxRefresh, Freshness, greetingFor, useFirstLoad } from '@/design/ui';
 import { LineDataProvider, LineOverviewQX, lineTab, LINE_TAB_HEAD } from './qx/LineTabsQX';
 import { buildLineData } from './qx/lineLiveData';
 
@@ -18,14 +18,17 @@ const LINE_FAQ = [
   { q: 'Can I Take A Break Mid-Queue?', a: 'Finish whoever is in front of you, then set yourself to break. Your window stops taking new calls and your supervisor sees it straight away, so cover can be moved.' },
   { q: 'What Do My Numbers Get Used For?', a: 'They show your supervisor how the section is running so cover can be moved where it is needed. They are not a ranking, and nobody else on the floor sees your individual figures.' },
 ];
-import { BarChart3, CalendarClock, ClipboardCheck, Clock3, ListChecks, Monitor } from 'lucide-react';
+import { BarChart3, CalendarClock, ClipboardCheck, Clock3, Gavel, ListChecks, Monitor, ScrollText } from 'lucide-react';
 import { SessionsWorkspace } from '../components/dashboard/SessionsWorkspace';
+import { CourtsTab } from '../components/dashboard/CourtsWorkspace';
+import { courtHead, courtViewFor, firstTab, navFor } from '../components/dashboard/courtNav';
 import api from '@/lib/apiClient';
 import { useAdminAuth } from '@/hooks/useAdminAuth';
 import { useSectorTerms, lower } from '@/hooks/useSectorTerms';
 import Spotlight, { TOURS } from '../components/Spotlight';
 import { useTour } from '../hooks/useTour';
 import { StaffReadinessWorkspace } from '../components/dashboard/ReadinessWorkspace';
+import { useNow, useTimeout } from '../lib/timing';
 
 type QueueRow = { id: string; waiting_count?: number; avg_wait_minutes?: number; service_name?: string; branch_name?: string; service_id?: string; is_mine?: number | string };
 type TicketRow = {
@@ -42,7 +45,6 @@ const secSince = (iso?: string) => (iso ? Math.max(0, Math.floor((Date.now() - D
 const secUntil = (iso?: string) => (iso ? Math.floor((Date.parse(iso) - Date.now()) / 1000) : 0);
 const clock = (s: number) => `${Math.floor(s / 60)}:${String(Math.max(0, s) % 60).padStart(2, '0')}`;
 const when = (iso?: string) => { if (!iso) return ''; try { return new Date(iso).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }); } catch { return ''; } };
-function useNow(ms = 1000) { const [, set] = useState(0); useEffect(() => { const id = window.setInterval(() => set((x) => x + 1), ms); return () => window.clearInterval(id); }, [ms]); }
 
 const NAV = [
   { key: 'live', label: 'Live line', icon: Monitor },
@@ -54,26 +56,27 @@ const NAV = [
 ];
 
 
+
 export default function LineStaffDashboard() {
   const terms = useSectorTerms();
   const { admin, logout } = useAdminAuth();
-  const tour = useTour('line_staff');
   const qc = useQueryClient();
-  const [tab, setTab] = useState('live');
+  const court = terms.sector === 'judiciary';
+  const [tab, setTab] = useState(firstTab('line_staff', terms, 'live'));
   /* History defaults to the WEEK, not today. At 8am nobody has been served
      yet, and a blank History reads as broken rather than as "the day has not
      started". Yesterday's record is the useful thing to see first; today's
      entries appear at the top as they happen. */
-  const [period, setPeriod] = useState<'today' | 'week' | 'month'>('week');
+  /* The API knows today | this_week | last_week | month. 'week' was not one of
+     them and fell back to today, so History was empty on every morning. My
+     Stats is about today; History reaches back through the month. */
+  const period = 'today';
+  const historyPeriod = 'month';
   const [code, setCode] = useState('');
   const [msg, setMsg] = useState('');
   // Status messages are transient — auto-clear so an error can never sit on
   // screen forever, and drop it when the user moves to another tab.
-  useEffect(() => {
-    if (!msg) return;
-    const t = window.setTimeout(() => setMsg(''), 5000);
-    return () => window.clearTimeout(t);
-  }, [msg]);
+  useTimeout(() => setMsg(''), msg ? 5000 : null, msg);
   useEffect(() => { setMsg(''); }, [tab]);
   // Contextual search over the ticket/history lists.
   const [q, setQ] = useState('');
@@ -82,7 +85,7 @@ export default function LineStaffDashboard() {
   const tmatch = (t: any) => !needle
     || String(t.ticket_number ?? '').toLowerCase().includes(needle)
     || String(t.user_name ?? '').toLowerCase().includes(needle);
-  useNow();
+  useNow(1000);
 
   const queues = useQuery({ queryKey: ['ls-queues'], queryFn: () => api.get<QueueRow[]>('/queues/mine'), enabled: !!admin, refetchInterval: 10_000 });
   /* The clerk's own line first. With the branch's overflow setting on, the
@@ -99,7 +102,7 @@ export default function LineStaffDashboard() {
     .map((q) => ({ id: q.id, name: q.service_name || 'Another line', waiting: Number(q.waiting_count || 0) }));
   const ticketsQuery = useQuery({ queryKey: ['ls-tickets', activeQueue?.id], queryFn: () => api.get<TicketRow[]>(`/tickets/queue/${activeQueue!.id}`), enabled: !!activeQueue?.id, refetchInterval: 4_000 });
   const analytics = useQuery({ queryKey: ['ls-analytics', period], queryFn: () => api.get<Analytics>(`/analytics/line-staff?period=${period}`), enabled: !!admin, refetchInterval: 30_000 });
-  const history = useQuery({ queryKey: ['ls-history', period, myQueue?.service_id], queryFn: () => api.get<TicketRow[]>(`/tickets/history?period=${period}${myQueue?.service_id ? `&service_id=${myQueue.service_id}` : ''}`), enabled: !!admin, refetchInterval: 30_000 });
+  const history = useQuery({ queryKey: ['ls-history', historyPeriod, myQueue?.service_id], queryFn: () => api.get<TicketRow[]>(`/tickets/history?period=${historyPeriod}${myQueue?.service_id ? `&service_id=${myQueue.service_id}` : ''}`), enabled: !!admin, refetchInterval: 30_000 });
 
   /* Freshness for the header pill. This screen has its own queries rather than
      useDashboardData, so the same derivation is repeated here: the OLDEST panel
@@ -113,6 +116,8 @@ export default function LineStaffDashboard() {
   /* failureCount, not isError — see useDashboardData. A query that has ever
      succeeded keeps status 'success' through every later failure. */
   const hasError = lsQueries.some((q) => q.failureCount > 0);
+  const firstLoad = useFirstLoad(lsQueries);
+  const tour = useTour('line_staff', !firstLoad.loading);
 
   const tickets = ticketsQuery.data || [];
   const waiting = tickets.filter((t) => t.status === 'waiting').sort((a, b) => a.position - b.position);
@@ -322,37 +327,51 @@ export default function LineStaffDashboard() {
   };
 
   const notify = useNotifications();
+  const courtView = courtViewFor('line_staff', terms, tab);
+  const head = courtHead('line_staff', terms, tab, branch);
 
   return (
     <QxShell
+      loading={firstLoad.loading} failed={firstLoad.failed} onRetry={() => lsQueries.forEach((q) => q.refetch())}
       notifications={notify.unread}
       notify={notify}
       brand="Lyne"
       brandSub={branch}
-      nav={NAV.map((n) => ({ key: n.key === 'live' ? 'overview' : n.key, label: n.label, icon: n.icon, group: 'Main' }))}
+      nav={navFor('line_staff', terms, NAV.map((n) => ({ ...n, key: n.key === 'live' ? 'overview' : n.key })))}
       active={tab === 'live' ? 'overview' : tab}
       onNav={(k) => setTab(k === 'overview' ? 'live' : k)}
-      account={{ name: admin?.name || 'Line Staff', role: 'Line Staff', email: admin?.staffRecord.email, onSignOut: logout }}
-      search={tab === 'tickets' || tab === 'history'
+      account={{ name: admin?.name || terms.roles.line_staff, role: terms.roles.line_staff, email: admin?.staffRecord.email, onSignOut: logout }}
+      search={!court && (tab === 'tickets' || tab === 'history')
         ? { value: q, onChange: setQ, placeholder: 'Search by ticket number or customer…' }
         : undefined}
       context={<><MapPin size={13} /><span>{branch}</span><b>· {liveData.counter}</b></>}
       railCard={
         <div className="qx-railcard">
           <small>Right Now</small>
-          <b>{waiting.length} {waiting.length === 1 ? 'Person' : 'People'} Waiting</b>
-          <p>{next ? `${next.ticket_number} is next up.` : 'Nobody is waiting for you.'}</p>
-          <button type="button" onClick={() => setTab('live')}>Open Live Line</button>
+          {court ? (
+            <>
+              <b>{waiting.length} {waiting.length === 1 ? 'Matter' : 'Matters'} Remaining</b>
+              <p>{waiting.length ? 'Priority matters first. The running order is on Courtroom.' : 'No matter is waiting to be called.'}</p>
+              <button type="button" onClick={() => setTab('courtroom')}>Open Courtroom</button>
+            </>
+          ) : (
+            <>
+              <b>{waiting.length} {waiting.length === 1 ? 'Person' : 'People'} Waiting</b>
+              <p>{next ? `${next.ticket_number} is next up.` : 'Nobody is waiting for you.'}</p>
+              <button type="button" onClick={() => setTab('live')}>Open Live Line</button>
+            </>
+          )}
         </div>
       }
       theme={theme}
       onTheme={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
       head={
         <QxHead
-          title={tab === 'live' ? greetingFor(admin?.name) : (LINE_TAB_HEAD[tab]?.title ?? titles[tab]?.[0] ?? '')}
+          title={tab === 'live' ? greetingFor(admin?.name) : head ? head.title : (LINE_TAB_HEAD[tab]?.title ?? titles[tab]?.[0] ?? '')}
           sub={tab === 'live'
             ? `${branch}${service ? ` · ${service}` : ''} — here's your line.`
-            : (LINE_TAB_HEAD[tab]?.sub ?? titles[tab]?.[1] ?? '')}
+            : tab === 'courtroom' && head ? `${service ? `${service} · ` : ''}${waiting.length} ${waiting.length === 1 ? 'matter' : 'matters'} remaining. ${head.sub}`
+              : head ? head.sub : (LINE_TAB_HEAD[tab]?.sub ?? titles[tab]?.[1] ?? '')}
           live={<Freshness at={lastUpdatedAt} fetching={isFetching} failed={hasError} />}
           right={<>
             <span className="qx-datechip"><CalendarDays size={14} />{todayLabel}</span>
@@ -369,6 +388,10 @@ export default function LineStaffDashboard() {
       <LineDataProvider value={withShift}>
         {tab === 'live' ? <LineOverviewQX />
           : tab === 'sessions' ? <SessionsWorkspace businessId={admin?.staffRecord?.business_id} branchId={admin?.staffRecord?.branch_id} canEdit={false} mode="desk" />
+          : courtView ? (
+            <CourtsTab role="line_staff" view={courtView}
+              businessId={admin?.staffRecord?.business_id} branchId={admin?.staffRecord?.branch_id} serviceId={admin?.staffRecord?.assigned_service_id} />
+          )
           : tab === 'readiness' ? <StaffReadinessWorkspace service={readinessServiceId ? { id: readinessServiceId, name: service || 'Assigned service' } : null} />
             : lineTab(tab, (k) => setTab(k))}
       </LineDataProvider>

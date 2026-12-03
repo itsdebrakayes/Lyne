@@ -18,8 +18,11 @@ import { Shell as QxShell, Head as QxHead, Pills as QxPills, RefreshIcon as QxRe
 import { ExecutiveOverviewQX } from './qx/ExecutiveOverviewQX';
 import { ExecDataProvider, execTab, EXEC_TAB_HEAD } from './qx/ExecTabsQX';
 import { SessionsWorkspace } from '../components/dashboard/SessionsWorkspace';
+import { CourtsTab } from '../components/dashboard/CourtsWorkspace';
+import { CourtOverview } from '../components/dashboard/CourtOverview';
+import { courtHead, courtViewFor, isCourt, navFor } from '../components/dashboard/courtNav';
 import { buildExecData } from './qx/execLiveData';
-import { useSectorTerms } from '../hooks/useSectorTerms';
+import { lower, useSectorTerms } from '../hooks/useSectorTerms';
 
 /* Kept verbatim from the Help & Support tab this replaced — these answers were
    written against how the system actually behaves and should not be re-guessed. */
@@ -48,11 +51,11 @@ const NAV: NavItem[] = [
   { key: 'trends', label: 'Trends', icon: TrendingUp },
   { key: 'branches', label: 'Branches', icon: Building2 },
   { key: 'managers', label: 'Managers', icon: UserCheck },
-  { key: 'services', label: 'Services', icon: Waypoints },
   { key: 'sessions', label: 'Sessions', icon: CalendarClock },
-  { key: 'busy', label: 'Busy Times', icon: Grid3x3 },
-  { key: 'targets', label: 'Targets', icon: Target },
-  { key: 'reports', label: 'Reports', icon: FileText },
+  { key: 'services', label: 'Services', icon: Waypoints, group: 'Analyse' },
+  { key: 'busy', label: 'Busy Times', icon: Grid3x3, group: 'Analyse' },
+  { key: 'targets', label: 'Targets', icon: Target, group: 'Analyse' },
+  { key: 'reports', label: 'Reports', icon: FileText, group: 'Analyse' },
   { key: 'settings', label: 'Settings', icon: Settings, group: 'utility' },
   { key: 'support', label: 'Help & Support', icon: Headphones, group: 'utility' },
 ];
@@ -78,7 +81,7 @@ function branchHeatmap(trends: any[]) {
 export default function ExecutiveDashboard() {
   const d = useDashboardData();
   const { logout } = useAdminAuth();
-  const tour = useTour('executive');
+  const tour = useTour('executive', !d.firstLoad.loading);
   const [tab, setTab] = useState('overview');
   const [period, setPeriod] = useState('7');
   const [theme, setTheme] = useState<'light' | 'dark'>('light');
@@ -303,42 +306,46 @@ export default function ExecutiveDashboard() {
   }, [d.admin, qcExec]);
 
   const notify = useNotifications();
+  const court = isCourt(terms);
+  const courtView = courtViewFor('executive', terms, tab);
+  const head = courtHead('executive', terms, tab, org);
 
   return (
     <QxShell
+      loading={d.firstLoad.loading} failed={d.firstLoad.failed} onRetry={() => d.refreshAll()}
       brand="Lyne"
       brandSub={org}
-      nav={NAV.map((n) => ({ key: n.key, label: n.label, icon: n.icon, group: n.group === 'utility' ? 'Account' : 'Main' }))}
+      nav={navFor('executive', terms, NAV.map((n) => ({ ...n, label: n.key === 'sessions' ? terms.session.many : n.label })))}
       active={tab}
       onNav={setTab}
       notifications={notify.unread}
       notify={notify}
-      account={{ name: d.admin?.name || 'Executive', role: 'Executive', email: d.admin?.staffRecord.email, onSignOut: logout }}
+      account={{ name: d.admin?.name || terms.roles.executive, role: terms.roles.executive, email: d.admin?.staffRecord.email, onSignOut: logout }}
       search={SEARCHABLE[tab] ? { value: q, onChange: setQ, placeholder: SEARCHABLE[tab] } : undefined}
-      context={<><MapPin size={13} /><span>{org}</span><b>· {branchCount} Branches</b></>}
+      context={<><MapPin size={13} /><span>{org}</span><b>· {branchCount} {terms.location.many}</b></>}
       railCard={
         <div className="qx-railcard">
           <small>Right Now</small>
-          <b>{fmtN(waitingNow)} People Are In Line</b>
-          <p>{worst ? `${titleCase(worst.branch_name)} needs the most help right now.` : 'All branches are running to target.'}</p>
-          <button type="button" onClick={() => setTab('branches')}>See Which Branches</button>
+          <b>{fmtN(waitingNow)} {court ? `${terms.visitor.many} Waiting` : 'People Are In Line'}</b>
+          <p>{worst ? `${titleCase(worst.branch_name)} needs the most help right now.` : `All ${court ? lower(terms.location.many) : 'branches'} are running to target.`}</p>
+          <button type="button" onClick={() => setTab('branches')}>See Which {terms.location.many}</button>
         </div>
       }
       theme={theme}
       onTheme={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
       head={
         <QxHead
-          title={isOverview ? greetingFor(d.admin?.name) : (EXEC_TAB_HEAD[tab]?.title ?? titles[tab]?.[0] ?? '')}
-          sub={isOverview
+          title={isOverview ? greetingFor(d.admin?.name) : head ? head.title : (EXEC_TAB_HEAD[tab]?.title ?? titles[tab]?.[0] ?? '')}
+          sub={head ? head.sub : isOverview
             ? `Here's how ${org} is running over the last ${windowDays === 1 ? 'day' : `${windowDays} days`}.`
             : (EXEC_TAB_HEAD[tab]?.sub ?? titles[tab]?.[1] ?? '')}
           live={<Freshness at={d.lastUpdatedAt} fetching={d.isFetching} failed={d.hasError} />}
           right={<>
             {/* A session is one fixed DAY — a period pill over it would drive
                 nothing and imply the screen below is a period view. */}
-            {tab !== 'sessions' ? <QxPills value={period} onChange={setPeriod}
+            {!(tab === 'sessions' || courtView || (court && isOverview)) ? <QxPills value={period} onChange={setPeriod}
               options={[['today', 'Today'], ['7', '7 Days'], ['14', '14 Days'], ['30', '30 Days'], ['90', '90 Days']]} /> : null}
-            {tab === 'sessions'
+            {tab === 'sessions' || courtView || (court && isOverview)
               ? <span className="qx-datechip"><CalendarDays size={14} />{new Date().toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'long', year: 'numeric' })}</span>
               : <DateWindowChip window={win} onChange={setAnchor} />}
             <button type="button" className="qx-btn ghost" onClick={() => d.refreshAll()}><QxRefresh size={14} />Update</button>
@@ -346,7 +353,8 @@ export default function ExecutiveDashboard() {
         />
       }
     >
-      {isOverview && (
+      {isOverview && court ? <CourtOverview role="executive" businessId={d.businessId} onNav={setTab} /> : null}
+      {isOverview && !court && (
         <ExecutiveOverviewQX
           win={win}
           summary={summary} rawSummary={d.summary as any[]} week={week} served={served} completed={completed} noShows={noShows}
@@ -372,6 +380,7 @@ export default function ExecutiveDashboard() {
               commitment, and 027 declines to invent a branch row for one). */}
           {tab === 'sessions'
             ? <SessionsWorkspace businessId={d.businessId} canDoor={false} />
+            : courtView ? <CourtsTab role="executive" view={courtView} businessId={d.businessId} />
             : execTab(tab, setTab)}
         </ExecDataProvider>
       )}

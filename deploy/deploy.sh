@@ -54,15 +54,27 @@ warn() { printf '\n\033[1;33mWARNING:\033[0m %s\n' "$*" >&2; }
 LAST_GOOD_FILE="$ROOT/.deploy-last-good"
 CURRENT_SHA="$(git -C "$ROOT" rev-parse HEAD 2>/dev/null || echo '')"
 
+# The admin app signs in through Supabase, so its bundle must carry the
+# project's public address and publishable key. Vite only reads VITE_ names,
+# and .env holds these two under the API's names, so they are passed across
+# here; without them admin.uselyne.com loads a blank page. Read from the file
+# because `deploy.sh rollback` never sources .env. NODE_ENV is unset for the
+# reason given further down, before the main build. assert-production-bundle.mjs fails the
+# build if the bundle could not sign in or points anywhere but production.
+build_admin() {
+  local url key
+  url="$(sed -n 's/^SUPABASE_URL=//p' "$ROOT/.env" | tr -d "\"'")"
+  key="$(sed -n 's/^SUPABASE_PUBLISHABLE_KEY=//p' "$ROOT/.env" | tr -d "\"'")"
+  ( unset NODE_ENV; cd "$ROOT/apps/admin-desktop" && npm ci --silent \
+      && VITE_SUPABASE_URL="$url" VITE_SUPABASE_ANON_KEY="$key" npx vite build \
+      && node scripts/assert-production-bundle.mjs )
+}
+
 rollback_to() {
   local target="$1"
   warn "Rolling back to ${target}"
   git -C "$ROOT" checkout --quiet "$target" || die "could not check out ${target}. Roll back by hand."
-  # unset NODE_ENV for the same reason as the main build below — and separately,
-  # because `deploy.sh rollback` reaches here WITHOUT sourcing .env, so it is the
-  # invoking shell's NODE_ENV that would strand vite in that path.
-  ( unset NODE_ENV; cd "$ROOT/apps/admin-desktop" && npm ci --silent && npx vite build ) \
-    || warn "the admin app failed to rebuild on the rolled-back commit; the API is what matters here."
+  build_admin || warn "the admin app failed to rebuild on the rolled-back commit; the API is what matters here."
   fix_modes
   $COMPOSE build --pull || die "the rolled-back image would not build. This droplet needs hands."
   $COMPOSE up -d --remove-orphans || die "the rolled-back containers would not start. This droplet needs hands."
@@ -91,7 +103,7 @@ fi
 # shellcheck disable=SC1091
 set -a && . ./.env && set +a
 
-for required in MYSQL_HOST MYSQL_PASSWORD SUPABASE_URL SUPABASE_SERVICE_KEY PORTAL_HANDOFF_SECRET API_DOMAIN ADMIN_DOMAIN ALLOWED_ORIGINS; do
+for required in MYSQL_HOST MYSQL_PASSWORD SUPABASE_URL SUPABASE_PUBLISHABLE_KEY SUPABASE_SERVICE_KEY PORTAL_HANDOFF_SECRET API_DOMAIN ADMIN_DOMAIN ALLOWED_ORIGINS; do
   [ -n "${!required:-}" ] || die "$required is empty in .env"
   [ "${!required}" != "REQUIRED" ] || die "$required is still the placeholder value"
 done
@@ -153,7 +165,7 @@ fi
 # found" on 4 Nov 2026). Add it here so the deploy never depends on the shell.
 [ -d "$HOME/.local/node/bin" ] && export PATH="$HOME/.local/node/bin:$PATH"
 log "Building the admin app"
-( cd apps/admin-desktop && npm ci --silent && npx vite build )
+build_admin || die "the admin app did not build into a bundle that can sign in; see the lines above."
 [ -f apps/admin-desktop/dist/index.html ] || die "the admin build produced no index.html"
 
 # ── Containers ───────────────────────────────────────────────────────────────

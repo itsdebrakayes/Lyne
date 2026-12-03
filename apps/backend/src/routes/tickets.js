@@ -24,9 +24,11 @@
  */
 const { triageQuestionsFor, evaluateTriage } = require('../utils/triage');
 const router = require('express').Router();
+const { courtDetails, warnNearlyUp } = require('../utils/courtTicket');
 const { randomUUID: uuidv4 } = require('crypto');
 const { z } = require('zod');
 const pool = require('../db/pool');
+const { seal, fingerprint } = require('../lib/fieldCrypto');
 const { requireAuth } = require('../middleware/auth');
 const { queueJoinLimiter } = require('../middleware/rateLimiter');
 const { validate, schemas } = require('../middleware/validate');
@@ -455,10 +457,10 @@ router.post('/walk-in', requireAuth, requireStaffRole('kiosk_clerk'), async (req
     const ticketId = uuidv4();
     await conn.query(
       `INSERT INTO queue_tickets
-         (id, queue_id, user_id, guest_name, guest_phone, guest_dob, ticket_number, verification_code, position, status,
+         (id, queue_id, user_id, guest_name, guest_name_hash, guest_phone, guest_dob, ticket_number, verification_code, position, status,
           estimated_wait_minutes, channel, visit_reason, triage_answers, triage_flag, notify_consent_at, sms_stop_code)
-       VALUES (?, ?, NULL, ?, ?, ?, ?, ?, ?, 'waiting', ?, 'kiosk', ?, ?, ?, ?, ?)`,
-      [ticketId, queue.id, guest_name, guest_phone || null, guest_dob || null, ticketNumber, verificationCode, position,
+       VALUES (?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, 'waiting', ?, 'kiosk', ?, ?, ?, ?, ?)`,
+      [ticketId, queue.id, seal(guest_name), fingerprint(guest_name), seal(guest_phone || null), seal(guest_dob || null), ticketNumber, verificationCode, position,
         estimatedWait, visit_reason || null, triage.answers ? JSON.stringify(triage.answers) : null, triage.flag,
         sms_consent && guest_phone ? new Date() : null, sms_consent && guest_phone ? stopCode() : null]
     );
@@ -858,11 +860,14 @@ router.get('/:id', requireAuth, requireTicketAccess, async (req, res) => {
     // The handover note is for the next desk, never the patient.
     if (!req.dbStaff) delete ticket.transfer_note;
 
+    const court = await courtDetails(ticket, { owner: !req.dbStaff && ticket.user_id === req.dbUser?.id });
+
     res.json({
       ...ticket,
       estimated_wait_minutes: liveTicketWait(ticket),
       is_next:       isNext,
       status_message: isNext ? "You're next!" : null,
+      court,
     });
   } catch (err) {
     console.error(err);
@@ -1281,10 +1286,15 @@ router.put('/:id/status', requireAuth, requireStaffRole('line_staff', 'manager',
     const prevStatus = ticket.status;
     const activeCounterId = await inferActiveCounter(conn, req.dbStaff?.id, ticket.queue_id);
 
-    if (new_status === 'called' && prevStatus !== 'waiting') {
+    if (new_status === 'called' && !['waiting', 'called'].includes(prevStatus)) {
       await conn.rollback();
       return res.status(400).json({ error: 'Only waiting tickets can be called.' });
     }
+    /* Calling a ticket that is already called is Recall: the person is told
+       again and the call is logged, and nothing else moves. The call window and
+       called_at stay as the first call set them, so a recall never puts off the
+       No Show. */
+    const recall = new_status === 'called' && prevStatus === 'called';
     if (new_status === 'in_service' && !['called', 'waiting'].includes(prevStatus)) {
       await conn.rollback();
       return res.status(400).json({ error: 'Only called or waiting tickets can be moved to in_service.' });
@@ -1338,7 +1348,7 @@ router.put('/:id/status', requireAuth, requireStaffRole('line_staff', 'manager',
     let extraFields = '';
     let extraParams = [];
 
-    if (new_status === 'called') {
+    if (new_status === 'called' && !recall) {
       const callTimeout = safeCallTimeout(parsed.data.call_timeout_seconds);
       const callExpiresAt = new Date(now.getTime() + callTimeout * 1000);
       extraFields = ', called_at = ?, call_timeout_seconds = ?, call_expires_at = ?, served_by_staff_id = ?, served_at_counter_id = COALESCE(?, served_at_counter_id)';
@@ -1380,7 +1390,9 @@ router.put('/:id/status', requireAuth, requireStaffRole('line_staff', 'manager',
         conn,
         ticket,
         'called',
-        `${ticket.ticket_number} is being called for ${ticket.service_name}. Please come to the front and show your verification code.`
+        recall
+          ? `${ticket.ticket_number} is being called again for ${ticket.service_name}. Please come now and show your verification code.`
+          : `${ticket.ticket_number} is being called for ${ticket.service_name}. Please come to the front and show your verification code.`
       );
     } else if (new_status === 'no_show') {
       pendingPush = await notifyTicketUser(
@@ -1393,7 +1405,12 @@ router.put('/:id/status', requireAuth, requireStaffRole('line_staff', 'manager',
 
     await conn.commit();
     if (['served', 'left', 'cancelled', 'no_show'].includes(new_status)) caseAlerts.visitEnded(ticket.id);
-    if (new_status === 'called') textWhenCalled(ticket.id);
+    if (new_status === 'called' && !recall) {
+      textWhenCalled(ticket.id);
+      warnNearlyUp(ticket)
+        .then((pushes) => pushes.forEach((p) => sendPushToUser(p.userId, p).catch(() => {})))
+        .catch((err) => console.error('court nearly-up:', err.message));
+    }
 
     // Deliver the push only after the transaction is durable.
     if (pendingPush) {
@@ -1598,12 +1615,12 @@ router.post('/:id/transfer', requireAuth, requireStaffRole('line_staff', 'manage
     const newId = uuidv4();
     await conn.query(
       `INSERT INTO queue_tickets
-         (id, queue_id, user_id, guest_name, guest_phone, guest_dob, guest_access_token, notify_consent_at,
+         (id, queue_id, user_id, guest_name, guest_name_hash, guest_phone, guest_dob, guest_access_token, notify_consent_at,
           triage_answers, triage_flag, visit_reason, channel, ticket_number, verification_code, position,
           status, estimated_wait_minutes, sms_stop_code,
           transferred_from_ticket_id, transfer_note, journey_started_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'waiting', ?, ?, ?, ?, ?)`,
-      [newId, target.id, ticket.user_id, ticket.guest_name, ticket.guest_phone, ticket.guest_dob,
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'waiting', ?, ?, ?, ?, ?)`,
+      [newId, target.id, ticket.user_id, seal(ticket.guest_name), fingerprint(ticket.guest_name), seal(ticket.guest_phone), seal(ticket.guest_dob),
        ticket.guest_access_token, ticket.notify_consent_at,
        ticket.triage_answers == null ? null
          : (typeof ticket.triage_answers === 'string' ? ticket.triage_answers : JSON.stringify(ticket.triage_answers)),
