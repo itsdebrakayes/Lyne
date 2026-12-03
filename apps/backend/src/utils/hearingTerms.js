@@ -83,6 +83,19 @@ const STAND_DOWN_REASONS = Object.freeze([
   { value: 'other', label: 'Other' },
 ]);
 
+/* The Judiciary's own published standard for its headline measure: hearing
+   date certainty of at least 85%, against the Chief Justice's target of 95%
+   (Parish Courts of Jamaica, the Chief Justice's statistics report, Q2 2025,
+   criminal matters). Screens show a court's figure against these until the
+   court sets its own targets. */
+const STANDARDS = Object.freeze({
+  hearing_date_certainty: {
+    minimum: 85,
+    target: 95,
+    source: 'The Chief Justice\'s statistics reports (Parish Courts, 2025)',
+  },
+});
+
 const REASONS_BY_OUTCOME = Object.freeze({
   disposed: DISPOSED_REASONS,
   continued: CONTINUE_REASONS,
@@ -100,5 +113,5 @@ function reasonLabel(outcome, value) {
 }
 
 module.exports = {
-  OUTCOMES, GROUPS, ADJOURN_REASONS, CONTINUE_REASONS, DISPOSED_REASONS, STAND_DOWN_REASONS, REASONS_BY_OUTCOME, reasonFor, reasonLabel,
+  OUTCOMES, GROUPS, STANDARDS, ADJOURN_REASONS, CONTINUE_REASONS, DISPOSED_REASONS, STAND_DOWN_REASONS, REASONS_BY_OUTCOME, reasonFor, reasonLabel,
 };

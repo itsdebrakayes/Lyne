@@ -20,6 +20,7 @@
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { ChevronRight, Search, User } from 'lucide-react';
+import { lower, useSectorTerms } from '@/hooks/useSectorTerms';
 import api from '@/lib/apiClient';
 import { Card } from '@/design/ui';
 import { EmptyTab } from '@/dashboard/qx/ExecTabsQX';
@@ -49,6 +50,7 @@ export function CustomerDirectory({ businessId, branchId, window: win, windowLab
   /** The period the dashboard has selected. Without one, the last 90 days. */
   window?: { from: string; to: string }; windowLabel?: string;
 }) {
+  const t = useSectorTerms();
   const [q, setQ] = useState('');
   const [openUser, setOpenUser] = useState<string | null>(null);
 
@@ -73,7 +75,7 @@ export function CustomerDirectory({ businessId, branchId, window: win, windowLab
 
   return (
     <div className="qx-grid">
-      <Card span={12} title="Customers" cap={`Everyone who visited ${!win ? 'in the last 90 days' : windowLabel === 'Today' ? 'today' : `in ${windowLabel}`}. Open anyone to see their full history.`}
+      <Card span={12} title={t.visitor.many} cap={`Everyone who visited ${!win ? 'in the last 90 days' : windowLabel === 'Today' ? 'today' : `in ${windowLabel}`}. Open anyone to see their full history.`}
         tools={
           <div className="qx-dirsearch">
             <Search size={14} />
@@ -81,7 +83,7 @@ export function CustomerDirectory({ businessId, branchId, window: win, windowLab
               value={q}
               onChange={(e) => setQ(e.target.value.slice(0, 80))}
               placeholder="Search name, email or phone…"
-              aria-label="Search customers"
+              aria-label={`Search ${lower(t.visitor.many)}`}
             />
           </div>
         }>
@@ -89,10 +91,10 @@ export function CustomerDirectory({ businessId, branchId, window: win, windowLab
           <p className="qx-mc-hint">Loading…</p>
         ) : !rows.length ? (
           <EmptyTab
-            title={q.trim() ? 'Nobody Matches That' : win ? 'Nobody In This Period' : 'No Customers Yet'}
+            title={q.trim() ? 'Nobody Matches That' : win ? 'Nobody In This Period' : `No ${t.visitor.many} Yet`}
             body={q.trim()
               ? 'Try part of a name, an email address, or a phone number. Walk-ins with no account cannot be searched — there is no record to match them against.'
-              : 'Customers appear here once they have finished a visit. Walk-ins without an account are not listed: there is no way to recognise them across visits.'} />
+              : `${t.visitor.many} appear here once they have finished a visit. Walk-ins without an account are not listed: there is no way to recognise them across visits.`} />
         ) : (
           <div className="qx-dirlist">
             {rows.map((r) => (

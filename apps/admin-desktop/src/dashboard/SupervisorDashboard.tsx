@@ -22,9 +22,11 @@ import { useAdminAuth } from '../hooks/useAdminAuth';
 import Spotlight, { TOURS } from '../components/Spotlight';
 import { useTour } from '../hooks/useTour';
 import { Shell as QxShell, Head as QxHead, Pills as QxPills, RefreshIcon as QxRefresh, Freshness, greetingFor } from '@/design/ui';
-import { SupDataProvider, supTab, SupOverviewQX, SUP_TAB_HEAD } from './qx/SupTabsQX';
+import { SupDataProvider, supTab, SupCourtClerks, SupOverviewQX, SUP_TAB_HEAD } from './qx/SupTabsQX';
 import { SessionsWorkspace } from '../components/dashboard/SessionsWorkspace';
-import { CourtsTab, COURTS_TAB, courtsHead, withCourtsTab } from '../components/dashboard/CourtsWorkspace';
+import { CourtsTab } from '../components/dashboard/CourtsWorkspace';
+import { CourtOverview } from '../components/dashboard/CourtOverview';
+import { courtHead, courtViewFor, isCourt, navFor } from '../components/dashboard/courtNav';
 import { buildSupData } from './qx/supLiveData';
 
 const SUP_FAQ = [
@@ -50,8 +52,8 @@ const NAV: NavItem[] = [
      looked up at all. */
   { key: 'customers', label: 'Customers', icon: Users },
   { key: 'sessions', label: 'Sessions', icon: CalendarClock },
-  { key: 'busy', label: 'Busy Times', icon: Grid3x3 },
-  { key: 'targets', label: 'Targets', icon: Target },
+  { key: 'busy', label: 'Busy Times', icon: Grid3x3, group: 'Analyse' },
+  { key: 'targets', label: 'Targets', icon: Target, group: 'Analyse' },
   { key: 'support', label: 'Help & Support', icon: Headphones, group: 'utility' },
 ];
 
@@ -205,36 +207,46 @@ export default function SupervisorDashboard() {
   const uncovered = liveData.desks.find((x) => !x.staffId && x.waiting > 0) || null;
 
   const notify = useNotifications();
+  const court = isCourt(terms);
+  const courtView = courtViewFor('supervisor', terms, tab);
+  const head = courtHead('supervisor', terms, tab, sectionName || branchName);
 
   return (
     <QxShell
       loading={d.firstLoad.loading} failed={d.firstLoad.failed} onRetry={() => d.refreshAll()}
       brand="Lyne"
       brandSub={scopeName}
-      nav={withCourtsTab(NAV, terms.sector, COURTS_TAB).map((n) => ({ key: n.key, label: n.key === 'cases' ? `${terms.visitor.one} Cases` : n.key === 'sessions' ? terms.session.many : n.label, icon: n.icon, group: n.group === 'utility' ? 'Account' : 'Main' }))}
+      nav={navFor('supervisor', terms, NAV.map((n) => ({ ...n, label: n.key === 'cases' ? `${terms.visitor.one} Cases` : n.key === 'sessions' ? terms.session.many : n.label })))}
       active={tab}
       onNav={setTab}
       notifications={notify.unread}
       notify={notify}
       account={{ name: d.admin?.name || terms.roles.supervisor, role: terms.roles.supervisor, email: d.admin?.staffRecord.email, onSignOut: logout }}
       search={tab === 'staff' ? { value: q, onChange: setQ, placeholder: 'Search staff by name or code…' } : undefined}
-      context={<><MapPin size={13} /><span>{scopeName}</span><b>· {liveData.desks.length} Desks</b></>}
-      railCard={
+      context={<><MapPin size={13} /><span>{scopeName}</span><b>· {liveData.desks.length} {court ? terms.counter.many : 'Desks'}</b></>}
+      railCard={court ? (
+        <div className="qx-railcard">
+          <small>Right Now</small>
+          <b>{fmtN(waitingNow)} {terms.visitor.many} Waiting</b>
+          <p>{uncovered ? `${uncovered.label} has no clerk, and people are waiting.` : 'Every courtroom with people waiting has a clerk.'}</p>
+          <button type="button" onClick={() => setTab('desks')}>Open Clerk Assignment</button>
+        </div>
+      ) : (
         <div className="qx-railcard">
           <small>Right Now</small>
           <b>{fmtN(waitingNow)} People Are In Line</b>
           <p>{uncovered ? `${uncovered.label} is empty with people waiting.` : 'Every desk with a queue is covered.'}</p>
           <button type="button" onClick={() => setTab('desks')}>Open Desk Assignment</button>
         </div>
-      }
+      )}
       theme={theme}
       onTheme={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
       head={
         <QxHead
-          title={tab === 'overview' ? greetingFor(d.admin?.name) : tab === 'courts' ? courtsHead('supervisor').title : (SUP_TAB_HEAD[tab]?.title ?? titles[tab]?.[0] ?? '')}
-          sub={tab === 'overview'
+          title={tab === 'overview' ? greetingFor(d.admin?.name) : head ? head.title : (SUP_TAB_HEAD[tab]?.title ?? titles[tab]?.[0] ?? '')}
+          sub={head ? head.sub : tab === 'overview'
             ? `Here's how ${sectionName || branchName} is covered right now.`
-            : tab === 'courts' ? courtsHead('supervisor').sub : (SUP_TAB_HEAD[tab]?.sub ?? titles[tab]?.[1] ?? '')}
+            : (SUP_TAB_HEAD[tab]?.sub ?? titles[tab]?.[1] ?? '')}
           live={<Freshness at={d.lastUpdatedAt} fetching={d.isFetching} failed={d.hasError} />}
           right={<>
             {/* The pills drive the window cards on Busy Times and nothing
@@ -258,11 +270,12 @@ export default function SupervisorDashboard() {
     >
       {tour.running ? <Spotlight steps={TOURS.supervisor} onDone={tour.finish} /> : null}
       <SupDataProvider value={liveData}>
-        {tab === 'overview' ? <SupOverviewQX onNav={setTab} />
+        {tab === 'overview' ? (court ? <CourtOverview role="supervisor" businessId={d.businessId} branchId={d.branchId} onNav={setTab} /> : <SupOverviewQX onNav={setTab} />)
+          : courtView ? <CourtsTab role="supervisor" view={courtView} businessId={d.businessId} branchId={d.branchId} />
           : tab === 'sessions' ? <SessionsWorkspace businessId={d.businessId} branchId={d.branchId} canEdit={false} canDoor canClose />
-            : tab === 'courts' ? <CourtsTab role="supervisor" businessId={d.businessId} branchId={d.branchId} />
             : tab === 'cases' ? <CustomerCasesWorkspace businessId={d.businessId} branchId={d.branchId} />
             : tab === 'customers' ? <CustomerDirectory businessId={d.businessId} branchId={d.branchId} />
+            : court && tab === 'staff' ? <SupCourtClerks businessId={d.businessId} branchId={d.branchId} />
             : supTab(tab, setTab)}
       </SupDataProvider>
       {/* The reply box for a message opened from the bell. It lives at the

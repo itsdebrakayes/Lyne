@@ -50,7 +50,7 @@
 .ct-mini { display: flex; flex-direction: column; max-height: 520px; overflow: auto; }
 .ct-minirow { display: grid; grid-template-columns: 136px 1fr auto; gap: 10px; align-items: center; padding: 8px 2px; border-bottom: 1px solid var(--c-line); }
 
-.ct-ref { display: flex; flex-direction: column; font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: 11.5px; font-weight: 700; color: var(--c-text); }
+.ct-ref { display: flex; flex-direction: column; font-size: 11.5px; font-weight: 700; color: var(--c-text); font-variant-numeric: tabular-nums; }
 .ct-ref small { font-family: inherit; color: var(--c-faint); font-size: 10.5px; }
 .ct-mtitle { display: flex; flex-direction: column; min-width: 0; font-size: 12.5px; }
 .ct-mtitle > span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -99,7 +99,7 @@
 .ct-rchead { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .ct-rchead b { font-size: 15px; }
 .ct-rcwhere { color: var(--c-dim); font-size: 11.5px; font-weight: 600; }
-.ct-rcnow { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 700; color: var(--c-primary); font-family: ui-monospace, "SF Mono", Menlo, monospace; }
+.ct-rcnow { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 700; color: var(--c-primary); font-variant-numeric: tabular-nums; }
 .ct-rcnow .dim { font-family: "Plus Jakarta Sans", Inter, system-ui, sans-serif; font-weight: 600; }
 .ct-rcnums { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; padding: 10px 0; border-top: 1px solid var(--c-line); border-bottom: 1px solid var(--c-line); }
 .ct-rcnums div { display: flex; flex-direction: column; }
@@ -156,11 +156,6 @@
 .ct-barrow { display: grid; grid-template-columns: minmax(140px, 1.2fr) 2fr 34px; gap: 10px; align-items: center; font-size: 12px; font-weight: 600; }
 .ct-barrow b { text-align: right; }
 .ct-barrow .ct-bar { height: 9px; }
-.ct-cols { display: flex; align-items: flex-end; gap: 6px; height: 220px; padding-top: 16px; }
-.ct-col { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: 4px; height: 100%; min-width: 0; }
-.ct-col b { font-size: 10.5px; color: var(--c-dim); }
-.ct-col i { display: block; width: 100%; max-width: 26px; min-height: 3px; border-radius: 6px 6px 2px 2px; background: linear-gradient(180deg, var(--c-primary-bright), var(--c-primary)); }
-.ct-col small { color: var(--c-faint); font-size: 9.5px; font-weight: 700; white-space: nowrap; }
 
 @media (max-width: 1240px) {
   .ct-sitrow { grid-template-columns: 70px 1fr 64px 104px; }

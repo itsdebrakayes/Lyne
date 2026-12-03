@@ -17,7 +17,7 @@ export const pct = (v: unknown) => `${Math.round(num(v))}%`;
 export function titleCase(s?: string) {
   if (!s) return '';
   return s.replace(/[_-]+/g, ' ').replace(/\s+/g, ' ').trim()
-    .split(' ').map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join(' ');
+    .split(' ').map((w) => w.replace(/^([^\p{L}\p{N}]*)(\p{L})/u, (_m, lead: string, c: string) => lead + c.toUpperCase())).join(' ');
 }
 
 export function parseInsight(raw: unknown): any {

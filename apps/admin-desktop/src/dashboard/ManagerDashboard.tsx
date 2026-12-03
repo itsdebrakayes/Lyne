@@ -23,13 +23,15 @@ import { num, fmtN, pct, titleCase, insightData, demandBranches, dailyRollup, cl
 import { ReportDoc, ReportSection, ReportKpis, ReportTable } from './report';
 import { CalendarDays, MapPin } from 'lucide-react';
 import { Shell as QxShell, Head as QxHead, Pills as QxPills, RefreshIcon as QxRefresh, Freshness, greetingFor } from '@/design/ui';
-import { MgrDataProvider, MgrOverviewQX, mgrTab, MGR_TAB_HEAD } from './qx/MgrTabsQX';
+import { MgrCourtClerks, MgrDataProvider, MgrOverviewQX, mgrTab, MGR_TAB_HEAD } from './qx/MgrTabsQX';
 import { buildMgrData } from './qx/mgrLiveData';
 import { labelFor, makeWindow, rowsIn, shiftDays, today, windowDaysOf } from './dateWindow';
 import { DateWindowChip } from './DateWindowChip';
 import { ManagerReadinessWorkspace, type ReadinessService } from '../components/dashboard/ReadinessWorkspace';
 import { SessionsWorkspace } from '../components/dashboard/SessionsWorkspace';
-import { CourtsTab, COURTS_TAB, courtsHead, withCourtsTab } from '../components/dashboard/CourtsWorkspace';
+import { CourtsTab } from '../components/dashboard/CourtsWorkspace';
+import { CourtOverview } from '../components/dashboard/CourtOverview';
+import { courtFaq, courtHead, courtViewFor, isCourt, navFor } from '../components/dashboard/courtNav';
 import { CustomerCasesWorkspace } from '../components/dashboard/CustomerCasesWorkspace';
 import { CustomerDirectory } from '../components/dashboard/CustomerDirectory';
 import { parseDateOnly } from '../lib/dates';
@@ -57,9 +59,9 @@ const NAV: NavItem[] = [
   { key: 'customers', label: 'Customers', icon: Users },
   { key: 'readiness', label: 'Readiness', icon: ClipboardCheck },
   { key: 'sessions', label: 'Sessions', icon: CalendarClock },
-  { key: 'busy', label: 'Busy Times', icon: Grid3x3 },
-  { key: 'targets', label: 'Targets', icon: Target },
-  { key: 'reports', label: 'Reports', icon: FileText },
+  { key: 'busy', label: 'Busy Times', icon: Grid3x3, group: 'Analyse' },
+  { key: 'targets', label: 'Targets', icon: Target, group: 'Analyse' },
+  { key: 'reports', label: 'Reports', icon: FileText, group: 'Analyse' },
   { key: 'settings', label: 'Settings', icon: Settings, group: 'utility' },
   { key: 'support', label: 'Help & Support', icon: Headphones, group: 'utility' },
 ];
@@ -212,6 +214,7 @@ export default function ManagerDashboard() {
 
   /* Everything the ported manager screens read, mapped from the live layer. */
   const liveData = useMemo(() => buildMgrData({
+    terms,
     periodLabel: win.days > 1 ? labelFor(win) : undefined,
     windowLabel: win.to === today() && win.days === 1 ? 'Today' : labelFor(win),
     branchName, org, managerName: d.admin?.name || '',
@@ -225,13 +228,13 @@ export default function ManagerDashboard() {
     avgService,
     openFrom: timeLabel(d.branchSettings?.hours?.opening_time) || '—',
     openTo: timeLabel(d.branchSettings?.hours?.closing_time) || '—',
-    faq: MGR_FAQ,
+    faq: isCourt(terms) ? courtFaq(terms) : MGR_FAQ,
     servedToday: completed,
     ...servedHours,
     balking: d.balking,
     todayJoined: totalToday, todayCompleted: completed, todayNoShows: noShows,
     todayLeft: left,
-  }), [branchName, org, d.admin, d.queues, d.presence, windowData.services, d.staff, windowData.staff, d.productivity,
+  }), [terms, branchName, org, d.admin, d.queues, d.presence, windowData.services, d.staff, windowData.staff, d.productivity,
        windowData.hourly, windowData.daily, win, d.effectiveTarget, d.targets, d.branchTargets, d.balking,
        achievedWait, completed, totalToday, noShows, avgService, left, servedHours]);
 
@@ -327,36 +330,48 @@ export default function ManagerDashboard() {
   const worstLine = [...liveData.services].sort((a, b) => b.wait - a.wait)[0];
 
   const notify = useNotifications();
+  const court = isCourt(terms);
+  const courtView = courtViewFor('manager', terms, tab);
+  const head = courtHead('manager', terms, tab, branchName);
+  /* Court screens carry their own period controls, or are "today" by nature. */
+  const ownPeriod = ['readiness', 'sessions', 'reports'].includes(tab) || Boolean(courtView) || (court && tab === 'overview');
 
   return (
     <QxShell
       loading={d.firstLoad.loading} failed={d.firstLoad.failed} onRetry={() => d.refreshAll()}
       brand="Lyne"
       brandSub={org}
-      nav={withCourtsTab(NAV, terms.sector, COURTS_TAB).map((n) => ({ key: n.key, label: n.key === 'cases' ? `${terms.visitor.one} Cases` : n.key === 'sessions' ? terms.session.many : n.label, icon: n.icon, group: n.group === 'utility' ? 'Account' : 'Main' }))}
+      nav={navFor('manager', terms, NAV.map((n) => ({ ...n, label: n.key === 'cases' ? `${terms.visitor.one} Cases` : n.key === 'sessions' ? terms.session.many : n.label })))}
       active={tab}
       onNav={setTab}
       notifications={notify.unread}
       notify={notify}
       account={{ name: d.admin?.name || terms.roles.manager, role: terms.roles.manager, email: d.admin?.staffRecord.email, onSignOut: logout }}
       search={SEARCHABLE[tab] ? { value: q, onChange: setQ, placeholder: SEARCHABLE[tab] } : undefined}
-      context={<><MapPin size={13} /><span>{branchName}</span><b>· {liveData.services.length} Services</b></>}
-      railCard={
+      context={<><MapPin size={13} /><span>{branchName}</span><b>· {liveData.services.length} {terms.service.many}</b></>}
+      railCard={court ? (
+        <div className="qx-railcard">
+          <small>Right Now</small>
+          <b>{fmtN(waitingNow)} {terms.visitor.many} Waiting</b>
+          <p>{worstLine && worstLine.waiting ? `${worstLine.name} has the longest wait.` : 'Nobody is waiting to be called.'}</p>
+          <button type="button" onClick={() => setTab('courtrooms')}>Open {terms.service.many}</button>
+        </div>
+      ) : (
         <div className="qx-railcard">
           <small>Right Now</small>
           <b>{fmtN(waitingNow)} People Are In Line</b>
           <p>{worstLine ? `${worstLine.name} needs a window opened.` : 'Every line is inside target.'}</p>
           <button type="button" onClick={() => setTab('staff')}>Open Staff & Counters</button>
         </div>
-      }
+      )}
       theme={theme}
       onTheme={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
       head={
         <QxHead
-          title={tab === 'overview' ? greetingFor(d.admin?.name) : tab === 'courts' ? courtsHead('manager').title : (MGR_TAB_HEAD[tab]?.title ?? titles[tab]?.[0] ?? '')}
-          sub={tab === 'overview'
+          title={tab === 'overview' ? greetingFor(d.admin?.name) : head ? head.title : (MGR_TAB_HEAD[tab]?.title ?? titles[tab]?.[0] ?? '')}
+          sub={head ? head.sub : tab === 'overview'
             ? `Here's what's happening on the floor at ${branchName}.`
-            : tab === 'courts' ? courtsHead('manager').sub : (MGR_TAB_HEAD[tab]?.sub ?? titles[tab]?.[1] ?? '')}
+            : (MGR_TAB_HEAD[tab]?.sub ?? titles[tab]?.[1] ?? '')}
           live={<Freshness at={d.lastUpdatedAt} fetching={d.isFetching} failed={d.hasError} />}
           right={<>
             {/* Only show the period pill on tabs it actually drives.
@@ -367,9 +382,9 @@ export default function ManagerDashboard() {
                                 the pack said Last 30 Days) */}
             {tab === 'cases'
               ? <QxPills value={casePeriod} onChange={setCasePeriod} options={[['7', '7 Days'], ['30', '30 Days'], ['90', '90 Days']]} />
-              : !['readiness', 'sessions', 'courts', 'reports'].includes(tab) ? <QxPills value={period} onChange={setPeriod}
+              : !ownPeriod ? <QxPills value={period} onChange={setPeriod}
                 options={[['today', 'Today'], ['7', '7 Days'], ['30', '30 Days']]} /> : null}
-            {['readiness', 'sessions', 'courts', 'reports'].includes(tab)
+            {ownPeriod
               ? <span className="qx-datechip"><CalendarDays size={14} />{todayLabel}</span>
               : <DateWindowChip window={tab === 'cases' ? caseWin : win} onChange={setAnchor} />}
             <button type="button" className="qx-btn ghost" onClick={() => d.refreshAll()}><QxRefresh size={14} />Update</button>
@@ -384,12 +399,13 @@ export default function ManagerDashboard() {
         targetsSetBy: d.branchTargets?.set_by_name ?? null, targetsSetAt: d.branchTargets?.updated_at ?? null,
         settings: d.branchSettings, onSaveBranchSettings: saveBranchSettings, onSaveAlertPrefs: saveAlertPrefs,
         settingsSaveState: setState, settingsSaveError: setError }}>
-        {tab === 'overview' ? <MgrOverviewQX onNav={setTab} />
+        {tab === 'overview' ? (court ? <CourtOverview role="manager" businessId={d.businessId} branchId={d.branchId} onNav={setTab} /> : <MgrOverviewQX onNav={setTab} />)
+          : courtView ? <CourtsTab role="manager" view={courtView} businessId={d.businessId} branchId={d.branchId} />
           : tab === 'readiness' ? <ManagerReadinessWorkspace businessId={d.businessId} branchId={d.branchId} services={readinessServices.data || []} />
             : tab === 'sessions' ? <SessionsWorkspace businessId={d.businessId} branchId={d.branchId} />
-            : tab === 'courts' ? <CourtsTab role="manager" businessId={d.businessId} branchId={d.branchId} />
             : tab === 'cases' ? <CustomerCasesWorkspace businessId={d.businessId} branchId={d.branchId} window={caseWin} />
             : tab === 'customers' ? <CustomerDirectory businessId={d.businessId} branchId={d.branchId} window={win} windowLabel={liveData.windowLabel} />
+            : court && tab === 'staff' ? <MgrCourtClerks businessId={d.businessId} branchId={d.branchId} />
             : mgrTab(tab, setTab)}
       </MgrDataProvider>
       {/* The reply box for a message opened from the bell. It lives at the

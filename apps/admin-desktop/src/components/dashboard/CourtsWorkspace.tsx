@@ -26,9 +26,11 @@ import {
   FileUp, Gavel, Link2, Lock, MapPin, Megaphone, Scale, ShieldCheck, SkipForward, Timer, Users, Video,
 } from 'lucide-react';
 import api from '@/lib/apiClient';
-import { Card, Note, Pills, Select, Stat, Status } from '@/design/ui';
+import { titleCase } from '@/dashboard/insights';
+import { Card, Heatmap, Note, Pills, Select, Stat, Status } from '@/design/ui';
 import { useSectorTerms } from '@/hooks/useSectorTerms';
 import { useNow } from '@/lib/timing';
+import { COURT_PERMS, type CourtsRole } from './courtNav';
 import './courts.css';
 
 /* ══════════════════════ types ══════════════════════ */
@@ -101,9 +103,6 @@ type FeedImport = {
 
 export type CourtsView = 'week' | 'courtroom' | 'floor' | 'bench' | 'history' | 'stats';
 
-const VIEW_LABEL: Record<CourtsView, string> = {
-  week: 'Week Check', courtroom: 'Courtroom', floor: 'Floor', bench: 'Bench List', history: 'History', stats: 'Statistics',
-};
 
 /* ══════════════════════ helpers ══════════════════════ */
 
@@ -189,7 +188,7 @@ function Flags({ flags }: { flags: string[] }) {
 
 function MatterTitle({ m }: { m: Matter }) {
   if (m.restricted) return <span className="ct-restricted"><Lock size={12} />Restricted. Case number only.</span>;
-  return <span className="ct-title">{m.title || 'Title not on the list'}</span>;
+  return <span className="ct-title">{m.title || 'Title Not On The List'}</span>;
 }
 
 function errorText(e: unknown) {
@@ -266,7 +265,7 @@ function FeedDrop({ businessId }: { businessId: string }) {
       </button>
       <input ref={input} type="file" accept=".pdf,.csv,.tsv,.txt" hidden
         onChange={(e) => { const f = e.target.files?.[0]; if (f) upload.mutate(f); e.target.value = ''; }} />
-      {upload.isError ? <Note icon={AlertTriangle} tone="bad" title="The list was not read" body={errorText(upload.error)} /> : null}
+      {upload.isError ? <Note icon={AlertTriangle} tone="bad" title="The List Was Not Read" body={errorText(upload.error)} /> : null}
       {last ? (
         <div className="ct-import">
           <div className="ct-importhead">
@@ -380,11 +379,11 @@ function WeekCheck({ businessId, branchId, canPublish }: { businessId: string; b
                     <b>{s.name}</b>
                     <small>{s.venue_name && s.venue_name !== s.name ? s.venue_name.replace(`${s.name}, `, '') : s.branch_name}</small>
                   </span>
-                  <span className="ct-judge">{s.presiding || <i>Judge not named</i>}</span>
+                  <span className="ct-judge">{s.presiding || <i>Judge Not Named</i>}</span>
                   <span className="ct-count">{s.cause_list_count} <small>matters</small></span>
                   <span className="ct-tags"><ModeTag mode={s.hearing_mode} />{s.status === 'draft' ? <span className="ct-tag dim">Draft</span> : <span className="ct-tag">Published</span>}</span>
                   <button type="button" className={`ct-check${s.checked_at ? ' on' : ''}`}
-                    title={s.checked_at ? `Checked by ${s.checked_by_name || 'a registrar'}` : 'Mark as checked'}
+                    title={s.checked_at ? `Checked by ${s.checked_by_name || 'a registrar'}` : 'Mark As Checked'}
                     onClick={(e) => { e.stopPropagation(); check.mutate({ id: s.id, on: !s.checked_at }); }}>
                     <CheckCircle2 size={15} />{s.checked_at ? 'Checked' : 'Check'}
                   </button>
@@ -434,10 +433,10 @@ function WeekCheck({ businessId, branchId, canPublish }: { businessId: string; b
 
 const OUTCOMES = ['disposed', 'continued', 'adjourned', 'stood_down'] as const;
 const OUTCOME_LOOK: Record<(typeof OUTCOMES)[number], { hint: string; icon: typeof Gavel }> = {
-  disposed: { hint: 'Dealt with today', icon: CheckCircle2 },
-  continued: { hint: 'To its next step', icon: ArrowRight },
-  adjourned: { hint: 'Could not go ahead', icon: CalendarX },
-  stood_down: { hint: 'Later today', icon: Clock },
+  disposed: { hint: 'Dealt With Today', icon: CheckCircle2 },
+  continued: { hint: 'To Its Next Step', icon: ArrowRight },
+  adjourned: { hint: 'Could Not Go Ahead', icon: CalendarX },
+  stood_down: { hint: 'Later Today', icon: Clock },
 };
 
 type Draft = { key: string; outcome: string; reason: string; nextDate: string; nextTime: string; note: string };
@@ -485,7 +484,7 @@ function StageTags({ m }: { m: Matter }) {
 function StageTitle({ m }: { m: Matter }) {
   return m.restricted
     ? <div className="ql-who ct-stagewho"><Lock size={16} />Restricted. Case number only.</div>
-    : <div className="ql-who">{m.title || 'Title not on the list'}</div>;
+    : <div className="ql-who">{m.title || 'Title Not On The List'}</div>;
 }
 
 /* How the hearing ended, on the desk itself: the court's version of the
@@ -527,7 +526,7 @@ function DeskOutcome({ terms, draft, onChange }: { terms: Terms; draft: Draft; o
               <div className="ct-chips">
                 {g.items.map((r) => (
                   <button key={r.value} type="button" className={`ct-chip${draft.reason === r.value ? ' on' : ''}`}
-                    aria-pressed={draft.reason === r.value} onClick={() => onChange({ ...draft, reason: r.value })}>{r.label}</button>
+                    aria-pressed={draft.reason === r.value} onClick={() => onChange({ ...draft, reason: r.value })}>{titleCase(r.label)}</button>
                 ))}
               </div>
             </div>
@@ -626,11 +625,11 @@ function ClerkDesk({ sitting, matters, terms }: { sitting: SittingDetail['sittin
               <span className="qx-av" style={{ background: 'rgba(255,255,255,.14)' }}><Scale size={15} /></span>
               <div style={{ minWidth: 0, flex: 1 }}>
                 <b>{after.reference}</b>
-                <small>{after.restricted ? 'Restricted. Case number only.' : after.title || after.hearing_type || 'Title not on the list'}</small>
+                <small>{after.restricted ? 'Restricted. Case number only.' : after.title || after.hearing_type || 'Title Not On The List'}</small>
               </div>
               {after.waiting_minutes != null ? <span className="w">Here {mins(after.waiting_minutes)}</span> : null}
             </div>
-            <small className="more">{behind ? `${behind} more after them` : 'Last one waiting'}</small>
+            <small className="more">{behind ? `${behind} more after them` : 'Last One Waiting'}</small>
           </div>
         ) : null}
 
@@ -682,7 +681,7 @@ function MatterRow({ m, action }: { m: Matter; action?: ReactNode }) {
       </span>
       <Flags flags={m.flags.filter((f) => f !== 'restricted')} />
       <span className="ct-wait">{m.waiting_minutes !== null ? <><Clock size={12} />{mins(m.waiting_minutes)}</> : m.outcome?.next_date ? `To ${dayName(m.outcome.next_date, 'short')}` : ''}</span>
-      <Status kind={st.kind}>{st.label}{m.outcome?.reason_label && m.standing === 'adjourned' ? `: ${m.outcome.reason_label}` : ''}</Status>
+      <Status kind={st.kind}>{st.label}{m.outcome?.reason_label && m.standing === 'adjourned' ? `: ${titleCase(m.outcome.reason_label)}` : ''}</Status>
       {action || <span />}
     </div>
   );
@@ -749,7 +748,7 @@ function Courtroom({ businessId, branchId, canCall, serviceId }: { businessId: s
         <span style={{ flex: 1 }} />
         {!canCall ? <span className="ct-tag dim"><Eye size={11} />Watching. The {roles.line_staff} calls and records.</span> : null}
       </div>
-      {call.isError ? <div className="s12"><Note icon={AlertTriangle} tone="bad" title="The matter was not called" body={errorText(call.error)} /></div> : null}
+      {call.isError ? <div className="s12"><Note icon={AlertTriangle} tone="bad" title="The Matter Was Not Called" body={errorText(call.error)} /></div> : null}
 
       {canCall && s ? (
         <div className="s12"><ClerkDesk sitting={s} matters={matters} terms={terms.data} /></div>
@@ -781,7 +780,8 @@ type FloorRoom = {
   avg_wait_to_call_minutes: number | null; now_hearing: string | null;
 };
 
-function Floor({ businessId, branchId }: { businessId: string; branchId?: string | null }) {
+function Floor({ businessId, branchId, canFlag }: { businessId: string; branchId?: string | null; canFlag: boolean }) {
+  const [open, setOpen] = useState('');
   const floor = useQuery({
     queryKey: ['court-floor', businessId, branchId],
     queryFn: () => api.get<{ totals: { courtrooms: number; listed: number; arrived: number; waiting: number; dealt_with: number; not_arrived: number; longest_wait_minutes: number }; rooms: FloorRoom[] }>(
@@ -792,6 +792,16 @@ function Floor({ businessId, branchId }: { businessId: string; branchId?: string
   const t = floor.data?.totals;
   const rooms = floor.data?.rooms || [];
   const worst = [...rooms].sort((a, b) => (b.longest_wait_minutes || 0) - (a.longest_wait_minutes || 0))[0];
+  if (open) {
+    return (
+      <>
+        <div style={{ marginBottom: 14 }}>
+          <button type="button" className="qx-btn ghost" onClick={() => setOpen('')}><ChevronLeft size={14} />Every Courtroom</button>
+        </div>
+        <BenchList businessId={businessId} branchId={branchId} canFlag={canFlag} sittingId={open} />
+      </>
+    );
+  }
   return (
     <div className="qx-grid">
       <Stat span={3} icon={Gavel} label="Courtrooms Sitting" value={t?.courtrooms ?? '—'} foot={`${t?.listed ?? 0} matters listed today.`} />
@@ -804,13 +814,15 @@ function Floor({ businessId, branchId }: { businessId: string; branchId?: string
         const pct = r.listed ? Math.round((r.dealt_with / r.listed) * 100) : 0;
         const long = (r.longest_wait_minutes || 0) > 90;
         return (
-          <div key={r.id} className={`s4 ct-roomcard${long ? ' long' : ''}`}>
+          <div key={r.id} className={`s4 ct-roomcard${long ? ' long' : ''}`} role="button" tabIndex={0}
+            title={`Open ${r.room}'s list`} onClick={() => setOpen(r.id)}
+            onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setOpen(r.id); } }}>
             <div className="ct-rchead">
               <b>{r.room}</b>
               <ModeTag mode={r.mode} />
             </div>
             <small className="ct-rcwhere">{r.venue ? r.venue.replace(`${r.room}, `, '') : r.branch_name}{r.presiding ? ` · ${r.presiding}` : ''}</small>
-            <div className="ct-rcnow">{r.now_hearing ? <><Gavel size={12} />Hearing {r.now_hearing}</> : <span className="dim">Between matters</span>}</div>
+            <div className="ct-rcnow">{r.now_hearing ? <><Gavel size={12} />Hearing {r.now_hearing}</> : <span className="dim">Between Matters</span>}</div>
             <div className="ct-rcnums">
               <div><b>{r.waiting}</b><small>Waiting</small></div>
               <div className={long ? 'bad' : ''}><b>{mins(r.longest_wait_minutes)}</b><small>Longest Wait</small></div>
@@ -869,7 +881,7 @@ function MatterDetail({ m, sitting, businessId }: { m: Matter; sitting: SittingD
         <div key={a.session_id} className="ct-approw">
           <span className="ct-time">{dayName(a.date, 'short')}</span>
           <span className="ct-mtitle">
-            <b>{a.outcome ? APPEARANCE_STATE[a.outcome.outcome] : APPEARANCE_STATE[a.state] || a.state}{a.outcome?.reason_label ? `: ${a.outcome.reason_label}` : ''}</b>
+            <b>{a.outcome ? APPEARANCE_STATE[a.outcome.outcome] : APPEARANCE_STATE[a.state] || a.state}{a.outcome?.reason_label ? `: ${titleCase(a.outcome.reason_label)}` : ''}</b>
             <small>{[a.room, a.hearing_type, a.outcome?.next_date ? `to ${dayName(a.outcome.next_date, 'short')}` : null].filter(Boolean).join(' · ')}</small>
           </span>
           <span className="ct-people"><Scale size={12} />{a.presiding || '—'}</span>
@@ -880,14 +892,18 @@ function MatterDetail({ m, sitting, businessId }: { m: Matter; sitting: SittingD
   );
 }
 
-function BenchList({ businessId, branchId, canFlag, serviceId }: { businessId: string; branchId?: string | null; canFlag: boolean; serviceId?: string | null }) {
+function BenchList({ businessId, branchId, canFlag, serviceId, sittingId }: {
+  businessId: string; branchId?: string | null; canFlag: boolean; serviceId?: string | null;
+  /** Opened from a courtroom on the floor: start on that sitting. */
+  sittingId?: string;
+}) {
   const qc = useQueryClient();
   const today = todayISO();
   const sittings = useSittings(businessId, branchId, today, today);
   const live = (sittings.data || []).filter((s) => !['draft', 'cancelled'].includes(s.status));
   const mine = serviceId ? live.filter((s) => s.service_id === serviceId) : [];
   const choices = mine.length ? mine : live;
-  const [chosen, setChosen] = useState('');
+  const [chosen, setChosen] = useState(sittingId || '');
   const id = choices.some((s) => s.id === chosen) ? chosen : choices[0]?.id || '';
   const detail = useSittingDetail(id, true);
   const [open, setOpen] = useState('');
@@ -910,7 +926,7 @@ function BenchList({ businessId, branchId, canFlag, serviceId }: { businessId: s
     <div className="qx-grid">
       <div className="s12 ct-roombar">
         {choices.length > 1 ? <SittingPicker sittings={choices} value={id} onChange={setChosen} /> : null}
-        {s ? <span className="ct-where"><Scale size={13} />{s.presiding || 'Presiding judge'}</span> : null}
+        {s ? <span className="ct-where"><Scale size={13} />{s.presiding || 'Presiding Judge'}</span> : null}
         {s ? <span className="ct-where"><MapPin size={13} />{s.venue_name || s.name}</span> : null}
         <span style={{ flex: 1 }} />
         <span className="ct-tag"><Lock size={11} />Read Only</span>
@@ -988,7 +1004,7 @@ function RecordFeedNote({ f }: { f?: RecordFeed }) {
     : `${f.keep_days} ${f.keep_days === 1 ? 'day' : 'days'} after the hearing, once that system has confirmed it has them`;
   const body = `Lyne passes every outcome to the court’s own case system, which stays the record. Lyne erases the case details ${keep}, never before.`;
   if (!f.connected) {
-    return <Note icon={Link2} title="Not yet connected to the court’s case system" body={`${body} Until the connection is made, outcomes wait here${f.waiting ? ` (${f.waiting} now)` : ''}.`} />;
+    return <Note icon={Link2} title="Not Yet Connected To The Court’s Case System" body={`${body} Until the connection is made, outcomes wait here${f.waiting ? ` (${f.waiting} now)` : ''}.`} />;
   }
   const stale = f.oldest_waiting_at && Date.now() - new Date(f.oldest_waiting_at).getTime() > 24 * 3_600_000;
   return (
@@ -1024,10 +1040,10 @@ function CourtroomHistory({ businessId, serviceId }: { businessId: string; servi
       <div className="s12 ct-roombar">
         <Pills value={days} onChange={setDays} options={[['7', '7 Days'], ['14', '14 Days'], ['30', '30 Days']]} />
         <span style={{ flex: 1 }} />
-        <span className="ct-where">{serviceId ? 'Your courtroom' : 'Every courtroom'}</span>
+        <span className="ct-where">{serviceId ? 'Your Courtroom' : 'Every Courtroom'}</span>
       </div>
       <div className="s12"><RecordFeedNote f={feed.data} /></div>
-      {history.isError ? <div className="s12"><Note icon={AlertTriangle} tone="bad" title="The history did not load" body={errorText(history.error)} /></div> : null}
+      {history.isError ? <div className="s12"><Note icon={AlertTriangle} tone="bad" title="The History Did Not Load" body={errorText(history.error)} /></div> : null}
       {!history.isLoading && !byDay.length ? <Card span={12} title="Nothing Yet"><div className="qx-empty">No matter has been dealt with in this period.</div></Card> : null}
       {byDay.map(([day, rows]) => {
         const judges = [...new Set(rows.map((r) => r.judge).filter(Boolean))];
@@ -1040,12 +1056,12 @@ function CourtroomHistory({ businessId, serviceId }: { businessId: string; servi
                 <span className="ct-mtitle">
                   {r.record === 'erased'
                     ? <span className="ct-restricted"><Lock size={12} />Case details are with the court’s system only.</span>
-                    : r.restricted ? <span className="ct-restricted"><Lock size={12} />Restricted. Case number only.</span> : <span className="ct-title">{r.title || 'Title not on the list'}</span>}
+                    : r.restricted ? <span className="ct-restricted"><Lock size={12} />Restricted. Case number only.</span> : <span className="ct-title">{r.title || 'Title Not On The List'}</span>}
                   <small>{[r.hearing_type, r.waited_minutes != null ? `waited ${mins(r.waited_minutes)}` : null, r.record !== 'waiting' || feed.data?.connected ? RECORD_WORD[r.record] : null].filter(Boolean).join(' · ')}</small>
                 </span>
                 <span className="ct-hout">
                   <Status kind={r.outcome === 'adjourned' ? 'soon' : 'closed'}>{r.outcome_label}</Status>
-                  <small>{[r.reason_label, r.next_date ? `to ${dayName(r.next_date, 'short')}` : null].filter(Boolean).join(' · ')}</small>
+                  <small>{[r.reason_label ? titleCase(r.reason_label) : null, r.next_date ? `to ${dayName(r.next_date, 'short')}` : null].filter(Boolean).join(' · ')}</small>
                 </span>
                 <span className="ct-people"><Scale size={12} />{r.judge || '—'}</span>
                 <span className="ct-people"><Users size={12} />{r.clerk || '—'}</span>
@@ -1066,8 +1082,37 @@ type Stats = {
   listed: number; attended: number; absent: number;
   adjournment_reasons: Array<{ reason: string; label: string; group: string; count: number }>;
   adjournment_groups: Array<{ group: string; label: string; count: number }>;
-  wait_to_call: { average_minutes: number | null; by_day: Array<{ day: string; average_minutes: number; called: number }> };
+  wait_to_call: { average_minutes: number | null; by_room_day: Array<{ room: string; day: string; total_minutes: number; called: number }> };
 };
+
+const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+
+/** Courtrooms down the side, the period's parts across: weekdays over 7 days,
+ *  Week 1 to 4 over 30, Month 1 to 3 over 90. Each cell is the average wait. */
+function waitGrid(rows: Stats['wait_to_call']['by_room_day'], period: string, from: string) {
+  const daysIn = (day: string) => Math.round((Date.parse(day) - Date.parse(from)) / 86400000);
+  const weekday = (day: string) => (new Date(`${day}T00:00:00Z`).getUTCDay() + 6) % 7;
+  const weekend = rows.some((r) => weekday(r.day) > 4);
+  const cols = period === '7' ? WEEKDAYS.slice(0, weekend ? 7 : 5)
+    : period === '30' ? ['Week 1', 'Week 2', 'Week 3', 'Week 4']
+    : ['Month 1', 'Month 2', 'Month 3'];
+  const col = (day: string) => (period === '7' ? weekday(day)
+    : Math.min(cols.length - 1, Math.floor(daysIn(day) / (period === '30' ? 7 : 30))));
+  const rooms = [...new Set(rows.map((r) => r.room))].sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+  const sums = rooms.map(() => cols.map(() => ({ total: 0, called: 0 })));
+  for (const r of rows) {
+    const cell = sums[rooms.indexOf(r.room)][col(r.day)];
+    cell.total += r.total_minutes;
+    cell.called += r.called;
+  }
+  const avg = sums.map((row) => row.map((c) => (c.called ? Math.round(c.total / c.called) : null)));
+  const max = Math.max(1, ...avg.flat().map((v) => v ?? 0));
+  return {
+    rooms, cols,
+    data: avg.map((row) => row.map((v) => (v ?? 0) / max)),
+    display: avg.map((row) => row.map((v) => (v === null ? '—' : v))),
+  };
+}
 
 function Statistics({ businessId, branchId }: { businessId: string; branchId?: string | null }) {
   const [period, setPeriod] = useState('30');
@@ -1081,7 +1126,7 @@ function Statistics({ businessId, branchId }: { businessId: string; branchId?: s
   const d = stats.data;
   const totalAdj = d?.adjournment_groups.reduce((a, g) => a + g.count, 0) || 0;
   const maxReason = Math.max(1, ...(d?.adjournment_reasons.map((r) => r.count) || [1]));
-  const maxWait = Math.max(1, ...(d?.wait_to_call.by_day.map((w) => w.average_minutes) || [1]));
+  const waits = d ? waitGrid(d.wait_to_call.by_room_day, period, from) : null;
   const nonAppearance = d && d.listed ? Math.round((d.absent / d.listed) * 1000) / 10 : null;
 
   return (
@@ -1110,7 +1155,7 @@ function Statistics({ businessId, branchId }: { businessId: string; branchId?: s
         <div className="ct-bars">
           {d?.adjournment_reasons.map((r) => (
             <div key={r.reason} className="ct-barrow">
-              <span>{r.label}</span>
+              <span>{titleCase(r.label)}</span>
               <div className="ct-bar"><i className={r.group === 'attendance' ? 'lead' : ''} style={{ width: `${(r.count / maxReason) * 100}%` }} /></div>
               <b>{r.count}</b>
             </div>
@@ -1118,17 +1163,11 @@ function Statistics({ businessId, branchId }: { businessId: string; branchId?: s
           {d && !d.adjournment_reasons.length ? <div className="qx-empty">No adjournments recorded in this period.</div> : null}
         </div>
       </Card>
-      <Card span={5} title="Wait From Check-In To Being Called" cap="Average minutes, by sitting day">
-        <div className="ct-cols">
-          {d?.wait_to_call.by_day.slice(-14).map((w) => (
-            <div key={w.day} className="ct-col" title={`${w.called} matters called`}>
-              <b>{w.average_minutes}</b>
-              <i style={{ height: `${(w.average_minutes / maxWait) * 100}%` }} />
-              <small>{dayName(w.day, 'short').split(' ').slice(0, 2).join(' ')}</small>
-            </div>
-          ))}
-        </div>
-        {d && !d.wait_to_call.by_day.length ? <div className="qx-empty">No matters called in this period.</div> : null}
+      <Card span={5} title="Wait From Check-In To Being Called" cap="Average minutes in the building before the matter was called, by courtroom">
+        {waits && waits.rooms.length
+          ? <Heatmap rowLabels={waits.rooms} colLabels={waits.cols} data={waits.data} display={waits.display} unit="" scale={['Shorter', 'Longer']} />
+          : null}
+        {waits && !waits.rooms.length ? <div className="qx-empty">No matters called in this period.</div> : null}
       </Card>
     </div>
   );
@@ -1136,70 +1175,22 @@ function Statistics({ businessId, branchId }: { businessId: string; branchId?: s
 
 /* ══════════════════════ shell ══════════════════════ */
 
-export type CourtsRole = 'line_staff' | 'supervisor' | 'manager' | 'executive';
-
-/* What each staff role sees, and may do, mirrored from the API's role checks
-   (hearings.js, listFeed.js, tickets.js PUT /:id/status). Dashboards take
-   the tab, title and permissions from here and nowhere else. */
-const ROLE_COURTS: Record<CourtsRole, { views: CourtsView[]; canPublish: boolean; canCall: boolean; canFlag: boolean; sub: string }> = {
-  line_staff: { views: ['courtroom', 'bench', 'history'], canPublish: false, canCall: true, canFlag: true,
-    sub: 'Your courtroom: call each matter, and record how it ended.' },
-  supervisor: { views: ['week', 'floor', 'courtroom', 'bench', 'history', 'stats'], canPublish: false, canCall: false, canFlag: true,
-    sub: 'Check the week against the paper list, and watch every courtroom on the day.' },
-  manager: { views: ['week', 'floor', 'courtroom', 'bench', 'history', 'stats'], canPublish: true, canCall: false, canFlag: true,
-    sub: 'The week checked and published, every courtroom on the day, and what the numbers say.' },
-  executive: { views: ['floor', 'stats', 'week'], canPublish: true, canCall: false, canFlag: false,
-    sub: 'Every courtroom right now, and where matters are lost to adjournment.' },
-};
-
-export const COURTS_TAB = { key: 'courts', label: 'Courts', icon: Gavel };
-
-/** The nav with the Courts tab added after Sessions, for a court tenant only. */
-export function withCourtsTab<T extends { key: string }>(nav: T[], sector: string, item: T): T[] {
-  if (sector !== 'judiciary') return nav;
-  const at = nav.findIndex((n) => n.key === 'sessions');
-  const out = [...nav];
-  out.splice(at < 0 ? 1 : at + 1, 0, item);
-  return out;
-}
-
-export const courtsHead = (role: CourtsRole) => ({ title: 'Courts', sub: ROLE_COURTS[role].sub });
-
-/** `view` shows one view on its own, for a role whose nav names each view (the courtroom clerk's). */
-export function CourtsTab({ role, businessId, branchId, serviceId, view }: { role: CourtsRole; businessId?: string | null; branchId?: string | null; serviceId?: string | null; view?: CourtsView }) {
-  const r = ROLE_COURTS[role];
-  const views = view && r.views.includes(view) ? [view] : r.views;
-  return <CourtsWorkspace key={views.join()} businessId={businessId} branchId={branchId} serviceId={serviceId} views={views} canPublish={r.canPublish} canCall={r.canCall} canFlag={r.canFlag} />;
-}
-
-export function CourtsWorkspace({ businessId, branchId, serviceId, views, canPublish = false, canCall = false, canFlag = false }: {
-  businessId?: string | null;
-  branchId?: string | null;
+/** One court view, as one sidebar item draws it (courtNav.ts says which). */
+export function CourtsTab({ role, view, businessId, branchId, serviceId }: {
+  role: CourtsRole; view: CourtsView; businessId?: string | null; branchId?: string | null;
   /** The clerk's own courtroom: their desk opens on it. */
   serviceId?: string | null;
-  views: CourtsView[];
-  canPublish?: boolean;
-  canCall?: boolean;
-  canFlag?: boolean;
 }) {
-  const [view, setView] = useState<CourtsView>(views[0]);
+  const { canPublish, canCall, canFlag } = COURT_PERMS[role];
   if (!businessId) return <div className="qx-empty">Loading your organisation…</div>;
   return (
-    <div className="ct-wrap">
-      {views.length > 1 ? (
-        <div className="ct-views">
-          <Pills value={view} onChange={(v) => setView(v as CourtsView)} options={views.map((v) => [v, VIEW_LABEL[v]])} />
-          {view === 'week' ? <span className="ct-tag"><Link2 size={11} />Connector: Weekly, Fridays 6 p.m.</span> : null}
-        </div>
-      ) : null}
+    <div className="ct-wrap" key={view}>
       {view === 'week' ? <WeekCheck businessId={businessId} branchId={branchId} canPublish={canPublish} />
         : view === 'courtroom' ? <Courtroom businessId={businessId} branchId={branchId} canCall={canCall} serviceId={serviceId} />
-          : view === 'floor' ? <Floor businessId={businessId} branchId={branchId} />
+          : view === 'floor' ? <Floor businessId={businessId} branchId={branchId} canFlag={canFlag} />
             : view === 'bench' ? <BenchList businessId={businessId} branchId={branchId} canFlag={canFlag} serviceId={serviceId} />
               : view === 'history' ? <CourtroomHistory businessId={businessId} serviceId={serviceId} />
-              : <Statistics businessId={businessId} branchId={branchId} />}
+                : <Statistics businessId={businessId} branchId={branchId} />}
     </div>
   );
 }
-
-export default CourtsWorkspace;

@@ -11,6 +11,7 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Check, Copy, ExternalLink, MonitorPlay, Trash2, Tv } from 'lucide-react';
+import { lower, useSectorTerms } from '@/hooks/useSectorTerms';
 import api, { API_URL } from '@/lib/apiClient';
 import { Card, Note } from '@/design/ui';
 import { useTimeout } from '../../lib/timing';
@@ -52,6 +53,7 @@ export function LobbyScreensPanel({ span = 12, branches, services }: {
   branches?: Array<{ id: string; name: string }>;
   services?: Array<{ id: string; name: string }>;
 }) {
+  const t = useSectorTerms();
   const qc = useQueryClient();
   const [branchId, setBranchId] = useState(branches?.[0]?.id || '');
   const [name, setName] = useState('');
@@ -79,7 +81,7 @@ export function LobbyScreensPanel({ span = 12, branches, services }: {
   const field = { padding: '9px 11px', borderRadius: 11, border: '1px solid var(--c-line)', background: 'var(--c-surface)', color: 'var(--c-text)', fontSize: 13 } as const;
 
   return (
-    <Card span={span} title="Lobby Screens" cap="A Now Serving screen for the waiting room. It runs on a TV or signage player you already have: open its link in the browser, or paste the embed code into your signage software. It shows ticket numbers and counters, never names.">
+    <Card span={span} title="Lobby Screens" cap={`A Now Serving screen for the waiting room. It runs on a TV or signage player you already have: open its link in the browser, or paste the embed code into your signage software. It shows ticket numbers and ${lower(t.counter.many)}, never names.`}>
       <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
         <form style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}
           onSubmit={(e) => { e.preventDefault(); if (name.trim() && !create.isPending) create.mutate(); }}>
@@ -92,7 +94,7 @@ export function LobbyScreensPanel({ span = 12, branches, services }: {
             onChange={(e) => setName(e.target.value)} style={{ ...field, flex: '1 1 220px' }} />
           {services?.length ? (
             <select aria-label="What it shows" value={serviceId} onChange={(e) => setServiceId(e.target.value)} style={field}>
-              <option value="">Every line at the branch</option>
+              <option value="">Every line at the {lower(t.location.one)}</option>
               {services.map((s) => <option key={s.id} value={s.id}>Only {s.name}</option>)}
             </select>
           ) : null}

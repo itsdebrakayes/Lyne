@@ -157,7 +157,7 @@ function ReadinessEditor({ services, initialServiceId }: {
   const service = services.find(option => option.id === selectedId) || detail.data;
 
   if (!services.length) {
-    return <div className="qx-readyempty"><ClipboardCheck /><b>No service is assigned yet</b><span>Assign a service before building its {lower(terms.visitor.one)} checklist.</span></div>;
+    return <div className="qx-readyempty"><ClipboardCheck /><b>No {lower(terms.service.one)} is assigned yet</b><span>Assign a {lower(terms.service.one)} before building its {lower(terms.visitor.one)} checklist.</span></div>;
   }
 
   return (
@@ -169,7 +169,7 @@ function ReadinessEditor({ services, initialServiceId }: {
         </div>
         {services.length > 1 ? (
           <label className="qx-readyservice">
-            <span>Service</span>
+            <span>{terms.service.one}</span>
             <select value={selectedId} onChange={(event) => {
               if (dirty && !window.confirm('Discard unsaved checklist changes?')) return;
               setSelectedId(event.target.value);
@@ -256,7 +256,7 @@ export function StaffReadinessWorkspace({ service }: { service: ReadinessService
   const terms = useSectorTerms();
   return (
     <div className="qx-grid">
-      <Card span={12} title={`What ${lower(terms.visitor.many)} need before they arrive`} cap={`Your assigned service · ${lower(terms.visitor.one)}-facing wording`}>
+      <Card span={12} title={`What ${lower(terms.visitor.many)} need before they arrive`} cap={`Your assigned ${lower(terms.service.one)} · ${lower(terms.visitor.one)}-facing wording`}>
         <ReadinessEditor services={service ? [service] : []} initialServiceId={service?.id} />
       </Card>
     </div>
@@ -308,7 +308,7 @@ export function ManagerReadinessWorkspace({ businessId, branchId, services }: {
         ) : null}
         {data?.services.some(service => service.assessed_visits) ? (
           <div className="qx-readyoutcomes">
-            <div className="qx-readyoutcome head"><span>Service</span><span>Shown</span><span>Assessed</span><span>Incomplete</span><span>Rate</span></div>
+            <div className="qx-readyoutcome head"><span>{terms.service.one}</span><span>Shown</span><span>Assessed</span><span>Incomplete</span><span>Rate</span></div>
             {data.services.filter(service => service.checklist_items || service.assessed_visits).map(service => (
               <div className="qx-readyoutcome" key={service.service_id}>
                 <span><b>{service.service_name}</b><small>{service.checklist_items} checklist item{service.checklist_items === 1 ? '' : 's'}</small></span>
@@ -335,7 +335,7 @@ export function ManagerReadinessWorkspace({ businessId, branchId, services }: {
         ) : <div className="qx-readyempty"><CheckCircle2 /><b>No incomplete visits here</b><span>That is good news. Change the period above to review earlier outcomes.</span></div>}
       </Card>
 
-      <Card span={12} title={`Author the ${lower(terms.visitor.one)} checklist`} cap="One approved checklist per service · shared by every branch">
+      <Card span={12} title={`Author the ${lower(terms.visitor.one)} checklist`} cap={`One approved checklist per ${lower(terms.service.one)} · shared by every ${lower(terms.location.one)}`}>
         <ReadinessEditor services={services} />
       </Card>
     </div>

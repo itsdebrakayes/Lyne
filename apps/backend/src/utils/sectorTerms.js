@@ -34,6 +34,11 @@ const GOVERNMENT_DEFAULTS = Object.freeze({
   identifier: { label: 'TRN', hint: 'Nine-digit Tax Registration Number' },
   roles: { line_staff: 'Line Staff', supervisor: 'Supervisor', manager: 'Branch Manager', executive: 'Executive', kiosk_clerk: 'Kiosk' },
   session: { one: 'Session', many: 'Sessions' },
+  counter: { one: 'Counter', many: 'Counters' },
+  window: { one: 'Window', many: 'Windows' },
+  served: 'Served',
+  staff: { one: 'Staff', many: 'Staff' },
+  org: 'Company',
 });
 
 /**
@@ -56,6 +61,24 @@ const ROLE_TITLES = Object.freeze({
 /** What a scheduled day is called. A court sits; everyone else holds a session. */
 const SESSION_WORDS = Object.freeze({
   judiciary: { one: 'Sitting', many: 'Sittings' },
+});
+
+/**
+ * Where a person is seen, and what has happened once they have been. The
+ * screens say "Counter" in one place and "Window" in another for the same
+ * desk, so both are kept, each with its default. In a court the desk is the
+ * courtroom, the people at it are its clerks, a matter is dealt with, not
+ * served, and what sets every court's targets is the Judiciary.
+ * `org` names the whole organisation where a screen says "the company target".
+ */
+const DESK_WORDS = Object.freeze({
+  judiciary: {
+    counter: { one: 'Courtroom', many: 'Courtrooms' },
+    window: { one: 'Courtroom', many: 'Courtrooms' },
+    served: 'Dealt With',
+    staff: { one: 'Clerk', many: 'Clerks' },
+    org: 'Judiciary',
+  },
 });
 
 /**
@@ -107,6 +130,11 @@ function shapeTerms(row) {
       : null, // null = this sector does not collect an identifier at the desk
     roles: ROLE_TITLES[row.sector] || GOVERNMENT_DEFAULTS.roles,
     session: SESSION_WORDS[row.sector] || GOVERNMENT_DEFAULTS.session,
+    counter: DESK_WORDS[row.sector]?.counter || GOVERNMENT_DEFAULTS.counter,
+    window: DESK_WORDS[row.sector]?.window || GOVERNMENT_DEFAULTS.window,
+    served: DESK_WORDS[row.sector]?.served || GOVERNMENT_DEFAULTS.served,
+    staff: DESK_WORDS[row.sector]?.staff || GOVERNMENT_DEFAULTS.staff,
+    org: DESK_WORDS[row.sector]?.org || GOVERNMENT_DEFAULTS.org,
   };
 }
 

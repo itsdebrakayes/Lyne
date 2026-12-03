@@ -30,7 +30,7 @@ const { auditLog } = require('../middleware/auditLog');
 const { sendPushToUser } = require('../utils/pushSender');
 const caseAlerts = require('../utils/caseAlerts');
 const {
-  OUTCOMES, GROUPS, REASONS_BY_OUTCOME, reasonFor, reasonLabel,
+  OUTCOMES, GROUPS, STANDARDS, REASONS_BY_OUTCOME, reasonFor, reasonLabel,
 } = require('../utils/hearingTerms');
 
 const COURT_STAFF = ['line_staff', 'supervisor', 'manager', 'executive'];
@@ -67,7 +67,7 @@ function registrationCode() {
 
 // GET /api/hearings/terms
 router.get('/terms', requireAuth, requireStaffRole(...COURT_STAFF, 'kiosk_clerk'), (_req, res) => {
-  res.json({ outcomes: OUTCOMES, groups: GROUPS, reasons: REASONS_BY_OUTCOME });
+  res.json({ outcomes: OUTCOMES, groups: GROUPS, reasons: REASONS_BY_OUTCOME, standards: STANDARDS });
 });
 
 const outcomeSchema = z.object({
@@ -581,12 +581,12 @@ router.get('/stats', requireAuth, requireStaffRole('supervisor', 'manager', 'exe
       args(businessId, from, to)
     );
     const [waits] = await pool.query(
-      `SELECT DATE_FORMAT(ss.session_date, '%Y-%m-%d') AS day,
-              AVG(TIMESTAMPDIFF(MINUTE, t.joined_at, t.called_at)) AS avg_wait, COUNT(*) AS called
+      `SELECT ss.name AS room, DATE_FORMAT(ss.session_date, '%Y-%m-%d') AS day,
+              SUM(TIMESTAMPDIFF(MINUTE, t.joined_at, t.called_at)) AS total_wait, COUNT(*) AS called
          FROM session_registrations r JOIN scheduled_sessions ss ON ss.id = r.session_id
          JOIN queue_tickets t ON t.id = r.queue_ticket_id
         WHERE ss.business_id = ? AND ss.session_date BETWEEN ? AND ? AND t.called_at IS NOT NULL ${scope}
-        GROUP BY ss.session_date ORDER BY ss.session_date`,
+        GROUP BY ss.name, ss.session_date ORDER BY ss.session_date, ss.name`,
       args(businessId, from, to)
     );
 
@@ -601,7 +601,7 @@ router.get('/stats', requireAuth, requireStaffRole('supervisor', 'manager', 'exe
     }));
     const went = count('disposed') + count('continued');
     const calledTotal = waits.reduce((a, w) => a + Number(w.called), 0);
-    const avgWait = calledTotal ? waits.reduce((a, w) => a + Number(w.avg_wait) * Number(w.called), 0) / calledTotal : null;
+    const avgWait = calledTotal ? waits.reduce((a, w) => a + Number(w.total_wait), 0) / calledTotal : null;
     res.json({
       from, to,
       outcomes: { disposed: count('disposed'), continued: count('continued'), adjourned: count('adjourned'), stood_down: count('stood_down') },
@@ -614,7 +614,7 @@ router.get('/stats', requireAuth, requireStaffRole('supervisor', 'manager', 'exe
       adjournment_groups: groups,
       wait_to_call: {
         average_minutes: avgWait === null ? null : Math.round(avgWait),
-        by_day: waits.map((w) => ({ day: w.day, average_minutes: Math.round(Number(w.avg_wait)), called: Number(w.called) })),
+        by_room_day: waits.map((w) => ({ room: w.room, day: w.day, total_minutes: Number(w.total_wait), called: Number(w.called) })),
       },
     });
   } catch (err) {

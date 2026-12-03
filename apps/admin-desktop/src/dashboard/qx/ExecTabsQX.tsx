@@ -18,7 +18,7 @@
  * Title Case for every title, label and control. Sentence case only for prose.
  */
 import { createContext, useContext, useMemo, useState } from 'react';
-import { useSectorTerms } from '@/hooks/useSectorTerms';
+import { lower, useSectorTerms } from '@/hooks/useSectorTerms';
 import { replayTour } from '../../hooks/useTour';
 import SupportAsk from '../../components/SupportAsk';
 import { buildCompanyReport } from '../reportDoc';
@@ -174,7 +174,8 @@ const FX_TRAJECTORY = [
 const TRAJ_GRID = 'minmax(0,2.4fr) 110px 92px 92px 96px';
 
 export function ExecTrends({ onNav }: { onNav: (k: string) => void }) {
-  const servedLabel = `${useSectorTerms().visitor.many} Served`;
+  const w = useSectorTerms();
+  const servedLabel = `${w.visitor.many} ${w.served}`;
   const d = useExecData();
   const [metric, setMetric] = useState<Metric>('served');
   const [showA, setShowA] = useState(true);
@@ -236,7 +237,7 @@ export function ExecTrends({ onNav }: { onNav: (k: string) => void }) {
         {!d.movers.length ? (
           <Note icon={CheckCircle2}
             title="Nothing Moved Unusually In This Period"
-            body="Every branch stayed inside its own normal range for waits, completions and no-shows. This fills in when something steps outside it." />
+            body={`Every ${lower(w.location.one)} stayed inside its own normal range for waits, completions and no-shows. This fills in when something steps outside it.`} />
         ) : null}
         <div className="qx-movers">
           {d.movers.map((mv, i) => (
@@ -250,7 +251,7 @@ export function ExecTrends({ onNav }: { onNav: (k: string) => void }) {
       </Card>
 
       <div className="qx-stack s5">
-        <Card title="Which Day Is Heaviest" cap="Average customers served per weekday across the period">
+        <Card title="Which Day Is Heaviest" cap={`Average ${lower(w.visitor.many)} ${lower(w.served)} per weekday across the period`}>
           <Bars unit="" items={d.dow.labels.map((l, i) => ({ name: l, value: d.dow.values[i] }))} />
           {/* Read off the bars rather than asserted. This said "Monday And
               Friday Carry Half The Week" to every tenant, whatever their bars
@@ -266,7 +267,7 @@ export function ExecTrends({ onNav }: { onNav: (k: string) => void }) {
               <div style={{ marginTop: 13 }}>
                 <Note icon={Zap}
                   title={`${top[0].name} And ${top[1].name} Carry ${share}% Of The Week`}
-                  body={`${top[0].name} averages ${top[0].value.toLocaleString()} customers and ${top[1].name} ${top[1].value.toLocaleString()}, against ${Math.round(total / live.length).toLocaleString()} on a typical open day. Staff the peaks from the quiet days rather than from overtime.`} />
+                  body={`${top[0].name} averages ${top[0].value.toLocaleString()} ${lower(w.visitor.many)} and ${top[1].name} ${top[1].value.toLocaleString()}, against ${Math.round(total / live.length).toLocaleString()} on a typical open day. Staff the peaks from the quiet days rather than from overtime.`} />
               </div>
             );
           })()}
@@ -287,7 +288,7 @@ export function ExecTrends({ onNav }: { onNav: (k: string) => void }) {
           const rate = `${pr.rate >= 0 ? '+' : '−'}${Math.abs(pr.rate).toFixed(1)} min/wk`;
           if (pr.horizon === 'already') {
             return (
-              <Focus eyebrow="Where This Lands" title="The Company Is Inside Its Wait Target"
+              <Focus eyebrow="Where This Lands" title={`The ${w.org} Is Inside Its Wait Target`}
                 body={`Average wait is ${Math.abs(pr.gap)} minute${Math.abs(pr.gap) === 1 ? '' : 's'} under target across this period. The work now is holding it there as volume grows.`}
                 stats={[{ label: 'Under Target By', value: `${Math.abs(pr.gap)} min`, dir: 'good' },
                         { label: 'Rate Of Change', value: rate, dir: pr.rate <= 0 ? 'good' : 'bad' }]}
@@ -313,9 +314,9 @@ export function ExecTrends({ onNav }: { onNav: (k: string) => void }) {
         })()}
       </div>
 
-      <Card span={12} title="Branch Health" cap="Health score across this period, lowest first. A change needs a previous period to compare against."
+      <Card span={12} title={`${w.location.one} Health`} cap="Health score across this period, lowest first. A change needs a previous period to compare against."
         tools={<IconBtn label="Export Trend Report"><Download size={15} /></IconBtn>}>
-        <Table grid={TRAJ_GRID} columns={['Branch', 'Direction', 'Was', 'Now', 'Change']}
+        <Table grid={TRAJ_GRID} columns={[`${w.location.one}`, 'Direction', 'Was', 'Now', 'Change']}
           items={[...d.trajectory].sort((a, b) => (a.now - a.was) - (b.now - b.was))}
           renderRow={(t) => (
             <Row key={t.id} grid={TRAJ_GRID} onClick={() => onNav('branches')}>
@@ -381,7 +382,8 @@ const FX_BRANCHES: Branch[] = [
 const BR_GRID = 'minmax(0,2.2fr) minmax(0,1.3fr) 80px 92px 88px';
 
 export function ExecBranches({ onNav }: { onNav: (k: string) => void }) {
-  const servedLabel = `${useSectorTerms().visitor.many} Served`;
+  const w = useSectorTerms();
+  const servedLabel = `${w.visitor.many} ${w.served}`;
   const d = useExecData();
   const [q, setQ] = useState('');
   const [sel, setSel] = useState('');
@@ -403,15 +405,15 @@ export function ExecBranches({ onNav }: { onNav: (k: string) => void }) {
   const coWait = served ? Math.round(d.branches.reduce((t, x) => t + x.wait * x.served, 0) / served) : 0;
 
   if (!d.branches.length) {
-    return <EmptyTab title="No Branch Data Yet"
-      body="Branch figures are counted from real visits. As soon as tickets are issued at a branch it will appear here with its wait time, completion rate and health score." />;
+    return <EmptyTab title={`No ${w.location.one} Data Yet`}
+      body={`${w.location.one} figures are counted from real visits. As soon as tickets are issued at a ${lower(w.location.one)} it will appear here with its wait time, completion rate and health score.`} />;
   }
 
   return (
     <div className="qx-grid">
       {/* These four were sample text (Mandeville, Ocho Rios, 26 minutes) shown
           to every organisation. Now they are read off the same rows as the table. */}
-      <Stat span={3} icon={Building2} label="Branches Reporting" value={d.branches.length}
+      <Stat span={3} icon={Building2} label={`${w.location.many} Reporting`} value={d.branches.length}
         foot={`${d.branches.reduce((t, x) => t + x.waiting, 0)} people waiting across them right now`} />
       <Stat span={3} icon={Award} tone="good" label="Best Performing" value={best.name.replace('Kingston — ', '')}
         chip={{ dir: 'good', text: String(best.score) }} foot={`${best.wait} min average wait, ${best.done}% completed`} />
@@ -419,13 +421,13 @@ export function ExecBranches({ onNav }: { onNav: (k: string) => void }) {
         value={worst.name.replace('Kingston — ', '')}
         chip={{ dir: worst.score < 75 ? 'bad' : 'flat', text: String(worst.score) }}
         foot={`${worst.wait} min average wait against a ${targetWait}-minute target`} />
-      <Stat span={3} icon={Clock} tone={coWait > targetWait ? 'bad' : 'good'} label="Company Average Wait" value={coWait} unit="min"
+      <Stat span={3} icon={Clock} tone={coWait > targetWait ? 'bad' : 'good'} label={`${w.org} Average Wait`} value={coWait} unit="min"
         chip={{ dir: coWait > targetWait ? 'bad' : 'good', text: coWait > targetWait ? `${coWait - targetWait} Over` : 'On Target' }}
         foot={`Target is ${targetWait} minutes`} />
 
-      <Card span={7} title={<>All Branches<span className="qx-count">{rows.length}</span></>}
-        cap="Worst first. Select a branch to see what is actually wrong with it."
-        tools={<InlineSearch value={q} onChange={setQ} placeholder="Search Branch, Parish Or Manager…" />}>
+      <Card span={7} title={<>{`All ${w.location.many}`}<span className="qx-count">{rows.length}</span></>}
+        cap={`Worst first. Select a ${lower(w.location.one)} to see what is actually wrong with it.`}
+        tools={<InlineSearch value={q} onChange={setQ} placeholder={`Search ${w.location.one}, Parish Or Manager…`} />}>
         <Selection count={picked.length} noun="branch" onClear={() => setPicked([])}>
           <button type="button" className="qx-btn" onClick={() => onNav('reports')}>
             <FileText size={14} />Report On These
@@ -434,8 +436,8 @@ export function ExecBranches({ onNav }: { onNav: (k: string) => void }) {
             Compare Managers
           </button>
         </Selection>
-        <Table grid={BR_GRID} columns={['Branch', 'Manager', 'Waiting', 'Est. Wait', 'Health']}
-          items={rows} empty={`No branches match “${q}”.`}
+        <Table grid={BR_GRID} columns={[`${w.location.one}`, 'Manager', 'Waiting', 'Est. Wait', 'Health']}
+          items={rows} empty={`No ${lower(w.location.many)} match “${q}”.`}
           select={{ idOf: (b) => b.id, selected: picked, onChange: setPicked }}
           renderRow={(r) => (
             <Row key={r.id} grid={BR_GRID} onClick={() => setSel(r.id)}>
@@ -456,7 +458,7 @@ export function ExecBranches({ onNav }: { onNav: (k: string) => void }) {
       </Card>
 
       <div className="qx-stack s5">
-        <Card title="Branch Detail" cap="Selected from the list">
+        <Card title={`${w.location.one} Detail`} cap="Selected from the list">
           <div className="qx-detail">
             <span className="qx-av" style={avatarStyle(b.name)}>{b.code}</span>
             <div style={{ minWidth: 0, flex: 1 }}>
@@ -466,7 +468,7 @@ export function ExecBranches({ onNav }: { onNav: (k: string) => void }) {
             <Ring value={b.score} max={100} size={84} warn={b.score < 75} />
           </div>
           <div className="qx-kv">
-            <div><b>{b.served.toLocaleString()}</b><small>Served</small></div>
+            <div><b>{b.served.toLocaleString()}</b><small>{`${w.served}`}</small></div>
             <div><b>{b.wait}<u>min</u></b><small>Avg Wait</small></div>
             <div><b>{b.done}<u>%</u></b><small>Completed</small></div>
             <div><b>{b.noshow}<u>%</u></b><small>No-Shows</small></div>
@@ -474,13 +476,13 @@ export function ExecBranches({ onNav }: { onNav: (k: string) => void }) {
           {b.problem
             ? <div style={{ marginTop: 13 }}><Note icon={AlertTriangle} tone="bad" title="What Is Going Wrong" body={b.problem} /></div>
             : <div style={{ marginTop: 13 }}><Note icon={CheckCircle2} title="Nothing Needs Your Attention Here"
-                body={`${b.name} is inside the company targets: ${b.wait} minutes average wait, ${b.done}% of visits completed.`} /></div>}
+                body={`${b.name} is inside the ${lower(w.org)} targets: ${b.wait} minutes average wait, ${b.done}% of visits completed.`} /></div>}
           <div style={{ marginTop: 13 }}>
             <button type="button" className="qx-btn" onClick={() => onNav('managers')}>Open Manager Review</button>
           </div>
         </Card>
 
-        <Card title="Compare Branches" cap="Same measure, side by side"
+        <Card title={`Compare ${w.location.many}`} cap="Same measure, side by side"
           tools={<Seg value={view} onChange={setView} options={[['wait', 'Average Wait'], ['served', servedLabel]]} />}>
           <Bars unit={view === 'wait' ? ' min' : ''} invert={view === 'wait'}
             items={[...d.branches]
@@ -491,7 +493,7 @@ export function ExecBranches({ onNav }: { onNav: (k: string) => void }) {
 
       {/* Small multiples close the page out. Five branches make a short table,
           and without this the screen ends a third of the way up the viewport. */}
-      <Card span={12} title="Seven Weeks, Branch By Branch"
+      <Card span={12} title={`Seven Weeks, ${w.location.one} By ${w.location.one}`}
         cap="Health score over time. Same scale on every card, so the shapes are comparable at a glance.">
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 12 }}>
           {d.branches.map((br) => {
@@ -559,6 +561,7 @@ const PART_LABEL: Array<[keyof Mgr['parts'], string]> = [
 ];
 
 export function ExecManagers() {
+  const w = useSectorTerms();
   const d = useExecData();
   const [q, setQ] = useState('');
   const [sel, setSel] = useState('m2');
@@ -577,14 +580,14 @@ export function ExecManagers() {
      beats a blank screen, and beats inventing scores for named staff. */
   if (!m) {
     return <EmptyTab title="Manager Scores Are Not Available Yet"
-      body="Manager performance is produced by the prediction models, and that measure is not being generated at the moment. Branch-level figures are unaffected — Branches, Services and Busy Times all show live data." />;
+      body={`Manager performance is produced by the prediction models, and that measure is not being generated at the moment. ${w.location.one}-level figures are unaffected — ${w.location.many}, ${w.service.many} and Busy Times all show live data.`} />;
   }
 
   return (
     <div className="qx-grid">
       <Card span={7} title={<>Managers<span className="qx-count">{rows.length}</span></>}
         cap="Lowest score first. Select a manager to see how the score was built."
-        tools={<InlineSearch value={q} onChange={setQ} placeholder="Search Manager Or Branch…" />}>
+        tools={<InlineSearch value={q} onChange={setQ} placeholder={`Search Manager Or ${w.location.one}…`} />}>
         <div style={{ display: 'flex', flexDirection: 'column' }}>
           {rows.map((r) => (
             <button key={r.id} type="button" onClick={() => setSel(r.id)}
@@ -633,7 +636,7 @@ export function ExecManagers() {
           </div>
         </Card>
 
-        <Card title="Company Average" cap={`Across ${d.managers.length} managers`}>
+        <Card title={`${w.org} Average`} cap={`Across ${d.managers.length} managers`}>
           <div style={{ display: 'grid', placeItems: 'center', paddingBottom: 10 }}>
             <Ring value={avg} max={100} warn={avg < 60} />
           </div>
@@ -646,7 +649,7 @@ export function ExecManagers() {
           once, so a company-wide weakness (staffing discipline) is visible as a
           column, not something you have to click five times to notice. */}
       <Card span={12} title="Every Manager, Every Measure"
-        cap="Anything under 60 is flagged. A whole column in red is a company problem, not a person problem.">
+        cap={`Anything under 60 is flagged. A whole column in red is a ${lower(w.org)} problem, not a person problem.`}>
         <Table grid={MGR_MATRIX_GRID}
           columns={['Manager', 'Wait Time Control', 'Completed Visits', 'No-Show Control', 'Staffing Discipline', 'Overall']}
           items={[...d.managers].sort((a, b) => a.score - b.score)}
@@ -665,7 +668,7 @@ export function ExecManagers() {
             </Row>
           )} />
         <div className="qx-tfoot" style={{ gridTemplateColumns: MGR_MATRIX_GRID }}>
-          <span>Company Average</span>
+          <span>{`${w.org} Average`}</span>
           {PART_LABEL.map(([k]) => {
             const v = Math.round(d.managers.reduce((t, x) => t + x.parts[k], 0) / d.managers.length);
             return <b key={k} style={{ color: v < 60 ? 'var(--c-bad)' : undefined }}>{v}</b>;
@@ -851,6 +854,7 @@ const FX_LINE_HEAT = [
    that were wrong. The manager and supervisor Busy Times tabs are genuinely
    hourly — they read demandHourly — which is where the naming came from. */
 export function ExecBusy() {
+  const w = useSectorTerms();
   const d = useExecData();
   const [view, setView] = useState<'branch' | 'service'>('branch');
   const data = view === 'branch' ? d.branchHeat : d.lineHeat;
@@ -888,12 +892,12 @@ export function ExecBusy() {
   return (
     <div className="qx-grid">
       <Stat span={3} icon={TrendingUp} tone="bad" label="Busiest Day" value={days[peakIdx]}
-        chip={{ dir: 'bad', text: 'Peak' }} foot={`${perDay[peakIdx]} people join on that day company-wide`} />
+        chip={{ dir: 'bad', text: 'Peak' }} foot={`${perDay[peakIdx]} people join on that day ${lower(w.org)}-wide`} />
       <Stat span={3} icon={Clock} label="Quietest Open Day" value={days[quietIdx]}
         foot="Safest day for breaks, training and stock-taking" />
       {busiestRow ? (
         <Stat span={3} icon={Building2} tone="bad"
-          label={view === 'branch' ? 'Most Pressured Branch' : 'Most Pressured Service'}
+          label={view === 'branch' ? `Most Pressured ${w.location.one}` : `Most Pressured ${w.service.one}`}
           value={busiestRow.name}
           chip={{ dir: 'bad', text: `${busiestRow.peak} At Peak` }}
           foot={busiestRow.multiple >= 1.25
@@ -905,12 +909,12 @@ export function ExecBusy() {
 
       <Card span={12} title="When The Pressure Lands"
         cap="Visits per day of the week. Staff the darkest cells; the pale ones are safe for breaks and training."
-        tools={<Seg value={view} onChange={setView} options={[['branch', 'By Branch'], ['service', 'By Service']]} />}>
+        tools={<Seg value={view} onChange={setView} options={[['branch', `By ${w.location.one}`], ['service', `By ${w.service.one}`]]} />}>
         <Heatmap rowLabels={rows} colLabels={days} data={heatData(data)} display={data} unit=""
           closedCols={perDay.map((v, i) => (v > 0 ? -1 : i)).filter((i) => i >= 0)} />
       </Card>
 
-      <Card span={8} title="Company Load Through The Week" cap="Everyone who joins a line, by day">
+      <Card span={8} title={`${w.org} Load Through The Week`} cap="Everyone who joins a line, by day">
         <div className="qx-chartfill">
           <Chart values={perDay} labels={days} label="Visits" unit="joins" h={230} />
         </div>
@@ -922,11 +926,11 @@ export function ExecBusy() {
         {busiestRow ? (
           <Focus eyebrow="Do This Next"
             title={`Put Your Floaters On ${busiestRow.name} On ${days[peakIdx]}s`}
-            body={`${days[peakIdx]} is the company's busiest day and ${busiestRow.name} carries the most of it. ${days[quietIdx]} is the quietest open day: move training and leave there, and the same people are free when the pressure lands.`}
+            body={`${days[peakIdx]} is the ${lower(w.org)}'s busiest day and ${busiestRow.name} carries the most of it. ${days[quietIdx]} is the quietest open day: move training and leave there, and the same people are free when the pressure lands.`}
             stats={[{ label: 'Busiest Day', value: days[peakIdx], dir: 'bad' }, { label: 'Quietest', value: days[quietIdx], dir: 'good' }]} />
         ) : null}
         <Card title="Reading This Grid" cap="What the colours mean in practice">
-          <Note icon={AlertTriangle} tone="bad" title="Darkest Cells Need Every Window Open"
+          <Note icon={AlertTriangle} tone="bad" title={`Darkest Cells Need Every ${w.window.one} Open`}
             body="These are the days people are most likely to give up and leave. Keep leave, training and meetings out of them." />
           <div style={{ height: 10 }} />
           <Note icon={CheckCircle2} title="Pale Cells Are Free Capacity"
@@ -963,6 +967,7 @@ export function lastChanged(who?: string | null, when?: string | null) {
 }
 
 export function ExecTargets() {
+  const w = useSectorTerms();
   const d = useExecData();
   const [vals, setVals] = useState<Record<string, number>>(
     () => Object.fromEntries(d.targets.map((t) => [t.key, t.target]))
@@ -975,12 +980,12 @@ export function ExecTargets() {
 
   if (!d.targets.length) {
     return <EmptyTab title="No Targets Set Yet"
-      body="Targets are the numbers every branch, manager and report is judged against. Once your organisation has visit data they can be set here, and everything else in the system measures against them." />;
+      body={`Targets are the numbers every ${lower(w.location.one)}, manager and report is judged against. Once your organisation has visit data they can be set here, and everything else in the system measures against them.`} />;
   }
 
   return (
     <div className="qx-grid">
-      <Card span={7} title="Company Targets" cap="You set these. Every branch, manager and report in the system is judged against them.">
+      <Card span={7} title={`${w.org} Targets`} cap={`You set these. Every ${lower(w.location.one)}, manager and report in the system is judged against them.`}>
         <div style={{ display: 'flex', flexDirection: 'column' }}>
           {d.targets.map((t) => {
             const ok = t.goodWhen === 'down' ? t.now <= vals[t.key] : t.now >= vals[t.key];
@@ -1035,14 +1040,14 @@ export function ExecTargets() {
             {d.targetsSaveState === 'error'
               ? (d.targetsSaveError || 'Could not save. Nothing was changed.')
               : dirty ? 'Unsaved changes — nothing is applied until you save.'
-              : d.targetsSaveState === 'saved' ? 'Saved. Every branch is measured against this from now on.'
+              : d.targetsSaveState === 'saved' ? `Saved. Every ${lower(w.location.one)} is measured against this from now on.`
               : lastChanged(d.targetsSetBy, d.targetsSetAt)}
           </span>
         </div>
       </Card>
 
       <div className="qx-stack s5">
-        <Card title="Where The Company Stands" cap="Against the targets as they are set right now">
+        <Card title={`Where The ${w.org} Stands`} cap="Against the targets as they are set right now">
           <div style={{ display: 'grid', placeItems: 'center', paddingBottom: 10 }}>
             <Ring value={Math.round((met / d.targets.length) * 100)} max={100} warn={met < d.targets.length} label="Targets Met" />
           </div>
@@ -1061,11 +1066,11 @@ export function ExecTargets() {
             })}
           </div>
         </Card>
-        <Card title="Branch Overrides" cap="A branch can be held to a stricter target than the company one">
+        <Card title={`${w.location.one} Overrides`} cap={`A ${lower(w.location.one)} can be held to a stricter target than the ${lower(w.org)} one`}>
           <div style={{ display: 'flex', flexDirection: 'column' }}>
             {[
-              { b: 'Montego Bay', m: 'Average Wait', v: '15 min', why: 'Consistently beats the company target' },
-              { b: 'Half Way Tree', m: 'Average Wait', v: '30 min', why: 'Temporary allowance while windows are added' },
+              { b: 'Montego Bay', m: 'Average Wait', v: '15 min', why: `Consistently beats the ${lower(w.org)} target` },
+              { b: 'Half Way Tree', m: 'Average Wait', v: '30 min', why: `Temporary allowance while ${lower(w.window.many)} are added` },
             ].map((o) => (
               <div className="qx-setrow" key={o.b}>
                 <div><b>{o.b}</b><small>{o.m} · {o.why}</small></div>
@@ -1130,6 +1135,7 @@ const FX_RECENT = [
 const RECENT_GRID = 'minmax(0,2.6fr) 104px 112px minmax(0,1.1fr) 80px 88px';
 
 export function ExecReports() {
+  const w = useSectorTerms();
   const d = useExecData();
   const [type, setType] = useState('quarter');
   const [period, setPeriod] = useState('q');
@@ -1163,12 +1169,12 @@ export function ExecReports() {
       out.push({ kind: 'targets2', section: 'targets', title: 'Performance Against Targets' });
     }
     if (has('branches')) {
-      out.push({ kind: 'branchrank', section: 'branches', title: 'Branch By Branch' });
+      out.push({ kind: 'branchrank', section: 'branches', title: `${w.location.one} By ${w.location.one}` });
       included.forEach((b) => out.push({ kind: 'branch', section: 'branches', title: b.name, branch: b }));
     }
     if (has('services')) {
-      out.push({ kind: 'services', section: 'services', title: 'Service Line Analysis' });
-      out.push({ kind: 'services2', section: 'services', title: 'Service Line Analysis' });
+      out.push({ kind: 'services', section: 'services', title: `${w.service.one} Line Analysis` });
+      out.push({ kind: 'services2', section: 'services', title: `${w.service.one} Line Analysis` });
     }
     if (has('busy')) {
       out.push({ kind: 'busy', section: 'busy', title: 'Demand Patterns' });
@@ -1233,9 +1239,9 @@ export function ExecReports() {
           </div>
 
           <div>
-            <div className="qx-navlabel" style={{ marginBottom: 9, padding: 0 }}>Branches Included</div>
+            <div className="qx-navlabel" style={{ marginBottom: 9, padding: 0 }}>{`${w.location.many} Included`}</div>
             <div className="qx-checks">
-              {[['all', 'All Branches'] as [string, string],
+              {[['all', `All ${w.location.many}`] as [string, string],
                 ...d.branches.map((b) => [b.id, b.name.replace('Kingston — ', '')] as [string, string])].map(([id, label]) => (
                 <button key={id} type="button" className="qx-check" aria-pressed={branches.includes(id)} onClick={() => toggle(id)}>
                   {branches.includes(id) ? <Check size={13} /> : null}{label}
@@ -1272,7 +1278,7 @@ export function ExecReports() {
       </Card>
 
       <Card span={7} title="Preview" cap="The whole document, exactly as it downloads">
-        <ReportPreview html={html} title="Company report preview" />
+        <ReportPreview html={html} title={`${w.org} report preview`} />
       </Card>
 
       <Card span={12} title={<>Recently Generated<span className="qx-count">{d.recent.length}</span></>}
@@ -1299,6 +1305,7 @@ export function ExecReports() {
 
 /* ══════════════════════ 8 · SETTINGS ══════════════════════ */
 export function ExecSettings() {
+  const w = useSectorTerms();
   const d = useExecData();
 
   /* Everything on this screen is real or it is not here. It used to carry a
@@ -1335,13 +1342,13 @@ export function ExecSettings() {
 
       <Card span={5} title="At A Glance" cap="What this organisation is made of">
         <div className="qx-kv">
-          <div><b>{d.branches.length}</b><small>Branches</small></div>
+          <div><b>{d.branches.length}</b><small>{`${w.location.many}`}</small></div>
           <div><b>{d.managers.length}</b><small>Managers</small></div>
-          <div><b>{d.lines.length}</b><small>Service Lines</small></div>
+          <div><b>{d.lines.length}</b><small>{`${w.service.one} Lines`}</small></div>
         </div>
         <div style={{ marginTop: 13 }}>
-          <Note icon={Building2} title="Adding A Branch Needs A Manager First"
-            body="Create the manager account under Users, then attach the branch to them." />
+          <Note icon={Building2} title={`Adding A ${w.location.one} Needs A Manager First`}
+            body={`Create the manager account under Users, then attach the ${lower(w.location.one)} to them.`} />
         </div>
       </Card>
     </div>

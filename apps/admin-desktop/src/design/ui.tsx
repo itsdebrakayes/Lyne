@@ -944,8 +944,10 @@ export function Note({ icon: Icon, tone, title, body }: { icon: ElementType; ton
  * eyeballed. `data` is 0..1 intensity; `display` optionally supplies what to
  * print (e.g. actual visit counts) instead of the percentage.
  */
-export function Heatmap({ colLabels, rowLabels, data, display, unit = '%', closedCols = [] }: {
+export function Heatmap({ colLabels, rowLabels, data, display, unit = '%', closedCols = [], scale = ['Quiet', 'Busiest'] }: {
   colLabels: string[];
+  /** The legend's two ends, palest first. */
+  scale?: [string, string];
   /** Columns that are shut (a day nobody is open). Drawn as one "Closed" band
    *  down the column instead of a row of pale zeros that read as "quiet". */
   closedCols?: number[];
@@ -997,11 +999,11 @@ export function Heatmap({ colLabels, rowLabels, data, display, unit = '%', close
         </table>
       </div>
       <div className="qx-heatleg">
-        Quiet
+        {scale[0]}
         <span>
           {[0, 0.33, 0.66, 1].map((v) => <i key={v} style={{ background: bg(v) }} />)}
         </span>
-        Busiest
+        {scale[1]}
       </div>
     </>
   );
