@@ -9,6 +9,7 @@ import LoadingScreen from './components/LoadingScreen';
 import IdleGuard from './components/IdleGuard';
 import DesignPreview from './pages/DesignPreview';
 import BoardPreview from './pages/BoardPreview';
+import RedesignPreview from './pages/redesign/RedesignPreview';
 import KioskApp from './kiosk/KioskApp';
 import SetupWizard from './pages/SetupWizard';
 import DesktopSetup from './pages/DesktopSetup';
@@ -96,6 +97,7 @@ export default function App() {
           be reviewed without a linked Supabase login. */}
       {import.meta.env.DEV ? <Route path="/design-preview" element={<DesignPreview />} /> : null}
       {import.meta.env.DEV ? <Route path="/board-preview" element={<BoardPreview />} /> : null}
+      {import.meta.env.DEV ? <Route path="/redesign-preview" element={<RedesignPreview />} /> : null}
       {import.meta.env.DEV ? <Route path="/kiosk-preview" element={<KioskApp />} /> : null}
       {/* First-run setup is auth-gated and only appears for a business with no
           branches, so it is otherwise impossible to review. */}
