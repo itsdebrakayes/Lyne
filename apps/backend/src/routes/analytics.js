@@ -871,6 +871,9 @@ router.get('/productivity', requireAuth, requireStaffRole('line_staff', 'supervi
               sa.shift_start,
               (SELECT MAX(COALESCE(t.completed_at, t.started_serving_at, t.called_at))
                  FROM queue_tickets t WHERE t.served_by_staff_id = st.id) AS last_activity,
+              (SELECT COUNT(*) FROM queue_tickets b JOIN queues bq ON bq.id = b.queue_id
+                WHERE b.served_by_staff_id = st.id AND bq.queue_date = CURDATE()
+                  AND b.status IN ('called', 'in_service')) AS serving_now,
               (SELECT COUNT(*) FROM queue_tickets w
                  JOIN queues q ON q.id = w.queue_id
                 WHERE q.branch_id = c.branch_id AND q.service_id = c.service_id
@@ -892,7 +895,11 @@ router.get('/productivity', requireAuth, requireStaffRole('line_staff', 'supervi
         const idleMin = since != null ? Math.round((now - since) / 60000) : IDLE_MIN; // never active this shift
         return { ...r, waiting: Number(r.waiting), idle_minutes: idleMin };
       })
-      .filter((r) => r.waiting >= WAITING_MIN && r.idle_minutes >= IDLE_MIN)
+      /* Someone with a person called or in front of them is working, however
+         long that visit has run: a trial, or a long transaction at a counter.
+         Last activity is when that visit started, so without this a long one
+         would read as idle. */
+      .filter((r) => Number(r.serving_now) === 0 && r.waiting >= WAITING_MIN && r.idle_minutes >= IDLE_MIN)
       .map((r) => ({
         staff_name: r.staff_name, counter_label: r.counter_label, service_name: r.service_name,
         idle_minutes: r.idle_minutes, waiting: r.waiting,
