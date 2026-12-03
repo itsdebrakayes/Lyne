@@ -78,6 +78,7 @@ Common to every role:
 |---|---|---|
 | Overview | Overview tab | Waits, served, counters open, services behind target, "Do this next" |
 | Targets | Targets tab | Saving shows "Saved" for ~3 s and every branch figure is measured against it |
+| Customer cases | Customer Cases tab → a Why chip → a row → a supervisor | The chip narrows the list; the row's sentence, visits and who served them show beside it; pressing a supervisor makes them "Watching" and the row reads "Watched by" them |
 | Readiness | Readiness tab | Publishing a checklist shows it in the mobile service screen |
 | Reports | Reports tab | Preview builds; card lifts only once the document is visible; Download gives a .doc/.pdf |
 
