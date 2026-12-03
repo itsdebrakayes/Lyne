@@ -22,7 +22,7 @@ import { useAdminAuth } from '../hooks/useAdminAuth';
 import Spotlight, { TOURS } from '../components/Spotlight';
 import { useTour } from '../hooks/useTour';
 import { Shell as QxShell, Head as QxHead, Pills as QxPills, RefreshIcon as QxRefresh, Freshness, greetingFor } from '@/design/ui';
-import { SupDataProvider, supTab, SupCourtClerks, SupOverviewQX, SUP_TAB_HEAD } from './qx/SupTabsQX';
+import { SupDataProvider, supTab, SupCourtClerks, SupDesksTab, SupOverviewQX, SUP_TAB_HEAD } from './qx/SupTabsQX';
 import { SessionsWorkspace } from '../components/dashboard/SessionsWorkspace';
 import { CourtsTab } from '../components/dashboard/CourtsWorkspace';
 import { CourtOverview } from '../components/dashboard/CourtOverview';
@@ -176,6 +176,7 @@ export default function SupervisorDashboard() {
     sectionName: sectionName || branchName,
     branchName, supervisorName: d.admin?.name || '',
     queues: d.queues as any[], counters: countersQuery.data || [], presence: d.presence,
+    desksLoaded: !countersQuery.isLoading,
     staff: shownStaff, productivity: d.productivity,
     demandHourly: d.demandHourly as any[], target: d.effectiveTarget,
     avgWait: liveWait,
@@ -202,7 +203,7 @@ export default function SupervisorDashboard() {
         covered: perHour.map(() => 0),
       };
     })(),
-  }), [assigned, d.admin, branchName, d.queues, countersQuery.data, shownStaff, d.productivity, d.demandHourly,
+  }), [assigned, d.admin, branchName, d.queues, countersQuery.data, countersQuery.isLoading, shownStaff, d.productivity, d.demandHourly,
        d.effectiveTarget, liveWait, last, supWindow, win, d.presence, terms]);
 
   const uncovered = liveData.desks.find((x) => !x.staffId && x.waiting > 0) || null;
@@ -277,6 +278,7 @@ export default function SupervisorDashboard() {
             : tab === 'cases' ? <CustomerCasesWorkspace businessId={d.businessId} branchId={d.branchId} />
             : tab === 'customers' ? <CustomerDirectory businessId={d.businessId} branchId={d.branchId} />
             : court && tab === 'staff' ? <SupCourtClerks businessId={d.businessId} branchId={d.branchId} />
+            : tab === 'desks' ? <SupDesksTab businessId={d.businessId} branchId={d.branchId} />
             : supTab(tab, setTab)}
       </SupDataProvider>
       {/* The reply box for a message opened from the bell. It lives at the

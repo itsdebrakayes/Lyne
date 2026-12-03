@@ -22,6 +22,7 @@ const caseAlerts = require('../utils/caseAlerts');
 const router = require('express').Router();
 const pool = require('../db/pool');
 const { sortRows } = require('../utils/sortRows');
+const { waitBars } = require('../utils/waitBars');
 const { notDemoVisitor } = require('../utils/demoVisitor');
 const { csvRow } = require('../utils/csv');
 const { requireAuth } = require('../middleware/auth');
@@ -952,7 +953,7 @@ router.get('/staff', requireAuth, requireStaffRole('supervisor', 'manager', 'exe
               (SELECT MIN(us.created_at) FROM user_sessions us
                 WHERE us.staff_id = st.id AND us.session_type = 'staff'
                   AND DATE(us.created_at) = CURDATE())                      AS signed_in_at,
-              MIN(COALESCE(t.called_at, t.started_serving_at))              AS first_activity_at,
+              MIN(CASE WHEN q.queue_date = CURDATE() THEN COALESCE(t.called_at, t.started_serving_at) END) AS first_activity_at,
               /* Presence, from the shift record rather than inferred.
                  The manager board decided somebody was "on break" because they
                  had handled a ticket today but were not at a desk this second —
@@ -1269,7 +1270,16 @@ router.get('/counters', requireAuth, requireStaffRole('supervisor', 'manager', '
               (SELECT COUNT(*)
                  FROM queue_tickets t
                  JOIN queues q ON q.id = t.queue_id AND q.queue_date = CURDATE()
-                WHERE q.service_id = c.service_id AND t.status = 'waiting')  AS service_waiting
+                WHERE q.service_id = c.service_id AND t.status = 'waiting')  AS service_waiting,
+              (SELECT t.ticket_number
+                 FROM queue_tickets t
+                 JOIN queues q ON q.id = t.queue_id AND q.queue_date = CURDATE()
+                WHERE t.served_at_counter_id = c.id AND t.status IN ('called', 'in_service')
+                ORDER BY t.called_at DESC LIMIT 1) AS now_serving,
+              (SELECT DATE_FORMAT(MAX(t.called_at), '%l:%i')
+                 FROM queue_tickets t
+                 JOIN queues q ON q.id = t.queue_id AND q.queue_date = CURDATE()
+                WHERE t.served_at_counter_id = c.id) AS last_called_at
        FROM counters c
        JOIN branches b  ON b.id = c.branch_id
        LEFT JOIN services s ON s.id = c.service_id
@@ -1277,7 +1287,24 @@ router.get('/counters', requireAuth, requireStaffRole('supervisor', 'manager', '
        ORDER BY s.name ASC, c.counter_number ASC`,
       params
     );
-    res.json(rows);
+    /* The longest wait to be called each half hour today, per line. A line is
+       the service, so every desk on it shares its bars. */
+    const lines = [...new Set(rows.map((r) => r.service_id).filter(Boolean))];
+    let bars = new Map();
+    if (lines.length) {
+      const [[{ now_s: nowS }]] = await pool.query('SELECT TIME_TO_SEC(CURTIME()) AS now_s');
+      const [tickets] = await pool.query(
+        `SELECT q.service_id AS line, TIME_TO_SEC(TIME(t.joined_at)) AS joined_s,
+                CASE WHEN t.called_at IS NULL THEN NULL ELSE TIME_TO_SEC(TIME(t.called_at)) END AS called_s,
+                t.status
+           FROM queue_tickets t
+           JOIN queues q ON q.id = t.queue_id AND q.queue_date = CURDATE()
+          WHERE q.service_id IN (?) AND t.joined_at IS NOT NULL`,
+        [lines]
+      );
+      bars = waitBars(tickets, Number(nowS));
+    }
+    res.json(rows.map((r) => ({ ...r, wait_bars: bars.get(r.service_id) || [] })));
   } catch (err) {
     console.error('GET /analytics/counters failed:', err);
     res.status(500).json({ error: 'Could not load counters.' });

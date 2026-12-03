@@ -74,7 +74,7 @@ Common to every role:
 | Feature | How | Proof |
 |---|---|---|
 | Section board | Section Board tab | Each counter, who is at it, and its line, live |
-| Desk assignment | Desk Assignment tab | Moving an officer changes the counter they call from and the wait estimate |
+| Desk assignment | Desk Assignment tab (Clerk Assignment in a court) | Dragging or tapping a tile onto a desk saves it and clears that desk's warning at once; the officer then calls from that counter and the wait estimate follows |
 | Customer cases | Customer Cases tab, 7 or 30 days | People with repeated unresolved visits, flags visible (Lignum: Beverley Walters flagged) |
 
 ### Branch manager

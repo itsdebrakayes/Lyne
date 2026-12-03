@@ -125,10 +125,21 @@ const REGISTRY = { service: 'jud-svc-reg', name: 'Registry', prefix: 'R' };
    signs in as; the other clerks have history but no sign-in. Titles on screen
    come from the judiciary role names (src/utils/sectorTerms.js). */
 const CLERK_LOGINS = { c9: 'pearson.clerk@uselyne.com', c11: 'pearson.clerk2@uselyne.com', vc: 'pearson.clerk3@uselyne.com' };
+/* Relief clerks: no courtroom of their own, in today and free to cover one (one
+   is on a break). They are who the Registry Supervisor places on Clerk Assignment. */
+const RELIEF = [
+  { key: 'r1', name: 'Katrina Bennett' },
+  { key: 'r2', name: 'Alex Williams' },
+  { key: 'r3', name: 'Gretchen Bodinski', onBreak: true },
+];
+/* The court's own wait target, check-in to called, in minutes. */
+const WAIT_TARGET_MINUTES = 45;
 const STAFF = [
   ...ROOMS.map((r, i) => ({ id: `jud-stf-clerk-${r.key}`, code: `JUD-CLK-${pad2(i + 1)}`, name: [
     'Harvey Specter', 'Jessica Pearson', 'Kerry-Ann Dunmore', 'Jermaine Kilbride', 'Sophia Everleigh', 'Louis Litt',
   ][i], role: 'role-staff-001', room: r.key, login: CLERK_LOGINS[r.key] })),
+  ...RELIEF.map((r, i) => ({ id: `jud-stf-relief-${r.key}`, code: `JUD-CLK-${pad2(ROOMS.length + i + 1)}`, name: r.name,
+    role: 'role-staff-001', service: 'jud-svc-reg', relief: true, onBreak: Boolean(r.onBreak) })),
   { id: 'jud-stf-registrar', code: 'JUD-REG-01', name: 'Mike Ross', role: 'role-supervisor-001', service: 'jud-svc-reg',
     login: 'pearson.supervisor@uselyne.com' },
   { id: 'jud-stf-admin', code: 'JUD-ADM-01', name: 'Rachel Zane', role: 'role-mgr-001', login: 'pearson.administrator@uselyne.com' },
@@ -430,6 +441,20 @@ async function main() {
         [crypto.randomUUID(), st.id, BRANCH, counter]
       );
     }
+    for (const st of STAFF.filter((x) => x.relief)) {
+      await conn.query('INSERT IGNORE INTO staff_services (staff_id, service_id, proficiency) VALUES (?, ?, \'primary\')', [st.id, REGISTRY.service]);
+      await conn.query('UPDATE staff_shifts SET clocked_out_at = NOW(), on_break_since = NULL WHERE staff_id = ? AND clocked_out_at IS NULL', [st.id]);
+      await conn.query(
+        `INSERT INTO staff_shifts (id, staff_id, branch_id, counter_id, clocked_in_at, on_break_since)
+         VALUES (?, ?, ?, NULL, TIMESTAMP(CURDATE(), '08:40:00'), ${st.onBreak ? 'DATE_SUB(NOW(), INTERVAL 12 MINUTE)' : 'NULL'})`,
+        [crypto.randomUUID(), st.id, BRANCH]
+      );
+    }
+    await conn.query(
+      `INSERT INTO business_targets (business_id, target_wait_minutes, target_completion_rate, target_no_show_rate, horizon_months)
+       VALUES (?, ?, 80, 10, 6) ON DUPLICATE KEY UPDATE target_wait_minutes = VALUES(target_wait_minutes)`,
+      [BIZ, WAIT_TARGET_MINUTES]
+    );
     /* The court user's app account, linked to their sign-in when it exists. */
     const courtUserUid = logins.get(COURT_USER.email);
     if (courtUserUid && customerEmail === COURT_USER.email) {
@@ -517,6 +542,12 @@ async function main() {
     else console.warn(`No app account for ${customerEmail}; the phone walk-through will use a kiosk check-in instead.`);
   }
   const clerkFor = (room) => `jud-stf-clerk-${room.key}`;
+  /* On past days a relief clerk sat in for about one matter in eight. */
+  const servedBy = (block, ticketId) => {
+    if (block.day >= today) return clerkFor(block.room);
+    const h = parseInt(hid('relief', ticketId).slice(0, 4), 16);
+    return h % 8 === 0 ? `jud-stf-relief-${RELIEF[h % RELIEF.length].key}` : clerkFor(block.room);
+  };
   const queueIds = new Map();
   const positions = new Map();
   let tickets = 0;
@@ -547,6 +578,8 @@ async function main() {
     const todayArrival = ({ e, i }) => {
       const [kind, mins] = e.plan.split(':');
       if (kind === 'wait' || kind === 'stood') return Number(mins);
+      if (kind === 'called') return 50;
+      if (kind === 'serving') return 46;
       return 200 - i * 12; // dealt with: arrived early
     };
     arrivals.sort((a, b) => (block.day === today ? todayArrival(b) - todayArrival(a) : a.e.time - b.e.time + (rand() - 0.5) * 40));
@@ -594,7 +627,7 @@ async function main() {
         `INSERT INTO queue_tickets (id, queue_id, user_id, channel, ticket_number, verification_code, position, status,
            estimated_wait_minutes, joined_at, called_at, started_serving_at, completed_at, served_by_staff_id)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ${at.joined}, ${at.called}, ${at.serving}, ${at.done}, ?)`,
-        [ticketId, queueId, owner, channel, number, code, position, status, 20, status === 'waiting' ? null : clerkFor(block.room)]
+        [ticketId, queueId, owner, channel, number, code, position, status, 20, status === 'waiting' ? null : servedBy(block, ticketId)]
       );
       await pool.query(
         `INSERT INTO session_registrations (id, session_id, user_id, reference, verified, registration_code,

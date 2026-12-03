@@ -494,7 +494,7 @@ router.get('/floor', requireAuth, requireStaffRole(...COURT_STAFF), async (req, 
   const branch = scopedBranchId(req, req.query.branch_id);
   try {
     const [rows] = await pool.query(
-      `SELECT ss.id, ss.name, ss.presiding, ss.venue_name, ss.hearing_mode, ss.status, ss.starts_at,
+      `SELECT ss.id, ss.service_id, ss.name, ss.presiding, ss.venue_name, ss.hearing_mode, ss.status, ss.starts_at,
               br.name AS branch_name,
               (SELECT COUNT(*) FROM session_cause_list cl WHERE cl.session_id = ss.id) AS listed,
               SUM(t.status = 'waiting') AS waiting,
@@ -518,6 +518,7 @@ router.get('/floor', requireAuth, requireStaffRole(...COURT_STAFF), async (req, 
     );
     const rooms = rows.map((r) => ({
       id: r.id,
+      service_id: r.service_id || null,
       room: r.name,
       presiding: r.presiding,
       venue: r.venue_name,

@@ -50,6 +50,8 @@ export type SupLiveInput = {
   /** who is on shift and on a break, live */
   presence?: Array<{ staff_id: string; on_break: boolean }>;
   onAssign: (deskId: string, staffId: string | null) => void;
+  /** False until /analytics/counters has answered. */
+  desksLoaded: boolean;
 };
 
 export function buildSupData(i: SupLiveInput): SupTabData {
@@ -94,8 +96,8 @@ export function buildSupData(i: SupLiveInput): SupTabData {
       desk: counter,
       seen,
       avg: Math.round(num(s.avg_handle_minutes)),
-      // The staff endpoint reports throughput, not a clock-in time.
-      onSince: onSinceLabel(s.signed_in_at, s.first_activity_at),
+      // The shift's clock-in first, then today's sign-in, then today's first call.
+      onSince: onSinceLabel(s.clocked_in_at || s.signed_in_at, s.first_activity_at),
       state,
       breakDue: false,
       note: idle.get(s.full_name) || slow.get(s.full_name),
@@ -132,6 +134,10 @@ export function buildSupData(i: SupLiveInput): SupTabData {
       onBreak: c.staff_id ? onBreak.has(String(c.staff_id)) : false,
       waiting: Math.round(num(c.service_waiting) / share),
       servedToday: Math.round(num(c.served_today)),
+      serviceId: c.service_id ? String(c.service_id) : null,
+      bars: Array.isArray(c.wait_bars) ? c.wait_bars.map((b: any) => ({ at: String(b.at), minutes: Math.round(num(b.minutes)) })) : [],
+      nowServing: c.now_serving ? String(c.now_serving) : null,
+      lastCalled: c.last_called_at ? String(c.last_called_at).trim() : null,
     };
   });
 
@@ -167,6 +173,12 @@ export function buildSupData(i: SupLiveInput): SupTabData {
     onAssign: i.onAssign,
     sectionNames: rowNames.map((n) => titleCase(n) || n),
     sparks: i.sparks,
+    /* The app's built-in fallback is not a target anyone set, so it never marks a
+       desk. A branch's is_default only means it inherits the company's; the
+       company's own says whether anyone set that. */
+    waitTarget: i.target?.is_default && (i.target?.company ? i.target.company.is_default : true)
+      ? null : num(i.target?.target_wait_minutes) || null,
+    desksLoaded: i.desksLoaded,
     shiftFrom: i.shiftFrom, shiftTo: i.shiftTo,
   };
 }
