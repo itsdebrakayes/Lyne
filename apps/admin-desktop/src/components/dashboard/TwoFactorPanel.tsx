@@ -13,6 +13,7 @@
 import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ShieldCheck, ShieldAlert } from 'lucide-react';
+import { lower, useSectorTerms } from '@/hooks/useSectorTerms';
 import api from '@/lib/apiClient';
 import { Card, Note } from '@/design/ui';
 import { MICROSOFT_ENABLED, connectMicrosoft, disconnectMicrosoft, microsoftIdentity } from '@/lib/microsoftSignIn';
@@ -34,6 +35,7 @@ type BranchView = { branch_id: string; branch_name: string; require_2fa: boolean
 /** A manager's switch for THEIR branch only (the server refuses any other).
  *  Covers that branch's supervisors and managers, the manager included. */
 export function BranchTwoFactorPanel({ span = 12 }: { span?: number }) {
+  const t = useSectorTerms();
   const qc = useQueryClient();
   const view = useQuery({ queryKey: ['mfa-branch'], queryFn: () => api.get<BranchView>('/auth/mfa/branch') });
   const [busy, setBusy] = useState(false);
@@ -44,7 +46,7 @@ export function BranchTwoFactorPanel({ span = 12 }: { span?: number }) {
     if (!v) return;
     const next = !v.require_2fa;
     const ask = next
-      ? `Require two-factor at ${v.branch_name}? Its supervisors and managers, you included, will set up an authenticator app (Microsoft Authenticator, Google Authenticator or 1Password) at their next sign-in. You will be taken there now. Have your phone ready. Other branches are not affected.`
+      ? `Require two-factor at ${v.branch_name}? Its supervisors and managers, you included, will set up an authenticator app (Microsoft Authenticator, Google Authenticator or 1Password) at their next sign-in. You will be taken there now. Have your phone ready. Other ${lower(t.location.many)} are not affected.`
       : `Stop requiring two-factor at ${v.branch_name}?`;
     if (!window.confirm(ask)) return;
     setBusy(true); setMessage(null);
@@ -60,8 +62,8 @@ export function BranchTwoFactorPanel({ span = 12 }: { span?: number }) {
 
   const cell = { padding: '8px 10px', fontSize: 12.5, borderTop: '1px solid var(--c-line)', textAlign: 'left' as const };
   return (
-    <Card span={span} title="Two-Factor For Your Branch"
-      cap="Off until switched on. Then this branch's supervisors and managers set up an authenticator app at their next sign-in and enter its code after their password. Only this branch; other branches and organisations are not affected."
+    <Card span={span} title={`Two-Factor For Your ${t.location.one}`}
+      cap={`Off until switched on. Then this ${lower(t.location.one)}'s supervisors and managers set up an authenticator app at their next sign-in and enter its code after their password. Only this ${lower(t.location.one)}; other ${lower(t.location.many)} and organisations are not affected.`}
       tools={v && !v.org_requires ? (
         <button type="button" className={v.require_2fa ? 'qx-btn ghost' : 'qx-btn'} disabled={busy} onClick={flip}>
           {v.require_2fa ? 'Stop Requiring' : 'Require Two-Factor'}
@@ -72,7 +74,7 @@ export function BranchTwoFactorPanel({ span = 12 }: { span?: number }) {
         : v ? (
           <>
             <div style={{ display: 'flex', gap: 10, alignItems: 'center', marginBottom: 12, flexWrap: 'wrap' }}>
-              <span style={pill(v.require_2fa || v.org_requires)}>{v.org_requires ? 'Required organisation-wide' : v.require_2fa ? 'Required at this branch' : 'Not required'}</span>
+              <span style={pill(v.require_2fa || v.org_requires)}>{v.org_requires ? 'Required organisation-wide' : v.require_2fa ? `Required at this ${lower(t.location.one)}` : 'Not required'}</span>
               {v.org_requires ? <span style={{ color: 'var(--c-dim)', fontSize: 12.5 }}>Your executive requires it for the whole organisation.</span> : null}
             </div>
             {message ? <div role="status" style={{ fontSize: 12.5, marginBottom: 10, color: message.tone === 'bad' ? 'var(--c-bad, #a62b25)' : 'var(--c-primary, #1b4b8f)' }}>{message.text}</div> : null}

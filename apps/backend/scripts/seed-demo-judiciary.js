@@ -182,6 +182,13 @@ const HEARINGS = {
     ['Further Case Management Conference', 1]],
 };
 
+/* The two sides of a matter are never the same party. */
+function pickOther(list, not) {
+  let v = pick(list);
+  while (v === not) v = pick(list);
+  return v;
+}
+
 let serial = 0;
 function newMatter(kind, { restricted = false } = {}) {
   serial += 1;
@@ -196,10 +203,11 @@ function newMatter(kind, { restricted = false } = {}) {
     return { ref: `HCC${year}CR${n.slice(1)}`, title: `R v ${person()}`, kind, restricted: false, custody: chance(0.3) };
   }
   if (kind === 'commercial') {
-    return { ref: `SU${year}CD${n}`, title: `${pick(COMPANIES)} v ${pick(COMPANIES)}`, kind, restricted: false, custody: false };
+    const claimant = pick(COMPANIES);
+    return { ref: `SU${year}CD${n}`, title: `${claimant} v ${pickOther(COMPANIES, claimant)}`, kind, restricted: false, custody: false };
   }
   const claimant = chance(0.75) ? pick(SURNAMES) : pick(COMPANIES);
-  const defendant = chance(0.5) ? pick(COMPANIES) : pick(SURNAMES);
+  const defendant = chance(0.5) ? pickOther(COMPANIES, claimant) : pickOther(SURNAMES, claimant);
   return { ref: `SU${year}CV${n}`, title: `${claimant} v ${defendant}`, kind, restricted: false, custody: false };
 }
 

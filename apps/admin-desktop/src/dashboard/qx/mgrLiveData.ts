@@ -11,6 +11,7 @@
  */
 import type { MgrTabData, MgrStaff, MgrSvc, MgrTargetRow } from './MgrTabsQX';
 import { num, titleCase } from '../insights';
+import { GOVERNMENT_TERMS, deskIsLine, lower, type SectorTerms } from '@/hooks/useSectorTerms';
 
 /** "8:04 AM" from a timestamp, or a dash when there is genuinely nothing. */
 const onSinceLabel = (signedIn?: unknown, firstActivity?: unknown) => {
@@ -26,6 +27,8 @@ const CODE = (name?: string) => (titleCase(name) || '')
   .split(/\s+/).map((w) => w[0] || '').join('').slice(0, 3).toUpperCase() || 'SVC';
 
 export type MgrLiveInput = {
+  /** The tenant's words; government wording when absent. */
+  terms?: SectorTerms;
   /** e.g. "Aug 2 – August 31, 2026". Absent means the screen is showing today. */
   periodLabel?: string;
   /** What the period control has selected, in words: "Today", or the date range. */
@@ -238,11 +241,13 @@ export function buildMgrData(i: MgrLiveInput): MgrTabData {
   /* ── targets: show the company number and the branch override separately ── */
   const co = (k: string, fallback: number) => num(i.companyTarget?.[k]) || fallback;
   const br = (k: string) => (i.branchTarget && i.branchTarget[k] != null ? num(i.branchTarget[k]) : null);
+  const words = i.terms ?? GOVERNMENT_TERMS;
+  const served = lower(words.served);
   const targets: MgrTargetRow[] = [
-    { key: 'wait', label: 'Average Wait', unit: 'min', now: i.avgWait, company: co('target_wait_minutes', 20), branch: br('target_wait_minutes'), goodWhen: 'down', help: 'What people served today actually waited, from joining the line to being called. The floor board shows the forecast for someone joining now; this is the experience that happened.' },
-    { key: 'done', label: 'Completed Visits', unit: '%', now: i.completionPct, company: co('target_completion_rate', 85), branch: br('target_completion_rate'), goodWhen: 'up', help: 'Share of people who join and are served.' },
+    { key: 'wait', label: 'Average Wait', unit: 'min', now: i.avgWait, company: co('target_wait_minutes', 20), branch: br('target_wait_minutes'), goodWhen: 'down', help: `What people ${served} today actually waited, from joining the line to being called. The floor board shows the forecast for someone joining now; this is the experience that happened.` },
+    { key: 'done', label: 'Completed Visits', unit: '%', now: i.completionPct, company: co('target_completion_rate', 85), branch: br('target_completion_rate'), goodWhen: 'up', help: `Share of people who join and are ${served}.` },
     { key: 'noshow', label: 'No-Show Rate', unit: '%', now: i.noShowPct, company: co('target_no_show_rate', 10), branch: br('target_no_show_rate'), goodWhen: 'down', help: 'People who take a ticket and never answer.' },
-    { key: 'svc', label: 'Time At The Counter', unit: 'min', now: i.avgService, company: co('target_service_minutes', 20), branch: br('target_service_minutes'), goodWhen: 'down', help: 'How long a visit takes once called.' },
+    { key: 'svc', label: deskIsLine(words) ? 'Time Once Called' : `Time At The ${words.counter.one}`, unit: 'min', now: i.avgService, company: co('target_service_minutes', 20), branch: br('target_service_minutes'), goodWhen: 'down', help: 'How long a visit takes once called.' },
   ];
 
   return {

@@ -26,9 +26,10 @@ import {
   FileUp, Gavel, Link2, Lock, MapPin, Megaphone, Scale, ShieldCheck, SkipForward, Timer, Users, Video,
 } from 'lucide-react';
 import api from '@/lib/apiClient';
-import { Card, Note, Pills, Select, Stat, Status } from '@/design/ui';
+import { Card, Heatmap, Note, Pills, Select, Stat, Status } from '@/design/ui';
 import { useSectorTerms } from '@/hooks/useSectorTerms';
 import { useNow } from '@/lib/timing';
+import { COURT_PERMS, type CourtsRole } from './courtNav';
 import './courts.css';
 
 /* ══════════════════════ types ══════════════════════ */
@@ -101,9 +102,6 @@ type FeedImport = {
 
 export type CourtsView = 'week' | 'courtroom' | 'floor' | 'bench' | 'history' | 'stats';
 
-const VIEW_LABEL: Record<CourtsView, string> = {
-  week: 'Week Check', courtroom: 'Courtroom', floor: 'Floor', bench: 'Bench List', history: 'History', stats: 'Statistics',
-};
 
 /* ══════════════════════ helpers ══════════════════════ */
 
@@ -781,7 +779,8 @@ type FloorRoom = {
   avg_wait_to_call_minutes: number | null; now_hearing: string | null;
 };
 
-function Floor({ businessId, branchId }: { businessId: string; branchId?: string | null }) {
+function Floor({ businessId, branchId, canFlag }: { businessId: string; branchId?: string | null; canFlag: boolean }) {
+  const [open, setOpen] = useState('');
   const floor = useQuery({
     queryKey: ['court-floor', businessId, branchId],
     queryFn: () => api.get<{ totals: { courtrooms: number; listed: number; arrived: number; waiting: number; dealt_with: number; not_arrived: number; longest_wait_minutes: number }; rooms: FloorRoom[] }>(
@@ -792,6 +791,16 @@ function Floor({ businessId, branchId }: { businessId: string; branchId?: string
   const t = floor.data?.totals;
   const rooms = floor.data?.rooms || [];
   const worst = [...rooms].sort((a, b) => (b.longest_wait_minutes || 0) - (a.longest_wait_minutes || 0))[0];
+  if (open) {
+    return (
+      <>
+        <div style={{ marginBottom: 14 }}>
+          <button type="button" className="qx-btn ghost" onClick={() => setOpen('')}><ChevronLeft size={14} />Every Courtroom</button>
+        </div>
+        <BenchList businessId={businessId} branchId={branchId} canFlag={canFlag} sittingId={open} />
+      </>
+    );
+  }
   return (
     <div className="qx-grid">
       <Stat span={3} icon={Gavel} label="Courtrooms Sitting" value={t?.courtrooms ?? '—'} foot={`${t?.listed ?? 0} matters listed today.`} />
@@ -804,7 +813,9 @@ function Floor({ businessId, branchId }: { businessId: string; branchId?: string
         const pct = r.listed ? Math.round((r.dealt_with / r.listed) * 100) : 0;
         const long = (r.longest_wait_minutes || 0) > 90;
         return (
-          <div key={r.id} className={`s4 ct-roomcard${long ? ' long' : ''}`}>
+          <div key={r.id} className={`s4 ct-roomcard${long ? ' long' : ''}`} role="button" tabIndex={0}
+            title={`Open ${r.room}'s list`} onClick={() => setOpen(r.id)}
+            onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setOpen(r.id); } }}>
             <div className="ct-rchead">
               <b>{r.room}</b>
               <ModeTag mode={r.mode} />
@@ -880,14 +891,18 @@ function MatterDetail({ m, sitting, businessId }: { m: Matter; sitting: SittingD
   );
 }
 
-function BenchList({ businessId, branchId, canFlag, serviceId }: { businessId: string; branchId?: string | null; canFlag: boolean; serviceId?: string | null }) {
+function BenchList({ businessId, branchId, canFlag, serviceId, sittingId }: {
+  businessId: string; branchId?: string | null; canFlag: boolean; serviceId?: string | null;
+  /** Opened from a courtroom on the floor: start on that sitting. */
+  sittingId?: string;
+}) {
   const qc = useQueryClient();
   const today = todayISO();
   const sittings = useSittings(businessId, branchId, today, today);
   const live = (sittings.data || []).filter((s) => !['draft', 'cancelled'].includes(s.status));
   const mine = serviceId ? live.filter((s) => s.service_id === serviceId) : [];
   const choices = mine.length ? mine : live;
-  const [chosen, setChosen] = useState('');
+  const [chosen, setChosen] = useState(sittingId || '');
   const id = choices.some((s) => s.id === chosen) ? chosen : choices[0]?.id || '';
   const detail = useSittingDetail(id, true);
   const [open, setOpen] = useState('');
@@ -1066,8 +1081,37 @@ type Stats = {
   listed: number; attended: number; absent: number;
   adjournment_reasons: Array<{ reason: string; label: string; group: string; count: number }>;
   adjournment_groups: Array<{ group: string; label: string; count: number }>;
-  wait_to_call: { average_minutes: number | null; by_day: Array<{ day: string; average_minutes: number; called: number }> };
+  wait_to_call: { average_minutes: number | null; by_room_day: Array<{ room: string; day: string; total_minutes: number; called: number }> };
 };
+
+const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+
+/** Courtrooms down the side, the period's parts across: weekdays over 7 days,
+ *  Week 1 to 4 over 30, Month 1 to 3 over 90. Each cell is the average wait. */
+function waitGrid(rows: Stats['wait_to_call']['by_room_day'], period: string, from: string) {
+  const daysIn = (day: string) => Math.round((Date.parse(day) - Date.parse(from)) / 86400000);
+  const weekday = (day: string) => (new Date(`${day}T00:00:00Z`).getUTCDay() + 6) % 7;
+  const weekend = rows.some((r) => weekday(r.day) > 4);
+  const cols = period === '7' ? WEEKDAYS.slice(0, weekend ? 7 : 5)
+    : period === '30' ? ['Week 1', 'Week 2', 'Week 3', 'Week 4']
+    : ['Month 1', 'Month 2', 'Month 3'];
+  const col = (day: string) => (period === '7' ? weekday(day)
+    : Math.min(cols.length - 1, Math.floor(daysIn(day) / (period === '30' ? 7 : 30))));
+  const rooms = [...new Set(rows.map((r) => r.room))].sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+  const sums = rooms.map(() => cols.map(() => ({ total: 0, called: 0 })));
+  for (const r of rows) {
+    const cell = sums[rooms.indexOf(r.room)][col(r.day)];
+    cell.total += r.total_minutes;
+    cell.called += r.called;
+  }
+  const avg = sums.map((row) => row.map((c) => (c.called ? Math.round(c.total / c.called) : null)));
+  const max = Math.max(1, ...avg.flat().map((v) => v ?? 0));
+  return {
+    rooms, cols,
+    data: avg.map((row) => row.map((v) => (v ?? 0) / max)),
+    display: avg.map((row) => row.map((v) => (v === null ? '—' : v))),
+  };
+}
 
 function Statistics({ businessId, branchId }: { businessId: string; branchId?: string | null }) {
   const [period, setPeriod] = useState('30');
@@ -1081,7 +1125,7 @@ function Statistics({ businessId, branchId }: { businessId: string; branchId?: s
   const d = stats.data;
   const totalAdj = d?.adjournment_groups.reduce((a, g) => a + g.count, 0) || 0;
   const maxReason = Math.max(1, ...(d?.adjournment_reasons.map((r) => r.count) || [1]));
-  const maxWait = Math.max(1, ...(d?.wait_to_call.by_day.map((w) => w.average_minutes) || [1]));
+  const waits = d ? waitGrid(d.wait_to_call.by_room_day, period, from) : null;
   const nonAppearance = d && d.listed ? Math.round((d.absent / d.listed) * 1000) / 10 : null;
 
   return (
@@ -1118,17 +1162,11 @@ function Statistics({ businessId, branchId }: { businessId: string; branchId?: s
           {d && !d.adjournment_reasons.length ? <div className="qx-empty">No adjournments recorded in this period.</div> : null}
         </div>
       </Card>
-      <Card span={5} title="Wait From Check-In To Being Called" cap="Average minutes, by sitting day">
-        <div className="ct-cols">
-          {d?.wait_to_call.by_day.slice(-14).map((w) => (
-            <div key={w.day} className="ct-col" title={`${w.called} matters called`}>
-              <b>{w.average_minutes}</b>
-              <i style={{ height: `${(w.average_minutes / maxWait) * 100}%` }} />
-              <small>{dayName(w.day, 'short').split(' ').slice(0, 2).join(' ')}</small>
-            </div>
-          ))}
-        </div>
-        {d && !d.wait_to_call.by_day.length ? <div className="qx-empty">No matters called in this period.</div> : null}
+      <Card span={5} title="Wait From Check-In To Being Called" cap="Average minutes in the building before the matter was called, by courtroom">
+        {waits && waits.rooms.length
+          ? <Heatmap rowLabels={waits.rooms} colLabels={waits.cols} data={waits.data} display={waits.display} unit="" scale={['Shorter', 'Longer']} />
+          : null}
+        {waits && !waits.rooms.length ? <div className="qx-empty">No matters called in this period.</div> : null}
       </Card>
     </div>
   );
@@ -1136,70 +1174,22 @@ function Statistics({ businessId, branchId }: { businessId: string; branchId?: s
 
 /* ══════════════════════ shell ══════════════════════ */
 
-export type CourtsRole = 'line_staff' | 'supervisor' | 'manager' | 'executive';
-
-/* What each staff role sees, and may do, mirrored from the API's role checks
-   (hearings.js, listFeed.js, tickets.js PUT /:id/status). Dashboards take
-   the tab, title and permissions from here and nowhere else. */
-const ROLE_COURTS: Record<CourtsRole, { views: CourtsView[]; canPublish: boolean; canCall: boolean; canFlag: boolean; sub: string }> = {
-  line_staff: { views: ['courtroom', 'bench', 'history'], canPublish: false, canCall: true, canFlag: true,
-    sub: 'Your courtroom: call each matter, and record how it ended.' },
-  supervisor: { views: ['week', 'floor', 'courtroom', 'bench', 'history', 'stats'], canPublish: false, canCall: false, canFlag: true,
-    sub: 'Check the week against the paper list, and watch every courtroom on the day.' },
-  manager: { views: ['week', 'floor', 'courtroom', 'bench', 'history', 'stats'], canPublish: true, canCall: false, canFlag: true,
-    sub: 'The week checked and published, every courtroom on the day, and what the numbers say.' },
-  executive: { views: ['floor', 'stats', 'week'], canPublish: true, canCall: false, canFlag: false,
-    sub: 'Every courtroom right now, and where matters are lost to adjournment.' },
-};
-
-export const COURTS_TAB = { key: 'courts', label: 'Courts', icon: Gavel };
-
-/** The nav with the Courts tab added after Sessions, for a court tenant only. */
-export function withCourtsTab<T extends { key: string }>(nav: T[], sector: string, item: T): T[] {
-  if (sector !== 'judiciary') return nav;
-  const at = nav.findIndex((n) => n.key === 'sessions');
-  const out = [...nav];
-  out.splice(at < 0 ? 1 : at + 1, 0, item);
-  return out;
-}
-
-export const courtsHead = (role: CourtsRole) => ({ title: 'Courts', sub: ROLE_COURTS[role].sub });
-
-/** `view` shows one view on its own, for a role whose nav names each view (the courtroom clerk's). */
-export function CourtsTab({ role, businessId, branchId, serviceId, view }: { role: CourtsRole; businessId?: string | null; branchId?: string | null; serviceId?: string | null; view?: CourtsView }) {
-  const r = ROLE_COURTS[role];
-  const views = view && r.views.includes(view) ? [view] : r.views;
-  return <CourtsWorkspace key={views.join()} businessId={businessId} branchId={branchId} serviceId={serviceId} views={views} canPublish={r.canPublish} canCall={r.canCall} canFlag={r.canFlag} />;
-}
-
-export function CourtsWorkspace({ businessId, branchId, serviceId, views, canPublish = false, canCall = false, canFlag = false }: {
-  businessId?: string | null;
-  branchId?: string | null;
+/** One court view, as one sidebar item draws it (courtNav.ts says which). */
+export function CourtsTab({ role, view, businessId, branchId, serviceId }: {
+  role: CourtsRole; view: CourtsView; businessId?: string | null; branchId?: string | null;
   /** The clerk's own courtroom: their desk opens on it. */
   serviceId?: string | null;
-  views: CourtsView[];
-  canPublish?: boolean;
-  canCall?: boolean;
-  canFlag?: boolean;
 }) {
-  const [view, setView] = useState<CourtsView>(views[0]);
+  const { canPublish, canCall, canFlag } = COURT_PERMS[role];
   if (!businessId) return <div className="qx-empty">Loading your organisation…</div>;
   return (
-    <div className="ct-wrap">
-      {views.length > 1 ? (
-        <div className="ct-views">
-          <Pills value={view} onChange={(v) => setView(v as CourtsView)} options={views.map((v) => [v, VIEW_LABEL[v]])} />
-          {view === 'week' ? <span className="ct-tag"><Link2 size={11} />Connector: Weekly, Fridays 6 p.m.</span> : null}
-        </div>
-      ) : null}
+    <div className="ct-wrap" key={view}>
       {view === 'week' ? <WeekCheck businessId={businessId} branchId={branchId} canPublish={canPublish} />
         : view === 'courtroom' ? <Courtroom businessId={businessId} branchId={branchId} canCall={canCall} serviceId={serviceId} />
-          : view === 'floor' ? <Floor businessId={businessId} branchId={branchId} />
+          : view === 'floor' ? <Floor businessId={businessId} branchId={branchId} canFlag={canFlag} />
             : view === 'bench' ? <BenchList businessId={businessId} branchId={branchId} canFlag={canFlag} serviceId={serviceId} />
               : view === 'history' ? <CourtroomHistory businessId={businessId} serviceId={serviceId} />
-              : <Statistics businessId={businessId} branchId={branchId} />}
+                : <Statistics businessId={businessId} branchId={branchId} />}
     </div>
   );
 }
-
-export default CourtsWorkspace;

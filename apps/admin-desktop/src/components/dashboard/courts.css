@@ -156,11 +156,6 @@
 .ct-barrow { display: grid; grid-template-columns: minmax(140px, 1.2fr) 2fr 34px; gap: 10px; align-items: center; font-size: 12px; font-weight: 600; }
 .ct-barrow b { text-align: right; }
 .ct-barrow .ct-bar { height: 9px; }
-.ct-cols { display: flex; align-items: flex-end; gap: 6px; height: 220px; padding-top: 16px; }
-.ct-col { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: 4px; height: 100%; min-width: 0; }
-.ct-col b { font-size: 10.5px; color: var(--c-dim); }
-.ct-col i { display: block; width: 100%; max-width: 26px; min-height: 3px; border-radius: 6px 6px 2px 2px; background: linear-gradient(180deg, var(--c-primary-bright), var(--c-primary)); }
-.ct-col small { color: var(--c-faint); font-size: 9.5px; font-weight: 700; white-space: nowrap; }
 
 @media (max-width: 1240px) {
   .ct-sitrow { grid-template-columns: 70px 1fr 64px 104px; }

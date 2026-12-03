@@ -84,6 +84,21 @@ test('a court is run by court titles, everyone else keeps the default ones', () 
   assert.equal(shapeTerms(null).roles.executive, 'Executive');
 });
 
+test('a court\'s desk is its courtroom, its staff are clerks and its matters are dealt with; everyone else keeps counters, windows, staff and served', () => {
+  const court = universityRow();
+  court.sector = 'judiciary';
+  assert.deepEqual(shapeTerms(court).counter, { one: 'Courtroom', many: 'Courtrooms' });
+  assert.deepEqual(shapeTerms(court).window, { one: 'Courtroom', many: 'Courtrooms' });
+  assert.equal(shapeTerms(court).served, 'Dealt With');
+  assert.deepEqual(shapeTerms(court).staff, { one: 'Clerk', many: 'Clerks' });
+  assert.equal(shapeTerms(court).org, 'Judiciary');
+  assert.deepEqual(shapeTerms(universityRow()).counter, { one: 'Counter', many: 'Counters' });
+  assert.deepEqual(shapeTerms(null).window, { one: 'Window', many: 'Windows' });
+  assert.equal(shapeTerms(null).served, 'Served');
+  assert.deepEqual(shapeTerms(null).staff, { one: 'Staff', many: 'Staff' });
+  assert.equal(shapeTerms(universityRow()).org, 'Company');
+});
+
 test('a court sits, everyone else holds sessions', () => {
   const court = universityRow();
   court.sector = 'judiciary';

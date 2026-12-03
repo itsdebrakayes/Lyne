@@ -11,7 +11,7 @@ import { useTimeout } from '../lib/timing';
 import '@/styles/admin-kit.css';
 
 export type { AlertItem };
-export type NavItem = { key: string; label: string; icon: ElementType; group?: 'utility' };
+export type NavItem = { key: string; label: string; icon: ElementType; group?: 'utility' | 'Analyse' };
 
 /** Period filter shown as pills in the page head (Today / 7 / 30 / 90 days). */
 export type PeriodControl = {

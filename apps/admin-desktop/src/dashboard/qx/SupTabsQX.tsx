@@ -25,6 +25,8 @@ import {
 } from '@/design/ui';
 import { Seg, Bars, EmptyTab } from './ExecTabsQX';
 import { replayTour } from '../../hooks/useTour';
+import { lower, useSectorTerms } from '@/hooks/useSectorTerms';
+import { CourtClerks } from '../../components/dashboard/CourtClerks';
 
 /* ══════════════════════ types ══════════════════════ */
 export type SupDesk = {
@@ -200,6 +202,7 @@ const STATE_CLASS: Record<SupStaff['state'], string> = {
 };
 
 export function SupDesksTab() {
+  const w = useSectorTerms();
   const d = useSup();
   const staffNow = useStaffWithDesks(d);
   const [picked, setPicked] = useState<string | null>(null);
@@ -219,8 +222,8 @@ export function SupDesksTab() {
   }, [d.desks]);
 
   if (!d.desks.length) {
-    return <EmptyTab title="No Desks In This Section Yet"
-      body="Desks are configured when the branch is set up. Once they exist you can assign people to them here, and the board will show where the holes are." />;
+    return <EmptyTab title={`No Desks In This ${w.section.one} Yet`}
+      body={`Desks are configured when the ${lower(w.location.one)} is set up. Once they exist you can assign people to them here, and the board will show where the holes are.`} />;
   }
 
   /** Who is on a desk, from the shared (database-backed) assignments. */
@@ -270,7 +273,7 @@ export function SupDesksTab() {
         foot={`${d.sectionName} · ${d.branchName}`} />
 
       {/* ── the people ── */}
-      <Card span={12} title={<>Who Is In This Section<span className="qx-count">{roster.length}</span></>}
+      <Card span={12} title={<>Who Is In {`This ${w.section.one}`}<span className="qx-count">{roster.length}</span></>}
         cap={picked
           ? 'Now choose a desk below — or drag them onto one'
           : 'Drag someone onto a desk, or tap them and then tap the desk. Green can be placed; amber cannot.'}>
@@ -308,7 +311,7 @@ export function SupDesksTab() {
       </Card>
 
       {/* ── the desks, every service, full width ── */}
-      <Card span={12} title="Every Desk In This Section"
+      <Card span={12} title={`Every Desk In This ${w.section.one}`}
         cap="A desk is only flagged when people are actually waiting for it — an empty desk on a quiet service costs nothing."
         tools={<span className="qx-tag">Saved As You Go</span>}>
         <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
@@ -354,7 +357,7 @@ export function SupDesksTab() {
                         ) : (
                           <span className="none">{alert ? 'Empty — people waiting' : 'Empty'}</span>
                         )}
-                        {who ? <span className="none" style={away ? { color: 'var(--c-warn)' } : undefined}>{away ? 'On Break · Window Closed' : `${dk.servedToday} seen today`}</span> : null}
+                        {who ? <span className="none" style={away ? { color: 'var(--c-warn)' } : undefined}>{away ? `On Break · ${w.window.one} Closed` : `${dk.servedToday} seen today`}</span> : null}
                       </button>
                     );
                   })}
@@ -465,6 +468,7 @@ export function SupStaffTab() {
 
 /* ══════════════════════ 3 · BUSY TIMES ══════════════════════ */
 export function SupBusyTab() {
+  const w = useSectorTerms();
   const d = useSup();
   const perHour = d.hours.map((_, i) => d.deskHeat.reduce((t, r) => t + (r[i] ?? 0), 0));
   const open = perHour.filter((v) => v > 0);
@@ -472,17 +476,17 @@ export function SupBusyTab() {
   const quiet = open.length ? perHour.indexOf(Math.min(...open)) : -1;
 
   if (!d.deskHeat.length || !d.hours.length || peak < 0) {
-    return <EmptyTab title="No Pattern For This Section Yet"
+    return <EmptyTab title={`No Pattern For This ${w.section.one} Yet`}
       body="A few days of visits are needed before an hourly pattern is worth reading. Once there is enough, this shows when to have every desk covered and when a break costs nothing." />;
   }
 
   return (
     <div className="qx-grid">
       <Stat span={4} icon={Clock} tone="bad" label="Busiest Hour" value={d.hours[peak]}
-        chip={{ dir: 'bad', text: 'Peak' }} foot={`${perHour[peak]} people join this section in that hour`} />
+        chip={{ dir: 'bad', text: 'Peak' }} foot={`${perHour[peak]} people join this ${lower(w.section.one)} in that hour`} />
       <Stat span={4} icon={Coffee} label="Best Hour For Breaks" value={d.hours[quiet]}
         foot="Quietest hour — send people then and it costs nothing" />
-      <Stat span={4} icon={Users} label="Desks In This Section" value={d.desks.length}
+      <Stat span={4} icon={Users} label={`Desks In This ${w.section.one}`} value={d.desks.length}
         foot={`${d.desks.filter((x) => x.staffId).length} covered right now`} />
 
       {/* The period window, and the only place on this dashboard where the
@@ -493,7 +497,7 @@ export function SupBusyTab() {
           under a date range reads as a bad month, not as no data. */}
       {d.window ? (
         <>
-          <Stat span={4} icon={CheckCircle2} label={`Served · ${d.window.label}`}
+          <Stat span={4} icon={CheckCircle2} label={`${w.served} · ${d.window.label}`}
             value={d.window.completed}
             foot={d.window.days > 1 ? `Across ${d.window.days} days` : 'Finished at a desk today'} />
           <Stat span={4} icon={Users} label={`Joined The Line · ${d.window.label}`}
@@ -521,11 +525,11 @@ export function SupBusyTab() {
         <Card span={12} title="No Completed Days In This Window">
           <Note icon={CalendarClock}
             title="Nothing finished in this range yet"
-            body="A day is totalled after it ends, so today's figures appear once the day is rolled up. The Section Board is live and unaffected — choose 7 Days or 30 Days to see finished days." />
+            body={`A day is totalled after it ends, so today's figures appear once the day is rolled up. The ${w.section.one} Board is live and unaffected — choose 7 Days or 30 Days to see finished days.`} />
         </Card>
       )}
 
-      <Card span={12} title="When This Section Is Busy"
+      <Card span={12} title={`When This ${w.section.one} Is Busy`}
         cap="Visits per hour by desk. Cover the darkest cells; the pale ones are safe for breaks.">
         {/* Rows are SECTIONS, not desks. A section is the service (TRN); a desk
             is one counter inside it (TRN-1). Demand belongs to the service —
@@ -534,7 +538,7 @@ export function SupBusyTab() {
           data={heatData(d.deskHeat)} display={d.deskHeat} unit="" />
       </Card>
 
-      <Card span={8} title="Through The Shift" cap="Everyone joining this section's line, by hour">
+      <Card span={8} title="Through The Shift" cap={`Everyone joining this ${lower(w.section.one)}'s line, by hour`}>
         <div className="qx-chartfill">
           <Chart values={perHour} labels={d.hours} label="Average Day" unit="joins" h={230} />
         </div>
@@ -543,7 +547,7 @@ export function SupBusyTab() {
       <div className="qx-stack s4">
         <Focus eyebrow="Do This Next"
           title={`Have Every Desk Covered By ${d.hours[peak]}`}
-          body={`${d.hours[peak]} is when this section is busiest. ${d.hours[quiet]} is the lightest hour, which is when breaks should go so nobody is away at the peak.`}
+          body={`${d.hours[peak]} is when this ${lower(w.section.one)} is busiest. ${d.hours[quiet]} is the lightest hour, which is when breaks should go so nobody is away at the peak.`}
           stats={[{ label: 'Peak Hour', value: d.hours[peak], dir: 'bad' }, { label: 'Send Breaks', value: d.hours[quiet], dir: 'good' }]}
           action={{ label: 'Open Desk Assignment', onClick: () => undefined }} />
         <Card title="Busiest Sections" cap="Visits per day across the shift">
@@ -556,18 +560,19 @@ export function SupBusyTab() {
 
 /* ══════════════════════ 4 · TARGETS ══════════════════════ */
 export function SupTargetsTab() {
+  const w = useSectorTerms();
   const d = useSup();
   if (!d.targets.length) {
-    return <EmptyTab title="No Targets For This Section Yet"
-      body="Targets are set by your branch manager and executive. Once they are in place this shows what this section is held to and how far off it is." />;
+    return <EmptyTab title={`No Targets For This ${w.section.one} Yet`}
+      body={`Targets are set by your ${lower(w.roles.manager)} and executive. Once they are in place this shows what this ${lower(w.section.one)} is held to and how far off it is.`} />;
   }
   const isMet = (t: SupTargetRow) => (t.goodWhen === 'down' ? t.now <= t.target : t.now >= t.target);
   const met = d.targets.filter(isMet).length;
 
   return (
     <div className="qx-grid">
-      <Card span={7} title="What This Section Is Held To"
-        cap="Set by your branch manager. You cannot change them here, but this is exactly what you are measured on.">
+      <Card span={7} title={`What This ${w.section.one} Is Held To`}
+        cap={`Set by your ${lower(w.roles.manager)}. You cannot change them here, but this is exactly what you are measured on.`}>
         <div style={{ display: 'flex', flexDirection: 'column' }}>
           {d.targets.map((t) => {
             const ok = isMet(t);
@@ -597,7 +602,7 @@ export function SupTargetsTab() {
       </Card>
 
       <div className="qx-stack s5">
-        <Card title="How This Section Is Tracking" cap="Against the targets in force right now">
+        <Card title={`How This ${w.section.one} Is Tracking`} cap="Against the targets in force right now">
           <div style={{ display: 'grid', placeItems: 'center', paddingBottom: 10 }}>
             <Ring value={Math.round((met / d.targets.length) * 100)} max={100}
               warn={met < d.targets.length} label="Targets Met" />
@@ -631,6 +636,7 @@ export function SupTargetsTab() {
 
 /* ══════════════════════ 5 · HELP & SUPPORT ══════════════════════ */
 export function SupSupportTab() {
+  const w = useSectorTerms();
   const d = useSup();
   const [open, setOpen] = useState<string | null>(d.faq[0]?.q ?? null);
   const [q, setQ] = useState('');
@@ -657,7 +663,7 @@ export function SupSupportTab() {
       </Card>
 
       <div className="qx-stack s4">
-        <Card title="Ask Your Manager" cap="For anything set above this section">
+        <Card title="Ask Your Manager" cap={`For anything set above this ${lower(w.section.one)}`}>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 9 }}>
             <button type="button" className="qx-btn"><MessageSquare size={14} />Message Your Manager</button>
             {/* A real mailto, where this was a <button> with no onClick — four dead
@@ -674,9 +680,9 @@ export function SupSupportTab() {
             </button>
           </div>
         </Card>
-        <Card title="This Section" cap="Useful when reporting a problem">
-          <div className="qx-setrow"><div><b>Section</b></div><span className="qx-tag">{d.sectionName}</span></div>
-          <div className="qx-setrow"><div><b>Branch</b></div><span className="qx-tag">{d.branchName}</span></div>
+        <Card title={`This ${w.section.one}`} cap="Useful when reporting a problem">
+          <div className="qx-setrow"><div><b>{w.section.one}</b></div><span className="qx-tag">{d.sectionName}</span></div>
+          <div className="qx-setrow"><div><b>{w.location.one}</b></div><span className="qx-tag">{d.branchName}</span></div>
           <div className="qx-setrow"><div><b>Supervisor</b></div><span className="qx-tag">{d.supervisorName}</span></div>
           <div className="qx-setrow"><div><b>Desks</b></div><span className="qx-tag">{d.desks.length}</span></div>
         </Card>
@@ -740,6 +746,19 @@ function useStaffWithDesks(d: SupTabData) {
       return { ...s, desk: '—', deskId: null, state: 'unassigned' as SupStaff['state'] };
     });
   }, [d.staff, d.desks, d.assigned]);
+}
+
+/** The Clerks screen in a court: the same people and desks, read as courtrooms. */
+export function SupCourtClerks({ businessId, branchId }: { businessId?: string | null; branchId?: string | null }) {
+  const d = useSup();
+  const staffNow = useStaffWithDesks(d);
+  return (
+    <CourtClerks role="supervisor" businessId={businessId} branchId={branchId}
+      clerks={staffNow.map((s) => ({
+        id: s.id, name: s.name, room: s.desk === '—' ? null : s.desk, since: s.onSince, dealt: s.seen,
+        present: s.state === 'off' ? 'off' : s.state === 'break' ? 'break' : 'on',
+      }))} />
+  );
 }
 
 export function SupOverviewQX({ onNav }: { onNav: (k: string) => void }) {

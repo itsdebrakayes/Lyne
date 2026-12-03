@@ -363,8 +363,14 @@
 
    A table that is wider than its card is a normal thing; a table whose columns
    sit on top of each other is not. The row keeps its real width and the
-   container scrolls. */
-.qx-table { overflow-x: auto; }
+   container scrolls.
+
+   The header and every row are separate grids, so they line up only if they
+   are the same width. The table is itself a one-column grid: that column is as
+   wide as the widest row, and the header and every row stretch to it. Without
+   this, one long name made its row wider than the header and every number sat
+   to the right of its column's title. */
+.qx-table { overflow-x: auto; display: grid; }
 .qx-thead, .qx-trow { display: grid; gap: 10px; align-items: center; min-width: max-content; }
 .qx-thead { padding: 0 4px 9px; border-bottom: 1px solid var(--c-line); }
 .qx-thead span { color: var(--c-faint); font-size: 10px; font-weight: 800; letter-spacing: .1em; text-transform: uppercase; }
@@ -375,6 +381,9 @@
 .qx-cellmain .qx-av { width: 32px; height: 32px; font-size: 9.5px; letter-spacing: .02em; border-radius: 10px; }
 .qx-cellmain b { display: block; font-size: 12.5px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .qx-cellmain small { display: block; color: var(--c-faint); font-size: 11px; }
+/* A cell whose text gives way to its column: cut with an ellipsis, and never
+   the reason a row is wider than its card. */
+.qx-clip { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; contain: inline-size; }
 .qx-num { font-size: 13.5px; font-weight: 700; }
 .qx-num u { text-decoration: none; font-size: 11px; color: var(--c-faint); font-weight: 700; }
 .qx-end { display: flex; justify-content: flex-end; }
