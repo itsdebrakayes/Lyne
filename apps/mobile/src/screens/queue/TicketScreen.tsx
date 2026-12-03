@@ -25,6 +25,7 @@ import Icon from '../../components/Icon';
 import { Ionicons } from '@expo/vector-icons';
 import TicketPass from '../../components/TicketPass';
 import { UrgentNotice } from '../../components/TriageQuestions';
+import { CourtOutcome, CourtWhere } from '../../components/CourtTicketCard';
 import { RootStackParamList } from '../../navigation/AppNavigator';
 import { usePlaceWords } from '../../lib/placeWords';
 
@@ -147,10 +148,15 @@ export default function TicketScreen() {
          no banner telling them about it. */
       const where = ticket.branch_name || 'Your branch';
       const incomplete = ticket.readiness_outcome === 'incomplete';
+      const court = ticket.court;
       const banner: Record<string, [string, string] | undefined> = {
-        called: ["You're being called", `${where}: head to ${words.desk} and show your code.`],
+        called: court
+          ? ['Your matter is being called', `Go into ${court.room} now.`]
+          : ["You're being called", `${where}: head to ${words.desk} and show your code.`],
         in_service: [words.servedTitle, `${where}: ${words.servedBody}`],
-        served: incomplete
+        served: court
+          ? ['Hearing finished', court.outcome?.next_date_label ? `Your next date is ${court.outcome.next_date_label}.` : `${court.room}: your matter has been dealt with.`]
+          : incomplete
           ? ['Visit marked incomplete', `${where}: join the line again whenever you are ready.`]
           : ['Visit complete', `${where}: thanks for using Lyne.`],
         no_show: ['You lost your place in line', `${where}: you were called and did not reach ${words.desk}.`],
@@ -339,8 +345,9 @@ export default function TicketScreen() {
      ticket is in_service neither does: there is no place left to give up and
      nothing left to be told. */
   const queued = called || ticket.status === 'waiting';
+  const court = ticket.court || null;
   const statusLabel = called
-    ? words.calledStatus
+    ? court ? `Now calling: go into ${court.room}` : words.calledStatus
     : inService
       ? words.servedStatus
       : ticket.status_message || (active ? 'You are in line' : terminal?.label || ticket.status.replace('_', ' '));
@@ -376,8 +383,11 @@ export default function TicketScreen() {
           <View style={{ marginBottom: 14, borderRadius: 18, backgroundColor: '#fff' }}><UrgentNotice /></View>
         ) : null}
 
+        {/* A court matter: the courtroom, and "go in now", lead the screen. */}
+        {court && active ? <CourtWhere court={court} status={ticket.status} /> : null}
+
         {/* status banner — the one thing that must never be missed */}
-        {(called || inService) && (
+        {(called || inService) && !court && (
           <View style={{ backgroundColor: called ? colors.accent : colors.light, borderRadius: 18, padding: 15, flexDirection: 'row', alignItems: 'center', gap: 11, marginBottom: 14 }}>
             <Icon name="check" size={22} color="#fff" knockout={called ? colors.accent : colors.light} />
             <Text style={{ flex: 1, fontFamily: font.extra, fontSize: 14.5, color: '#fff' }}>{statusLabel}</Text>
@@ -412,9 +422,10 @@ export default function TicketScreen() {
             a perforation, and the scannable half below it. */}
         <TicketPass
           branchName={ticket.branch_name || 'Your branch'}
-          serviceName={ticket.service_name || 'Your service'}
+          serviceName={court ? court.room : ticket.service_name || 'Your service'}
           ticketNumber={ticket.ticket_number}
           nowLabel={words.nowLabel}
+          etaLabel={words.etaLabel}
           locationLabel={words.locationLabel}
           serviceLabel={words.serviceLabel}
           joinedAt={ticket.joined_at}
@@ -523,7 +534,8 @@ export default function TicketScreen() {
             <Text style={{ flex: 1, fontFamily: font.semibold, fontSize: 13.5, color: 'rgba(255,255,255,.8)', lineHeight: 19 }}>You are now being served.</Text>
           </View>
         )}
-        {terminal && (
+        {court?.outcome ? <CourtOutcome court={court} /> : null}
+        {terminal && !court?.outcome && (
           <View style={{ backgroundColor: 'rgba(255,255,255,.08)', borderRadius: 19, marginTop: 16, padding: 16, flexDirection: 'row', gap: 12, alignItems: 'flex-start' }}>
             <Icon name={ticket.status === 'served' ? 'check' : 'bell'} size={22} color={terminal.tone} />
             <Text style={{ flex: 1, fontFamily: font.semibold, fontSize: 13.5, color: 'rgba(255,255,255,.8)', lineHeight: 19 }}>{terminal.note}</Text>
@@ -534,7 +546,7 @@ export default function TicketScreen() {
 
         {/* actions */}
         <View style={{ marginTop: 22, gap: 10 }}>
-          {inService ? (
+          {inService && !court ? (
             <TouchableOpacity
               onPress={() => { haptics.warning(); setConfirmIncomplete(true); }}
               disabled={closing}

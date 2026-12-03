@@ -26,6 +26,8 @@ import NotificationsScreen from '../screens/main/NotificationsScreen';
 import ProfileScreen    from '../screens/main/ProfileScreen';
 import PlanVisitScreen  from '../screens/main/PlanVisitScreen';
 import SessionScreen    from '../screens/main/SessionScreen';
+import CourtCheckInScreen from '../screens/main/CourtCheckInScreen';
+import CourtDateScreen from '../screens/main/CourtDateScreen';
 import HelpScreen       from '../screens/main/HelpScreen';
 import AgencyHelpScreen from '../screens/main/AgencyHelpScreen';
 import DocumentCaptureScreen from '../screens/main/DocumentCaptureScreen';
@@ -70,6 +72,10 @@ export type RootStackParamList = {
   /* A sitting you must hold a place at in advance — only reachable when one is
      actually open, so the app never shows a door that leads nowhere. */
   Session:    { sessionId: string };
+  /** A court: check in with the number on the summons or ticket. */
+  CourtCheckIn: { businessId?: string; businessName?: string } | undefined;
+  /** A court date already set by the court: follow it, see the courtroom and the usual wait. */
+  CourtDate: { businessId: string; businessName?: string };
   Business:   { businessId: string; businessName: string };
   Branch:     { businessId: string; branchId: string; branchName: string };
   Service:    { businessId: string; branchId: string };
@@ -187,6 +193,8 @@ export default function AppNavigator({ onReady }: { onReady?: () => void } = {})
             <Stack.Screen name="Legal"     component={LegalScreen}     />
             <Stack.Screen name="Plan"      component={PlanVisitScreen} />
             <Stack.Screen name="Session"   component={SessionScreen}   />
+            <Stack.Screen name="CourtCheckIn" component={CourtCheckInScreen} />
+            <Stack.Screen name="CourtDate" component={CourtDateScreen} />
       <Stack.Screen name="BusyTimes" component={BusyTimesScreen} />
       <Stack.Screen name="WeekPlanner" component={WeekPlannerScreen} />
       <Stack.Screen name="LineHelper" component={LineHelperScreen} />

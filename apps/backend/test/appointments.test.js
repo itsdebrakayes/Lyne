@@ -65,6 +65,10 @@ test('messages say the times a person can act on', () => {
   assert.match(appointmentMessage('late', '10:30:00', W), /more than 10 minutes after your 10:30 appointment/);
   assert.match(appointmentMessage('on_time', '10:30:00', W), /ahead of walk-in clients/);
   assert.equal(appointmentMessage('on_time', null, W), null);
+  const court = { court: true };
+  assert.equal(appointmentMessage('early', '14:00:00', W, court), 'Matters listed for 2:00 PM can check in from 1:45 PM.');
+  assert.match(appointmentMessage('late', '09:30:00', W, court), /after your 9:30 AM listing/);
+  assert.doesNotMatch(appointmentMessage('on_time', '12:00:00', W, court), /appointment|walk-in/);
 });
 
 test('labels: wall-clock times, wrapping past midnight', () => {

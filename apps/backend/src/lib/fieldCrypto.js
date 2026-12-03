@@ -36,6 +36,9 @@ const SEALED = {
   staff_invites: ['full_name', 'email'],
   queue_tickets: ['guest_name', 'guest_phone', 'guest_dob'],
   session_registrations: ['guest_name', 'guest_phone', 'guest_email'],
+  session_cause_list: ['matter_title'],
+  scheduled_sessions: ['meeting_url'],
+  list_feed_keys: ['secret_sealed'],
 };
 
 /** Per table: sealed column -> the fingerprint column that must be written with it. */

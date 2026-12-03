@@ -31,6 +31,8 @@ export interface ServiceSummary {
   business_name: string;
   name: string;
   description?: string | null;
+  /** A court's courtroom: matters come to it from the list, so it is never joined as a walk-in line. */
+  listed_only?: boolean | number | null;
   /** Letter code on this service's tickets, e.g. TRN in TRN-014. The services
    *  list selects s.*, so it has always been on the wire — it just had no name
    *  here until the kiosk needed to show it. */
@@ -96,6 +98,30 @@ export interface TicketRecord {
   transferred_from_ticket_id?: string | null;
   transferred_from_number?: string | null;
   transferred_from_service?: string | null;
+  /** A court matter: where to go and, once heard, what happened (utils/courtTicket.js). */
+  court?: CourtTicket | null;
+}
+
+export interface CourtTicket {
+  reference: string;
+  room: string;
+  /** "Court No. 9, 2nd Floor, Public Building East" */
+  where: string;
+  presiding: string | null;
+  hearing_type: string | null;
+  hearing_mode: 'in_person' | 'remote' | 'hybrid';
+  matters_ahead: number;
+  /** Only for the ticket's own holder, only for a video sitting, only while it is live. */
+  meeting_url: string | null;
+  outcome: {
+    outcome: 'disposed' | 'continued' | 'adjourned';
+    label: string;
+    reason_label: string | null;
+    next_date: string | null;
+    next_date_label: string | null;
+    next_time_label: string | null;
+    next_where: string | null;
+  } | null;
 }
 
 export interface SavedBusiness {

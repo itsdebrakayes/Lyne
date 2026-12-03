@@ -89,10 +89,28 @@ function shiftLabel(time, minutes) {
   return `${String(Math.floor(total / 60)).padStart(2, '0')}:${String(total % 60).padStart(2, '0')}`;
 }
 
-/** What the person is told, for each outcome. One place, so the words agree. */
-function appointmentMessage(timing, time, { early, late }) {
+/** "14:00" → "2:00 PM". */
+function twelveHour(label) {
+  const match = /^(\d{2}):(\d{2})$/.exec(String(label || ''));
+  if (!match) return label;
+  const h = Number(match[1]);
+  return `${h % 12 || 12}:${match[2]} ${h < 12 ? 'AM' : 'PM'}`;
+}
+
+/**
+ * What the person is told, for each outcome. One place, so the words agree.
+ * A court lists matters for a time; it has no appointments and no walk-ins.
+ */
+function appointmentMessage(timing, time, { early, late }, { court = false } = {}) {
   const slot = slotLabel(time);
   if (!slot) return null;
+  if (court) {
+    const listed = twelveHour(slot);
+    if (timing === 'early') return `Matters listed for ${listed} can check in from ${twelveHour(shiftLabel(time, -early))}.`;
+    if (timing === 'late') return `You are checked in. You arrived more than ${late} minutes after your ${listed} listing, so your matter is called after those already waiting.`;
+    if (timing === 'on_time') return `You are checked in for your ${listed} listing.`;
+    return null;
+  }
   if (timing === 'early') {
     return `Check-in for your ${slot} appointment opens at ${shiftLabel(time, -early)}.`;
   }

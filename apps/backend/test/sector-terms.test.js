@@ -75,6 +75,23 @@ test('withTerms strips the sp_ scaffolding it read from', () => {
   assert.equal(row.id, 'biz-uni-001', 'unrelated columns must survive');
 });
 
+test('a court is run by court titles, everyone else keeps the default ones', () => {
+  const court = universityRow();
+  court.sector = 'judiciary';
+  assert.equal(shapeTerms(court).roles.manager, 'Court Administrator');
+  assert.equal(shapeTerms(court).roles.line_staff, 'Courtroom Clerk');
+  assert.equal(shapeTerms(universityRow()).roles.manager, 'Branch Manager');
+  assert.equal(shapeTerms(null).roles.executive, 'Executive');
+});
+
+test('a court sits, everyone else holds sessions', () => {
+  const court = universityRow();
+  court.sector = 'judiciary';
+  assert.deepEqual(shapeTerms(court).session, { one: 'Sitting', many: 'Sittings' });
+  assert.deepEqual(shapeTerms(universityRow()).session, { one: 'Session', many: 'Sessions' });
+  assert.deepEqual(shapeTerms(null).session, { one: 'Session', many: 'Sessions' });
+});
+
 test('withTerms passes a null row through untouched', () => {
   assert.equal(withTerms(null), null);
 });

@@ -32,6 +32,30 @@ const GOVERNMENT_DEFAULTS = Object.freeze({
   server: { one: 'Officer', many: 'Officers' },
   section: { one: 'Section', many: 'Sections' },
   identifier: { label: 'TRN', hint: 'Nine-digit Tax Registration Number' },
+  roles: { line_staff: 'Line Staff', supervisor: 'Supervisor', manager: 'Branch Manager', executive: 'Executive', kiosk_clerk: 'Kiosk' },
+  session: { one: 'Session', many: 'Sessions' },
+});
+
+/**
+ * Job titles per sector, keyed by the staff role. A court has no branch
+ * manager: the Courts Administration Division runs the courts, a Court
+ * Administrator runs each one, a supervisor runs a registry section, and a
+ * courtroom clerk runs one courtroom (Parish Court Customer Service Charter).
+ * A sector missing here uses the default titles.
+ */
+const ROLE_TITLES = Object.freeze({
+  judiciary: {
+    line_staff: 'Courtroom Clerk',
+    supervisor: 'Registry Supervisor',
+    manager: 'Court Administrator',
+    executive: 'Court Administration Division',
+    kiosk_clerk: 'Information Desk',
+  },
+});
+
+/** What a scheduled day is called. A court sits; everyone else holds a session. */
+const SESSION_WORDS = Object.freeze({
+  judiciary: { one: 'Sitting', many: 'Sittings' },
 });
 
 /**
@@ -81,6 +105,8 @@ function shapeTerms(row) {
     identifier: row.sp_identifier_label
       ? { label: row.sp_identifier_label, hint: row.sp_identifier_hint }
       : null, // null = this sector does not collect an identifier at the desk
+    roles: ROLE_TITLES[row.sector] || GOVERNMENT_DEFAULTS.roles,
+    session: SESSION_WORDS[row.sector] || GOVERNMENT_DEFAULTS.session,
   };
 }
 

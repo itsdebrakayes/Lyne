@@ -18,6 +18,7 @@ import { Shell as QxShell, Head as QxHead, Pills as QxPills, RefreshIcon as QxRe
 import { ExecutiveOverviewQX } from './qx/ExecutiveOverviewQX';
 import { ExecDataProvider, execTab, EXEC_TAB_HEAD } from './qx/ExecTabsQX';
 import { SessionsWorkspace } from '../components/dashboard/SessionsWorkspace';
+import { CourtsTab, COURTS_TAB, courtsHead, withCourtsTab } from '../components/dashboard/CourtsWorkspace';
 import { buildExecData } from './qx/execLiveData';
 import { useSectorTerms } from '../hooks/useSectorTerms';
 
@@ -309,12 +310,12 @@ export default function ExecutiveDashboard() {
       loading={d.firstLoad.loading} failed={d.firstLoad.failed} onRetry={() => d.refreshAll()}
       brand="Lyne"
       brandSub={org}
-      nav={NAV.map((n) => ({ key: n.key, label: n.label, icon: n.icon, group: n.group === 'utility' ? 'Account' : 'Main' }))}
+      nav={withCourtsTab(NAV, terms.sector, COURTS_TAB).map((n) => ({ key: n.key, label: n.key === 'sessions' ? terms.session.many : n.label, icon: n.icon, group: n.group === 'utility' ? 'Account' : 'Main' }))}
       active={tab}
       onNav={setTab}
       notifications={notify.unread}
       notify={notify}
-      account={{ name: d.admin?.name || 'Executive', role: 'Executive', email: d.admin?.staffRecord.email, onSignOut: logout }}
+      account={{ name: d.admin?.name || terms.roles.executive, role: terms.roles.executive, email: d.admin?.staffRecord.email, onSignOut: logout }}
       search={SEARCHABLE[tab] ? { value: q, onChange: setQ, placeholder: SEARCHABLE[tab] } : undefined}
       context={<><MapPin size={13} /><span>{org}</span><b>· {branchCount} Branches</b></>}
       railCard={
@@ -329,17 +330,17 @@ export default function ExecutiveDashboard() {
       onTheme={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
       head={
         <QxHead
-          title={isOverview ? greetingFor(d.admin?.name) : (EXEC_TAB_HEAD[tab]?.title ?? titles[tab]?.[0] ?? '')}
+          title={isOverview ? greetingFor(d.admin?.name) : tab === 'courts' ? courtsHead('executive').title : (EXEC_TAB_HEAD[tab]?.title ?? titles[tab]?.[0] ?? '')}
           sub={isOverview
             ? `Here's how ${org} is running over the last ${windowDays === 1 ? 'day' : `${windowDays} days`}.`
-            : (EXEC_TAB_HEAD[tab]?.sub ?? titles[tab]?.[1] ?? '')}
+            : tab === 'courts' ? courtsHead('executive').sub : (EXEC_TAB_HEAD[tab]?.sub ?? titles[tab]?.[1] ?? '')}
           live={<Freshness at={d.lastUpdatedAt} fetching={d.isFetching} failed={d.hasError} />}
           right={<>
             {/* A session is one fixed DAY — a period pill over it would drive
                 nothing and imply the screen below is a period view. */}
-            {tab !== 'sessions' ? <QxPills value={period} onChange={setPeriod}
+            {!['sessions', 'courts'].includes(tab) ? <QxPills value={period} onChange={setPeriod}
               options={[['today', 'Today'], ['7', '7 Days'], ['14', '14 Days'], ['30', '30 Days'], ['90', '90 Days']]} /> : null}
-            {tab === 'sessions'
+            {['sessions', 'courts'].includes(tab)
               ? <span className="qx-datechip"><CalendarDays size={14} />{new Date().toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'long', year: 'numeric' })}</span>
               : <DateWindowChip window={win} onChange={setAnchor} />}
             <button type="button" className="qx-btn ghost" onClick={() => d.refreshAll()}><QxRefresh size={14} />Update</button>
@@ -373,6 +374,7 @@ export default function ExecutiveDashboard() {
               commitment, and 027 declines to invent a branch row for one). */}
           {tab === 'sessions'
             ? <SessionsWorkspace businessId={d.businessId} canDoor={false} />
+            : tab === 'courts' ? <CourtsTab role="executive" businessId={d.businessId} />
             : execTab(tab, setTab)}
         </ExecDataProvider>
       )}

@@ -77,6 +77,8 @@ router.get('/', async (req, res) => {
     const [rows] = await pool.query(
       `SELECT s.*,
               b.name AS business_name,
+              -- A court's courtroom: matters reach it from the list, never as walk-ins.
+              (b.sector = 'judiciary' AND EXISTS (SELECT 1 FROM scheduled_sessions ss WHERE ss.service_id = s.id)) AS listed_only,
               (SELECT COUNT(*) FROM service_readiness sr
                 WHERE sr.service_id = s.id AND sr.is_active = TRUE) AS readiness_count,
               -- live waiting count for this service across open queues

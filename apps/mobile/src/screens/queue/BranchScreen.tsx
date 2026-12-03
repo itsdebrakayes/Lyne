@@ -13,7 +13,8 @@ import { RootStackParamList } from '../../navigation/AppNavigator';
 import { ErrorCard, SkeletonCard } from '../../components/Feedback';
 import Icon from '../../components/Icon';
 import { Press } from '../../components/Press';
-import { usePlaceWords } from '../../lib/placeWords';
+import { useBusinessSector, usePlaceWords } from '../../lib/placeWords';
+import CourtDoors from '../../components/CourtDoors';
 import { useNow } from '../../lib/timing';
 
 type Params = RouteProp<RootStackParamList, 'Branch'>;
@@ -104,6 +105,10 @@ export default function BranchScreen() {
   const queryClient = useQueryClient();
   const { businessId, branchName } = route.params;
   const words = usePlaceWords(businessId);
+  /* A court sets the date and lists the matter, so its page has no Later, no
+     Book and no courtroom to queue for: only the court's own doors and any
+     walk-in counter it runs, such as the Registry. */
+  const isCourt = useBusinessSector(businessId) === 'judiciary';
 
   // Branch is now local state, not a fixed route param, so it can be swapped
   // in place without unwinding the stack.
@@ -127,7 +132,9 @@ export default function BranchScreen() {
 
   const branch = branchQuery.data;
   const branches = branchesQuery.data || [];
-  const services = servicesQuery.data || [];
+  const services = useMemo(
+    () => (servicesQuery.data || []).filter((s) => !(isCourt && Number(s.listed_only))),
+    [servicesQuery.data, isCourt]);
 
   /* What can be booked at this branch: appointments, Saturday banking, a
      clinic. It is the third answer to "when are you coming?" beside Now and
@@ -230,7 +237,7 @@ export default function BranchScreen() {
             <Icon name="back" size={20} color={colors.ink} />
           </TouchableOpacity>
           <Text style={{ flex: 1, fontFamily: font.extra, fontSize: 22, color: colors.ink, letterSpacing: -0.6 }}>
-            Choose your line
+            {isCourt ? 'At the court' : 'Choose your line'}
           </Text>
           <TouchableOpacity onPress={() => toggleSave.mutate()} disabled={toggleSave.isPending}
             accessibilityRole="button" accessibilityLabel={isSaved ? 'Remove from saved' : 'Save this agency'}
@@ -244,7 +251,7 @@ export default function BranchScreen() {
             twice in two shapes, and choosing in the sheet left the list looking
             unchosen. The list is the choice now; the branch is the context. */}
         <PickerField
-          label="Branch"
+          label={words.locationLabel}
           value={branch?.name || branchName || 'Choose a branch'}
           hint={[branch?.city, closure ? openInfo.label : openInfo.detail].filter(Boolean).join(' · ')}
           onPress={() => setBranchPicker(true)}
@@ -262,42 +269,50 @@ export default function BranchScreen() {
         ) : null}
 
         {/* arriving */}
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 14 }}>
-          <View style={{ backgroundColor: colors.accent, borderRadius: 16, paddingVertical: 10, paddingHorizontal: 15 }}>
-            <Text style={{ fontFamily: font.bold, fontSize: 10.5, color: 'rgba(255,255,255,.75)' }}>ARRIVING</Text>
-            <Text style={{ fontFamily: font.extra, fontSize: 14, color: '#fff', marginTop: 2 }}>Now · {arriveLabel}</Text>
-          </View>
-          <TouchableOpacity
-            activeOpacity={0.85}
-            onPress={() => navigation.navigate('Plan', { businessId, branchId })}
-            accessibilityRole="button" accessibilityLabel="Plan a later visit"
-            style={{ borderWidth: 1.5, borderStyle: 'dashed', borderColor: colors.border, borderRadius: 16, paddingVertical: 10, paddingHorizontal: 15, flexDirection: 'row', alignItems: 'center', gap: 8 }}
-          >
-            <Icon name="clock" size={16} color={colors.muted} />
-            <Text style={{ fontFamily: font.bold, fontSize: 13.5, color: colors.muted }}>Later</Text>
-          </TouchableOpacity>
-          {bookable.length ? (
+        {isCourt ? (
+          <CourtDoors businessId={businessId} businessName={branch?.business_name} style={{ marginTop: 14 }} />
+        ) : (
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 14 }}>
+            <View style={{ backgroundColor: colors.accent, borderRadius: 16, paddingVertical: 10, paddingHorizontal: 15 }}>
+              <Text style={{ fontFamily: font.bold, fontSize: 10.5, color: 'rgba(255,255,255,.75)' }}>ARRIVING</Text>
+              <Text style={{ fontFamily: font.extra, fontSize: 14, color: '#fff', marginTop: 2 }}>Now · {arriveLabel}</Text>
+            </View>
             <TouchableOpacity
               activeOpacity={0.85}
-              onPress={openBooking}
-              accessibilityRole="button" accessibilityLabel="Book an appointment or session"
-              style={{ borderWidth: 1.5, borderColor: colors.accent, borderRadius: 16, paddingVertical: 10, paddingHorizontal: 15, flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: colors.surface }}
+              onPress={() => navigation.navigate('Plan', { businessId, branchId })}
+              accessibilityRole="button" accessibilityLabel="Plan a later visit"
+              style={{ borderWidth: 1.5, borderStyle: 'dashed', borderColor: colors.border, borderRadius: 16, paddingVertical: 10, paddingHorizontal: 15, flexDirection: 'row', alignItems: 'center', gap: 8 }}
             >
-              <Icon name="ticketOutline" size={16} color={colors.accent} />
-              <Text style={{ fontFamily: font.bold, fontSize: 13.5, color: colors.accent }}>Book</Text>
+              <Icon name="clock" size={16} color={colors.muted} />
+              <Text style={{ fontFamily: font.bold, fontSize: 13.5, color: colors.muted }}>Later</Text>
             </TouchableOpacity>
-          ) : null}
-        </View>
+            {bookable.length ? (
+              <TouchableOpacity
+                activeOpacity={0.85}
+                onPress={openBooking}
+                accessibilityRole="button" accessibilityLabel="Book an appointment or session"
+                style={{ borderWidth: 1.5, borderColor: colors.accent, borderRadius: 16, paddingVertical: 10, paddingHorizontal: 15, flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: colors.surface }}
+              >
+                <Icon name="ticketOutline" size={16} color={colors.accent} />
+                <Text style={{ fontFamily: font.bold, fontSize: 13.5, color: colors.accent }}>Book</Text>
+              </TouchableOpacity>
+            ) : null}
+          </View>
+        )}
 
+        {isCourt && !servicesQuery.isLoading && !services.length ? null : (
         <Text style={{ fontFamily: font.extra, fontSize: 17, color: colors.ink, letterSpacing: -0.4, marginTop: 26, marginBottom: 12 }}>
-          {services.length ? `${services.length} ${services.length === 1 ? 'line' : 'lines'}${joinState.allowed ? ' open' : ''}` : 'Lines'}
+          {isCourt
+            ? 'Registry and offices'
+            : services.length ? `${services.length} ${services.length === 1 ? 'line' : 'lines'}${joinState.allowed ? ' open' : ''}` : 'Lines'}
         </Text>
+        )}
 
         {servicesQuery.isLoading && <SkeletonCard height={120} />}
         {!!servicesQuery.error && !servicesQuery.isLoading && (
           <ErrorCard title="Services unavailable" message="This branch's live services could not be loaded." onRetry={() => servicesQuery.refetch()} />
         )}
-        {!servicesQuery.isLoading && !servicesQuery.error && services.length === 0 && (
+        {!isCourt && !servicesQuery.isLoading && !servicesQuery.error && services.length === 0 && (
           <View style={{ backgroundColor: colors.surface, borderRadius: 22, padding: 24, alignItems: 'center', ...shadow.card }}>
             <Icon name="clock" size={28} color={colors.muted} />
             <Text style={{ fontFamily: font.extra, fontSize: 16, color: colors.ink, marginTop: 12 }}>No open lines right now</Text>
@@ -382,15 +397,18 @@ export default function BranchScreen() {
               <Icon name="clock" size={17} color={colors.accent} />
             </View>
             <Text style={{ flex: 1, fontFamily: font.semibold, fontSize: 12.5, color: colors.sub, lineHeight: 17 }}>
-              {joinState.allowed
-                ? <>Leave in <Text style={{ fontFamily: font.extra, color: colors.ink }}>~{leaveIn(selected)} min</Text> to reach the front on time. We&apos;ll remind you once you join.</>
-                : joinState.detail}
+              {!joinState.allowed
+                ? joinState.detail
+                : leaveIn(selected) > 0
+                  ? <>Leave in <Text style={{ fontFamily: font.extra, color: colors.ink }}>~{leaveIn(selected)} min</Text> to reach the front on time. We&apos;ll remind you once you join.</>
+                  : <><Text style={{ fontFamily: font.extra, color: colors.ink }}>Leave now</Text>: the line is short enough that you reach the front about when you arrive.</>}
             </Text>
           </View>
         )}
 
       </ScrollView>
 
+      {isCourt && !services.length ? null : (
       <View style={{
         position: 'absolute', left: 0, right: 0, bottom: 0,
         paddingHorizontal: 20, paddingTop: 12, paddingBottom: 30 + lift,
@@ -405,7 +423,7 @@ export default function BranchScreen() {
           accessibilityLabel={
             !selected ? 'Choose a line first'
               : !joinState.allowed ? `Cannot join — ${joinState.label}`
-              : `See the line for ${selected.name}, about ${svcWait(selected)} minutes`
+              : `See the line for ${selected.name}, ${svcWait(selected) > 0 ? `about ${svcWait(selected)} minutes` : 'no wait'}`
           }
           accessibilityState={{ disabled: !selected || !joinState.allowed }}
         >
@@ -436,7 +454,7 @@ export default function BranchScreen() {
                     why, in the same place it would otherwise say the wait. */}
                 {!selected ? 'Pick one above to continue'
                   : !joinState.allowed ? joinState.detail
-                  : `${selected.name} · about ${svcWait(selected)} min`}
+                  : `${selected.name} · ${svcWait(selected) > 0 ? `about ${svcWait(selected)} min` : 'no wait'}`}
               </Text>
             </View>
             <View style={{
@@ -449,6 +467,7 @@ export default function BranchScreen() {
           </LinearGradient>
         </TouchableOpacity>
       </View>
+      )}
 
       {/* ── pickers ─────────────────────────────────────────────────── */}
       <PickerSheet
