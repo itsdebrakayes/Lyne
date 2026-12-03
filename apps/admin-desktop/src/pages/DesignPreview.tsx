@@ -19,7 +19,7 @@ import {
 import { execTab, EXEC_TAB_HEAD, ExecDataProvider, EXEC_EMPTY, EXEC_FIXTURES } from '@/dashboard/qx/ExecTabsQX';
 import Spotlight, { TOURS } from '@/components/Spotlight';
 import { mgrTab, MGR_TAB_HEAD, MgrDataProvider, MGR_EMPTY, MGR_FIXTURES } from '@/dashboard/qx/MgrTabsQX';
-import { SessionsScreen, SessionsDataProvider, SESSIONS_EMPTY, SESSIONS_FIXTURES } from '@/components/dashboard/SessionsWorkspace';
+import { SessionsPreview, SESSIONS_EMPTY, SESSIONS_FIXTURES } from '@/components/dashboard/SessionsWorkspace';
 import { supTab, SUP_TAB_HEAD, SupDataProvider, SupOverviewQX, SUP_EMPTY, SUP_FIXTURES } from '@/dashboard/qx/SupTabsQX';
 import { lineTab, LINE_TAB_HEAD, LineDataProvider, LineOverviewQX, LINE_EMPTY, LINE_FIXTURES } from '@/dashboard/qx/LineTabsQX';
 
@@ -66,7 +66,7 @@ const EXEC_HEAT = [
 const MGR_NAV: QxNav[] = [
   { key: 'overview', label: 'Overview', icon: LayoutGrid, group: 'Main' },
   { key: 'staff', label: 'Staff & Counters', icon: Users, group: 'Main', badge: 2 },
-  { key: 'services', label: 'Services', icon: Waypoints, group: 'Main' },
+  { key: 'services', label: 'Lines & Tickets', icon: Waypoints, group: 'Main' },
   { key: 'sessions', label: 'Sessions', icon: CalendarClock, group: 'Main' },
   { key: 'busy', label: 'Busy Times', icon: Grid3x3, group: 'Analyse' },
   { key: 'targets', label: 'Targets', icon: Target, group: 'Analyse' },
@@ -242,16 +242,14 @@ export default function DesignPreview() {
           : role === 'manager'
             ? (tab === 'overview' ? <ManagerOverview onNav={setTab} />
               : tab === 'sessions'
-                ? <SessionsDataProvider value={empty ? SESSIONS_EMPTY : SESSIONS_FIXTURES}><SessionsScreen /></SessionsDataProvider>
+                ? <SessionsPreview value={empty ? SESSIONS_EMPTY : SESSIONS_FIXTURES} />
               : <MgrDataProvider value={empty ? MGR_EMPTY : MGR_FIXTURES}>{mgrTab(tab, setTab)}</MgrDataProvider>)
           : role === 'supervisor'
             ? (tab === 'sessions'
               /* canEdit=false, exactly as the live supervisor dashboard passes
                  it: a supervisor checks people in but does not create or close
                  a day. Rendering it here is what keeps the two from drifting. */
-              ? <SessionsDataProvider value={{ ...(empty ? SESSIONS_EMPTY : SESSIONS_FIXTURES), canEdit: false }}>
-                  <SessionsScreen />
-                </SessionsDataProvider>
+              ? <SessionsPreview value={{ ...(empty ? SESSIONS_EMPTY : SESSIONS_FIXTURES), canEdit: false }} />
               : (
               /* Same component the live dashboard renders — the preview used to
                  show an older fixture board, which is exactly the drift this

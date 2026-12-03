@@ -284,13 +284,33 @@ export default function BusinessScreen() {
             </View>
           )}
 
-          {sessions.length > 0 && (
+          {sessions.some((sn) => sn.kind === 'extra_hours') && (
             <View style={{ marginTop: 26 }}>
               <Text style={{ fontFamily: font.extra, fontSize: 17, color: colors.ink, letterSpacing: -0.4 }}>
-                Book &amp; check in
+                Extra opening hours
               </Text>
               <View style={{ gap: 10, marginTop: 12 }}>
-                {sessions.map((sn) => (
+                {sessions.filter((sn) => sn.kind === 'extra_hours').map((sn) => (
+                  <View key={sn.id} style={{ backgroundColor: colors.surface, borderRadius: 20, padding: 14, gap: 4, ...shadow.card }}>
+                    <Text style={{ fontFamily: font.extra, fontSize: 15, color: colors.ink, letterSpacing: -0.3 }}>
+                      {sessionDayLabel(sn.session_date)}, {clockLabel(sn.starts_at)}{sn.ends_at ? ` to ${clockLabel(sn.ends_at)}` : ''}
+                    </Text>
+                    <Text style={{ fontFamily: font.medium, fontSize: 13, lineHeight: 19, color: colors.muted }}>
+                      {sn.description || [sn.location_name, sn.all_services ? 'Every service' : (sn.service_names || []).join(', ')].filter(Boolean).join(' · ')}
+                    </Text>
+                  </View>
+                ))}
+              </View>
+            </View>
+          )}
+
+          {sessions.some((sn) => sn.kind !== 'extra_hours') && (
+            <View style={{ marginTop: 26 }}>
+              <Text style={{ fontFamily: font.extra, fontSize: 17, color: colors.ink, letterSpacing: -0.4 }}>
+                Special days
+              </Text>
+              <View style={{ gap: 10, marginTop: 12 }}>
+                {sessions.filter((sn) => sn.kind !== 'extra_hours').map((sn) => (
                   <TouchableOpacity
                     key={sn.id}
                     activeOpacity={0.85}
@@ -311,7 +331,9 @@ export default function BusinessScreen() {
                       </Text>
                       <Text numberOfLines={1} style={{ fontFamily: font.medium, fontSize: 12.5, color: colors.muted, marginTop: 3 }}>
                         {sessionDayLabel(sn.session_date)} · {clockLabel(sn.starts_at)}
-                        {sn.requires_eligibility ? ' · by booking' : ` · ${sn.places_remaining} places left`}
+                        {sn.kind === 'own_appointments' ? ' · by appointment'
+                          : sn.kind === 'appointments' ? ' · pick a time'
+                            : sn.requires_eligibility ? ' · people on the list' : ` · ${sn.places_remaining} places left`}
                       </Text>
                     </View>
                     <Ionicons name="chevron-forward" size={18} color={colors.chevron} />

@@ -41,6 +41,8 @@ import { fmtN } from '../insights';
 import { replayTour } from '../../hooks/useTour';
 import { buildBranchReportDoc, stripPageMarks, type Edition } from '../branchReportDoc';
 import { ReportDownloadButtons, ReportPreview } from './ReportExport';
+import { LinesTickets } from './LinesTicketsQX';
+import { buildLineTickets, type LineTicket } from './lineTickets';
 
 /* ══════════════════════ window cover ══════════════════════
    A branch with no windows configured is NOT a branch where every window is
@@ -96,6 +98,10 @@ export type MgrTabData = {
   targets: MgrTargetRow[];
   /** Average wait per week, oldest first, for the weekly columns on Targets. */
   waitWeeks?: Array<{ from: string; wait: number; visits: number }>;
+  /** Everyone in the branch's lines today, live and finished, for Lines & Tickets. */
+  tickets?: LineTicket[];
+  /** False until every line's tickets have loaded once. */
+  ticketsLoaded?: boolean;
   faq: Array<{ q: string; a: string }>;
   openFrom: string; openTo: string;
   generatedOn: string;
@@ -183,6 +189,35 @@ const FX_FAQ = [
   { q: 'Someone Took A Ticket And Left. What Happens?', a: 'If they do not answer when called they are recorded as a no-show, and the queue moves on automatically. If they left before being called at all, they are counted as having given up waiting — that figure is on your Overview.' },
 ];
 
+const FX_TICKET_DAY = (hm: string) => `2026-07-28T${hm}:00`;
+const FX_TICKETS: LineTicket[] = buildLineTickets(
+  FX_SERVICES.map((s) => ({ id: s.id, service_id: s.id, service_name: s.name })),
+  ([
+    [['TRN-014', 'in_service', '10:02', 'Damion Richards', 'app', { called_at: '10:24', started_serving_at: '10:25', counter_label: 'W4' }],
+      ['TRN-015', 'called', '10:20', 'Sasha-Kay Pinnock', 'kiosk', { called_at: '10:41', counter_label: 'W5', call_count: 2 }],
+      ['TRN-016', 'waiting', '10:39', 'Kevin Mullings', 'app', { position: 1 }],
+      ['TRN-017', 'waiting', '10:40', 'Andrea Lewin', 'kiosk', { position: 2 }],
+      ['TRN-003', 'served', '08:14', 'Paul Wynter', 'app', { called_at: '08:31', completed_at: '08:44', counter_label: 'W4' }]],
+    [['PAY-021', 'in_service', '09:58', 'Keisha Morgan', 'app', { called_at: '10:39', started_serving_at: '10:40', counter_label: 'W3' }],
+      ['PAY-022', 'called', '10:03', 'Andre Spence', 'kiosk', { called_at: '10:42', counter_label: 'W2' }],
+      ['PAY-024', 'waiting', '10:12', 'Tamara Ellis', 'kiosk', { position: 1, transferred_from_ticket_id: 'enq-7', transferred_from_number: 'ENQ-007' }],
+      ['PAY-023', 'waiting', '10:05', 'Marcia Bailey', 'app', { position: 2 }],
+      ['PAY-009', 'served', '08:40', 'Owen Clarke', 'walk_in', { called_at: '08:52', completed_at: '09:01', counter_label: 'W1' }],
+      ['PAY-011', 'no_show', '09:02', 'Clive Russell', 'kiosk', { called_at: '09:20', completed_at: '09:24', counter_label: 'W2' }]],
+    [['INC-009', 'waiting', '10:24', 'Rajiv Persaud', 'app', { position: 1 }],
+      ['INC-010', 'waiting', '10:38', 'Joy Henry', 'app', { position: 2 }],
+      ['INC-007', 'served', '09:31', 'Grace Allen', 'app', { called_at: '09:49', completed_at: '10:10', counter_label: 'W6' }]],
+    [['GCT-003', 'waiting', '10:36', 'Nadine Coke', 'app', { position: 1, appointment_at: '10:45' }],
+      ['GCT-002', 'left', '09:12', 'Hyacinth Morris', 'app', { completed_at: '09:46' }]],
+    [['ENQ-011', 'in_service', '10:36', 'Winston Barrett', 'kiosk', { called_at: '10:39', started_serving_at: '10:40', counter_label: 'W8' }],
+      ['ENQ-012', 'waiting', '10:41', 'Leroy Gordon', 'walk_in', { position: 1 }]],
+  ] as Array<Array<[string, string, string, string, string, Record<string, unknown>]>>).map((line, li) => line.map(([n, status, joined, name, channel, extra], k) => ({
+    id: `${li}-${k}`, ticket_number: n, status, joined_at: FX_TICKET_DAY(joined), user_name: name, channel,
+    ...Object.fromEntries(Object.entries(extra).map(([key, v]) => [key, /_at$/.test(key) ? FX_TICKET_DAY(String(v)) : v])),
+  }))),
+  new Date(FX_TICKET_DAY('10:43')).getTime(),
+);
+
 /* ══════════════════════ data context ══════════════════════ */
 export const MGR_FIXTURES: MgrTabData = {
   branchName: 'Half Way Tree', org: 'Tax Administration Jamaica', managerName: 'Andre Blake',
@@ -191,6 +226,7 @@ export const MGR_FIXTURES: MgrTabData = {
   waitWeeks: [['2026-06-03', 41], ['2026-06-10', 38], ['2026-06-17', 35], ['2026-06-24', 33],
     ['2026-07-01', 29], ['2026-07-08', 27], ['2026-07-15', 31], ['2026-07-22', 37]]
     .map(([from, wait]) => ({ from: from as string, wait: wait as number, visits: 1240 })),
+  tickets: FX_TICKETS, ticketsLoaded: true,
   generatedOn: '28 July 2026',
   servedToday: 218,
   todayByHour: [12, 26, 41, 58, 54, 33, 47, 29, 14],
@@ -202,6 +238,7 @@ export const MGR_EMPTY: MgrTabData = {
   branchName: 'Your Branch', org: 'Your Organisation', managerName: '—',
   staff: [], services: [], hours: [], svcHeat: [], dow: { labels: [], values: [] },
   targets: [], faq: [], openFrom: '—', openTo: '—', generatedOn: '—',
+  tickets: [], ticketsLoaded: true,
   servedToday: 0, todayByHour: [], yesterdayByHour: [],
   funnel: { joined: 0, called: 0, served: 0, left: 0, typicalLeaveMin: null },
 };
@@ -376,6 +413,15 @@ export function MgrStaffTab() {
 const MSVC_GRID = 'minmax(0,2.2fr) 70px 70px 88px 96px 78px 84px 112px';
 
 export function MgrServicesTab() {
+  const d = useMgr();
+  return (
+    <LinesTickets lines={d.services.map((s) => ({ id: s.id, name: s.name, waiting: s.waiting }))}
+      tickets={d.tickets ?? []} loaded={d.ticketsLoaded ?? true} summary={<MgrLineSummary />} />
+  );
+}
+
+/** How each line did over the selected period: the third view on Lines & Tickets. */
+function MgrLineSummary() {
   const d = useMgr();
   const [view, setView] = useState<'visits' | 'wait' | 'dropoff'>('visits');
   const label = d.windowLabel ?? 'Today';
@@ -1058,7 +1104,7 @@ export function mgrTab(tab: string, onNav: (k: string) => void) {
 
 export const MGR_TAB_HEAD: Record<string, { title: string; sub: string }> = {
   staff: { title: 'Staff & Counters', sub: 'Who is on, who is free, and which window is short' },
-  services: { title: 'Services', sub: 'Where the line is building, and whether it is staffed for it' },
+  services: { title: 'Lines & Tickets', sub: 'Everyone in line right now, who has finished today, and how each line did' },
   busy: { title: 'Busy Times', sub: 'When the pressure lands here, and when cover is free' },
   targets: { title: 'Targets', sub: 'What this branch is held to, and how far off it is' },
   reports: { title: 'Reports', sub: 'A branch pack you can take into a meeting' },

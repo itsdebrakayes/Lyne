@@ -4,6 +4,7 @@ import { RouteProp, useNavigation, useRoute } from '@react-navigation/native';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { LinearGradient } from 'expo-linear-gradient';
 import { colors, font, shadow, initials, statusFromWait, statusMeta, branchOpenInfo, hoursFromBranch, remoteJoinInfo } from '../../lib/theme';
+import { clockLabel, sessionDayLabel } from '../main/SessionScreen';
 import { useNavBarLift, useTopPad } from '../../lib/insets';
 import { useRefresh } from '../../lib/useRefresh';
 import api from '../../lib/apiClient';
@@ -127,12 +128,17 @@ export default function BranchScreen() {
 
   const branch = branchQuery.data;
   const branches = branchesQuery.data || [];
-  const services = servicesQuery.data || [];
+  /* During extra hours that open only some lines, only those lines are offered:
+     the rest are as shut as on any other closed day. */
+  const usualOr = hoursFromBranch(branch);
+  const extraOnly = usualOr.extra && !usualOr.extra.allServices && branchOpenInfo(new Date(), usualOr).extra
+    ? usualOr.extra.serviceIds : null;
+  const services = (servicesQuery.data || []).filter((sv) => !extraOnly || extraOnly.includes(sv.id));
 
   /* What can be booked at this branch: appointments, Saturday banking, a
      clinic. It is the third answer to "when are you coming?" beside Now and
      Later, so it sits with them rather than only on the organisation page. */
-  type Bookable = { id: string; name: string; session_date: string; starts_at?: string | null; branch_id?: string | null; places_remaining?: number; requires_eligibility?: boolean };
+  type Bookable = { id: string; kind?: string; name: string; description?: string | null; session_date: string; starts_at?: string | null; ends_at?: string | null; branch_id?: string | null; places_remaining?: number; requires_eligibility?: boolean };
   const sessionsQuery = useQuery({
     queryKey: ['public-sessions', businessId],
     queryFn: () => api.get<Bookable[]>(`/sessions/public?business_id=${businessId}`, false),
@@ -140,7 +146,10 @@ export default function BranchScreen() {
     staleTime: 2 * 60_000,
     retry: 0,
   });
-  const bookable = (sessionsQuery.data || []).filter((x) => !x.branch_id || x.branch_id === branchId);
+  const here = (sessionsQuery.data || []).filter((x) => !x.branch_id || x.branch_id === branchId);
+  /* Extra hours are news, not something to book: nobody says they are coming. */
+  const extraHours = here.filter((x) => x.kind === 'extra_hours');
+  const bookable = here.filter((x) => x.kind !== 'extra_hours');
   const openBooking = () => {
     if (bookable.length === 1) navigation.navigate('Session', { sessionId: bookable[0].id });
     else setBookPicker(true);
@@ -258,6 +267,22 @@ export default function BranchScreen() {
               {closure.kind === 'outage' ? 'Branch out of service' : 'Branch closed'}
             </Text>
             <Text style={{ fontFamily: font.medium, fontSize: 14, color: colors.ink, lineHeight: 20, marginTop: 5 }}>{openInfo.detail}</Text>
+          </View>
+        ) : null}
+
+        {!closure && extraHours.length ? (
+          <View style={{ backgroundColor: colors.surface, borderRadius: 18, borderWidth: 1, borderColor: colors.accent, padding: 16, marginTop: 12, gap: 5 }}>
+            <Text style={{ fontFamily: font.bold, fontSize: 11, letterSpacing: 0.6, color: colors.accent }}>EXTRA HOURS</Text>
+            {extraHours.slice(0, 2).map((x) => (
+              <View key={x.id} style={{ gap: 3 }}>
+                <Text style={{ fontFamily: font.extra, fontSize: 16, color: colors.ink, letterSpacing: -0.3 }}>
+                  {sessionDayLabel(x.session_date)}, {clockLabel(x.starts_at)}{x.ends_at ? ` to ${clockLabel(x.ends_at)}` : ''}
+                </Text>
+                {x.description ? (
+                  <Text style={{ fontFamily: font.medium, fontSize: 14, color: colors.muted, lineHeight: 20 }}>{x.description}</Text>
+                ) : null}
+              </View>
+            ))}
           </View>
         ) : null}
 
