@@ -27,6 +27,7 @@ import { Seg, Bars, EmptyTab } from './ExecTabsQX';
 import { replayTour } from '../../hooks/useTour';
 import { lower, useSectorTerms } from '@/hooks/useSectorTerms';
 import { CourtClerks } from '../../components/dashboard/CourtClerks';
+import { navLabel } from '../../components/dashboard/courtNav';
 
 /* ══════════════════════ types ══════════════════════ */
 export type SupDesk = {
@@ -312,7 +313,7 @@ export function SupDesksTab() {
 
       {/* ── the desks, every service, full width ── */}
       <Card span={12} title={`Every Desk In This ${w.section.one}`}
-        cap="A desk is only flagged when people are actually waiting for it — an empty desk on a quiet service costs nothing."
+        cap={`A desk is only flagged when people are actually waiting for it — an empty desk on a quiet ${lower(w.service.one)} costs nothing.`}
         tools={<span className="qx-tag">Saved As You Go</span>}>
         <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
           {byService.map(([svc, desks]) => {
@@ -467,7 +468,7 @@ export function SupStaffTab() {
 }
 
 /* ══════════════════════ 3 · BUSY TIMES ══════════════════════ */
-export function SupBusyTab() {
+export function SupBusyTab({ onNav }: { onNav: (k: string) => void }) {
   const w = useSectorTerms();
   const d = useSup();
   const perHour = d.hours.map((_, i) => d.deskHeat.reduce((t, r) => t + (r[i] ?? 0), 0));
@@ -504,7 +505,7 @@ export function SupBusyTab() {
             value={d.window.visitors}
             foot={d.window.visitors > d.window.completed
               ? `${d.window.visitors - d.window.completed} did not finish at a desk`
-              : 'Everyone who joined was served'} />
+              : `Everyone who joined was ${lower(w.served)}`} />
           <Stat span={4} icon={Clock}
             tone={d.window.visitors > 0 && d.window.noShows / d.window.visitors > 0.1 ? 'bad' : 'primary'}
             label={`No-Shows · ${d.window.label}`}
@@ -549,8 +550,8 @@ export function SupBusyTab() {
           title={`Have Every Desk Covered By ${d.hours[peak]}`}
           body={`${d.hours[peak]} is when this ${lower(w.section.one)} is busiest. ${d.hours[quiet]} is the lightest hour, which is when breaks should go so nobody is away at the peak.`}
           stats={[{ label: 'Peak Hour', value: d.hours[peak], dir: 'bad' }, { label: 'Send Breaks', value: d.hours[quiet], dir: 'good' }]}
-          action={{ label: 'Open Desk Assignment', onClick: () => undefined }} />
-        <Card title="Busiest Sections" cap="Visits per day across the shift">
+          action={{ label: `Open ${navLabel('supervisor', w, 'desks', 'Desk Assignment')}`, onClick: () => onNav('desks') }} />
+        <Card title={`Busiest ${w.service.many}`} cap="Visits per day across the shift">
           <Bars items={d.sectionNames.map((n, i) => ({ name: n, value: d.deskHeat[i]?.reduce((t, v) => t + v, 0) || 0 }))} />
         </Card>
       </div>
@@ -628,7 +629,7 @@ export function SupTargetsTab() {
           title={met === d.targets.length ? 'Every Target Met' : 'Desk Cover Is The Usual Cause'}
           body={met === d.targets.length
             ? 'This section is inside every number it is held to.'
-            : 'Wait time in a section almost always traces back to a desk sitting empty at the peak hour rather than to how fast anyone is working.'} />
+            : `Wait time in a ${lower(w.section.one)} almost always traces back to a desk sitting empty at the peak hour rather than to how fast anyone is working.`} />
       </div>
     </div>
   );
@@ -696,7 +697,7 @@ export function supTab(tab: string, onNav: (k: string) => void) {
   switch (tab) {
     case 'desks': return <SupDesksTab />;
     case 'staff': return <SupStaffTab />;
-    case 'busy': return <SupBusyTab />;
+    case 'busy': return <SupBusyTab onNav={onNav} />;
     case 'targets': return <SupTargetsTab />;
     case 'support': return <SupSupportTab />;
     default: return null;

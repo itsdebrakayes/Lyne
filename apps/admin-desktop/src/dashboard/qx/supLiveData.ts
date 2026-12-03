@@ -9,6 +9,7 @@
  */
 import type { SupTabData, SupWindow, SupDesk, SupStaff, SupTargetRow } from './SupTabsQX';
 import { num, titleCase } from '../insights';
+import { GOVERNMENT_TERMS, lower, type SectorTerms } from '@/hooks/useSectorTerms';
 
 /** "8:04 AM" from a timestamp, or a dash when there is genuinely nothing. */
 const onSinceLabel = (signedIn?: unknown, firstActivity?: unknown) => {
@@ -21,6 +22,8 @@ const onSinceLabel = (signedIn?: unknown, firstActivity?: unknown) => {
 };
 
 export type SupLiveInput = {
+  /** The tenant's words; government wording when absent. */
+  terms?: SectorTerms;
   /** e.g. "Aug 2 – August 31, 2026". Absent means the screen is showing today. */
   periodLabel?: string;
   /** The period pills' window, already summed. See SupWindow in SupTabsQX. */
@@ -142,10 +145,12 @@ export function buildSupData(i: SupLiveInput): SupTabData {
     return Math.round(num(cell?.visit_count));
   }));
 
+  const words = i.terms ?? GOVERNMENT_TERMS;
+  const section = lower(words.section.one);
   const targets: SupTargetRow[] = [
-    { key: 'wait', label: 'Average Wait', unit: 'min', now: i.avgWait, target: num(i.target?.target_wait_minutes) || 20, goodWhen: 'down', help: 'From joining this section’s line to being called.' },
-    { key: 'cover', label: 'Desks Covered', unit: '%', now: i.coverPct, target: 80, goodWhen: 'up', help: 'Share of this section’s desks staffed during opening hours.' },
-    { key: 'svc', label: 'Time At The Desk', unit: 'min', now: i.avgService, target: num(i.target?.target_service_minutes) || 20, goodWhen: 'down', help: 'How long a visit takes once the customer is called.' },
+    { key: 'wait', label: 'Average Wait', unit: 'min', now: i.avgWait, target: num(i.target?.target_wait_minutes) || 20, goodWhen: 'down', help: `From joining this ${section}’s line to being called.` },
+    { key: 'cover', label: 'Desks Covered', unit: '%', now: i.coverPct, target: 80, goodWhen: 'up', help: `Share of this ${section}’s desks staffed during opening hours.` },
+    { key: 'svc', label: 'Time At The Desk', unit: 'min', now: i.avgService, target: num(i.target?.target_service_minutes) || 20, goodWhen: 'down', help: `How long a visit takes once the ${lower(words.visitor.one)} is called.` },
   ];
 
   return {
