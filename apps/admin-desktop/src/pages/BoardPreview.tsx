@@ -34,8 +34,7 @@ type Person = { id: string; name: string; state: 'available' | 'break' | 'off'; 
 type Words = {
   board: string; boardSub: string; staff: string; staffMany: string; desk: string; deskMany: string;
   on: string; allChips: string; served: string; section: string; place: string; across: string; byDesk: boolean;
-  /** What an empty desk with people waiting says in its footer. */
-  empty: string;
+  sectionMany: string;
 };
 type Scene = {
   words: Words; target: number; brandSub: string; context: string; account: { name: string; role: string };
@@ -61,7 +60,7 @@ const COURT: Scene = {
     board: 'Division Board', boardSub: 'How your division is covered right now, and how the rest of the court is doing',
     staff: 'Clerk', staffMany: 'Clerks', desk: 'Courtroom', deskMany: 'Courtrooms', on: 'In', allChips: 'All Courtrooms',
     served: 'Dealt With', section: 'Division', place: 'Justice Row Courthouse', across: 'Across The Court', byDesk: true,
-    empty: 'No clerk at the desk',
+    sectionMany: 'Divisions',
   },
   target: 45,
   brandSub: 'Pearson Specter',
@@ -128,7 +127,7 @@ const TAX: Scene = {
     board: 'Section Board', boardSub: 'How your section is covered right now, and how the rest of the branch is doing',
     staff: 'Staff', staffMany: 'Staff', desk: 'Window', deskMany: 'Windows', on: 'On', allChips: 'All Services',
     served: 'Served', section: 'Section', place: 'Half Way Tree', across: 'Across The Branch', byDesk: false,
-    empty: 'Window closed',
+    sectionMany: 'Sections',
   },
   target: 20,
   brandSub: 'Lignum',
@@ -232,7 +231,7 @@ function Board({ scene }: { scene: Scene }) {
   const person = (id: string | null | undefined) => (id ? scene.people.find((p) => p.id === id) || null : null);
   const deskOf = (pid: string) => scene.desks.find((d) => at[d.id] === pid) || null;
   const stateOf = (d: Desk): DeskState => (!at[d.id] ? 'empty' : fresh.has(d.id) ? 'ontrack' : markOf(d, target));
-  const stateLabel = (s: DeskState) => (s === 'empty' ? `No ${w.staff}` : MARK_LABEL[s]);
+  const stateLabel = (s: DeskState) => (s === 'empty' ? 'Empty' : MARK_LABEL[s]);
   const stateColor = (s: DeskState) => (s === 'empty' ? 'var(--c-faint)' : MARK_COLOR[s]);
   const count = (s: DeskState) => scene.desks.filter((d) => stateOf(d) === s).length;
 
@@ -332,196 +331,204 @@ function Board({ scene }: { scene: Scene }) {
   const states: DeskState[] = ['empty', 'overrun', 'behind', 'ontrack'];
 
   return (
-    <div className="bp-wrap">
-      <div className="bp-col">
-        {/* The whole location first, so the section is never read on its own.
-            Built from who is where, so placing someone updates it at once. */}
-        <div className="qx-card bp-syn">
-          <div className="bp-synhead">
-            <span className={`bp-synicon${issues.some((i) => i.bad) ? ' bad' : ''}`}>{issues.length ? <AlertTriangle /> : <CheckCircle2 />}</span>
-            <div className="bp-syntext">
-              <h3>{headline}</h3>
-              <p>{summary}</p>
+    <div className="bp-page">
+      {/* The whole location first, full width, so the section is never read
+          on its own. Built from who is where, so placing someone updates it. */}
+      <div className="qx-card bp-syn">
+        <div className="bp-synhead">
+          <span className={`bp-synicon${issues.some((i) => i.bad) ? ' bad' : ''}`}>{issues.length ? <AlertTriangle /> : <CheckCircle2 />}</span>
+          <div className="bp-syntext">
+            <h3>{headline}</h3>
+            <p>{summary}</p>
+          </div>
+          <div className="bp-synact">
+            {top && top.place && firstFree
+              ? <button type="button" className="qx-btn" onClick={() => place(top.d.id, firstFree.id)}>Put {firstFree.name} {w.on} {top.d.label}</button>
+              : top ? <button type="button" className="qx-btn" onClick={() => focusDesk(top.d)}>Show {top.d.label}</button> : null}
+            <button type="button" className="qx-btn ghost" title="Ask Lyne is part of the chatbot work in the plan"><MessageCircle />Ask Lyne</button>
+          </div>
+        </div>
+        <div className="bp-halves">
+          <div className="bp-half">
+            <div className="bp-eb">Right Now · {w.place}</div>
+            <div className="bp-halftitle">{scene.today.title}<small>{scene.today.note}</small></div>
+            <div className="bp-bigrow">
+              <div className="bp-big"><b>{parts[0].n}</b><small>{parts[0].label}</small></div>
+              <div className="bp-bigbar">
+                <div className="bp-split">
+                  {parts.map((p) => <i key={p.label} style={{ width: `${(p.n / total) * 100}%`, background: p.color }} />)}
+                </div>
+                <div className="bp-chips">
+                  {parts.slice(1).map((p) => <span key={p.label} className="bp-chip">{p.label}<b style={{ background: p.color }}>{p.n}</b></span>)}
+                </div>
+              </div>
             </div>
-            <div className="bp-synact">
-              {top && top.place && firstFree
-                ? <button type="button" className="qx-btn" onClick={() => place(top.d.id, firstFree.id)}>Put {firstFree.name} {w.on} {top.d.label}</button>
-                : top ? <button type="button" className="qx-btn" onClick={() => focusDesk(top.d)}>Show {top.d.label}</button> : null}
-              <button type="button" className="qx-btn ghost" title="Ask Lyne is part of the chatbot work in the plan"><MessageCircle />Ask Lyne</button>
+            <div className="bp-look">
+              {issues.length ? 'Needs A Look' : `Nothing in your ${w.section.toLowerCase()} needs a look.`}
+              {issues.slice(0, 4).map((i) => (
+                <button key={i.d.id} type="button" onClick={() => focusDesk(i.d)}>
+                  <span className="bp-dot" style={{ background: i.bad ? 'var(--c-bad)' : 'var(--c-warn)' }} />{i.d.label}
+                </button>
+              ))}
             </div>
           </div>
-          <div className="bp-halves">
-            <div className="bp-half">
-              <div className="bp-eb">Right Now · {w.place}</div>
-              <div className="bp-halftitle">{scene.today.title}<small>{scene.today.note}</small></div>
-              <div className="bp-split">
-                {parts.map((p) => <i key={p.label} style={{ width: `${(p.n / total) * 100}%`, background: p.color }} />)}
-              </div>
-              <div className="bp-chips">
-                {parts.map((p) => <span key={p.label} className="bp-chip">{p.label}<b style={{ background: p.color }}>{p.n}</b></span>)}
-              </div>
-              <div className="bp-look">
-                {issues.length ? 'Needs A Look' : `Nothing in your ${w.section.toLowerCase()} needs a look.`}
-                {issues.slice(0, 4).map((i) => (
-                  <button key={i.d.id} type="button" onClick={() => focusDesk(i.d)}>
-                    <span className="bp-dot" style={{ background: i.bad ? 'var(--c-bad)' : 'var(--c-warn)' }} />{i.d.label}
-                  </button>
-                ))}
-              </div>
+          <div className="bp-half">
+            <div className="bp-eb">{w.across}</div>
+            <div className="bp-halftitle">
+              {across.filter((a) => a.mark === 'ontrack').length} Of {across.length} {w.sectionMany} On Time
             </div>
-            <div className="bp-half">
-              <div className="bp-eb">{w.across}</div>
-              <div className="bp-nodes">
-                {across.map((a) => {
-                  const Icon = MARK_ICON[a.mark];
+            <div className="bp-nodes">
+              {across.map((a) => {
+                const Icon = MARK_ICON[a.mark];
+                return (
+                  <div key={a.name} className={`bp-node${a.yours ? ' yours' : ''}`}>
+                    <span className={`ic ${a.mark}-tone`}><Icon /></span>
+                    <b>{a.name}{a.yours ? <span className="qx-tag">Yours</span> : null}</b>
+                    <small className={`${a.mark}-text`}>{a.note}</small>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div className="bp-bhead">
+        <h2>{w.deskMany} In Your {w.section}</h2>
+        <p>
+          {scene.desks.length} {w.deskMany.toLowerCase()} · {count('ontrack')} On Track · {count('behind')} Falling Behind · {count('overrun')} Overrun
+          {count('empty') ? ` · ${count('empty')} Empty` : ''}, from each {w.desk.toLowerCase()}'s longest wait against the {target} min target.
+        </p>
+        <div className="bp-split" title={`Overrun past ${Math.round(target * OVERRUN_AT)} min`}>
+          {states.map((s) => <i key={s} style={{ width: `${(count(s) / scene.desks.length) * 100}%`, background: stateColor(s) }} />)}
+        </div>
+      </div>
+
+      <div className="bp-filters">
+        <InlineSearch value={q} onChange={setQ} placeholder={`Search ${w.staffMany} Or ${w.deskMany}…`} />
+        <span className="bp-grow" />
+        <div className="bp-seg" role="group" aria-label="View">
+          <button type="button" className={view === 'grid' ? 'on' : ''} aria-label="Cards" onClick={() => setView('grid')}><LayoutGrid /></button>
+          <button type="button" className={view === 'list' ? 'on' : ''} aria-label="List" onClick={() => setView('list')}><LayoutList /></button>
+        </div>
+        <div className="bp-seg" role="group" aria-label="Status">
+          <button type="button" className={want === 'all' ? 'on' : ''} onClick={() => setWant('all')}>All<small>{scene.desks.length}</small></button>
+          {states.filter((s) => s !== 'empty' || count('empty')).map((s) => (
+            <button key={s} type="button" className={want === s ? 'on' : ''} onClick={() => setWant(s)}>{stateLabel(s)}<small>{count(s)}</small></button>
+          ))}
+        </div>
+        <Select label="Sort" value={sort} onChange={setSort}
+          options={[['status', 'Sort: Status'], ['waiting', 'Sort: Most Waiting'], ['wait', 'Sort: Longest Wait'], ['name', 'Sort: Name']]} />
+      </div>
+
+      {/* Every courtroom (every service elsewhere) on one line: All, one, or several. */}
+      <div className="bp-line" role="group" aria-label={w.allChips}>
+        <button type="button" className={chips.size ? '' : 'on'} onClick={() => setChips(new Set())}>{w.allChips}</button>
+        {groups.map(([g, n]) => (
+          <button key={g} type="button" className={chips.has(g) ? 'on' : ''} aria-pressed={chips.has(g)} onClick={() => toggleChip(g)}>
+            {g}<small>{n} waiting</small>
+          </button>
+        ))}
+      </div>
+
+      {/* The cards and the people side by side, so the panel sits level with what it fills. */}
+      <div className="bp-wrap">
+        <div className="bp-col">
+            {view === 'grid' ? (
+              <div className="bp-cards">
+                {shown.map((d) => {
+                  const who = person(at[d.id]);
+                  if (!who) {
+                    /* Sunken and dashed, like the old board's empty desk: something
+                       is missing here. Red while people wait, grey when nobody does. */
+                    return (
+                      <div key={d.id} className={`bp-emptycard${d.waiting ? ' alert' : ''}${picked || dragging ? ' target' : ''}${over === d.id ? ' dropping' : ''}`}
+                        {...dropProps(d.id)} onClick={() => picked && place(d.id, picked)}
+                        title={`Drag a ${w.staff.toLowerCase()} here, or tap one and then this ${w.desk.toLowerCase()}`}>
+                        <span className="bp-hole" aria-hidden="true" />
+                        <b>Empty {w.desk}</b>
+                        <small>{d.label}{w.byDesk ? '' : ` · ${d.group}`}</small>
+                        {d.waiting
+                          ? <span className="bp-waitpill">{d.waiting} Waiting</span>
+                          : <span className="bp-quiet">Nobody Waiting</span>}
+                      </div>
+                    );
+                  }
+                  const s = stateOf(d) as Mark;
+                  const Icon = MARK_ICON[s];
+                  const cleared = fresh.has(d.id);
                   return (
-                    <div key={a.name} className="bp-node">
-                      <span className={`ic ${a.mark}-tone`}><Icon /></span>
-                      <b>{a.name}</b>
-                      <small className={`m ${a.mark}-tone`}>{MARK_LABEL[a.mark]}</small>
-                      <small>{a.note}</small>
-                      {a.yours ? <span className="qx-tag">Yours</span> : null}
+                    <div key={d.id} className={`qx-card bp-card${over === d.id ? ' dropping' : ''}`} {...dropProps(d.id)}>
+                      <div className="bp-top">
+                        <button type="button" className={`qx-av bp-sq${picked ? ' target' : ''}`} style={avatarStyle(who.name)}
+                          title={picked ? 'Place them here' : `Tap to take ${who.name} off`}
+                          onClick={() => (picked ? place(d.id, picked) : takeOff(d.id))}>{initials(who.name)}</button>
+                        <div className="bp-who">
+                          <b>{who.name}</b>
+                          <small>{d.label} · {w.byDesk ? w.place : d.group}</small>
+                        </div>
+                      </div>
+                      <div className="bp-mid">
+                        <div className="bp-markcol">
+                          <span className={`bp-mark ${s}-tone`}><Icon />{MARK_LABEL[s]}</span>
+                          <small>{d.waiting} waiting</small>
+                        </div>
+                        <Bars values={d.bars} target={target} cleared={cleared} />
+                      </div>
+                      <div className="bp-foot">
+                        {cleared
+                          ? <span className="ok"><CheckCircle2 /><em>Placed just now · {d.waiting ? `${d.waiting} waiting to be called` : 'nobody waiting'}</em></span>
+                          : s !== 'ontrack' && d.problem
+                            ? <span className={s === 'overrun' ? 'bad' : 'warn'}><AlertTriangle /><em>{d.problem}</em></span>
+                            : <span><em>{d.now || '—'}</em></span>}
+                        <span>{w.served} {d.done}{d.listed ? ` of ${d.listed}` : ' today'}</span>
+                      </div>
                     </div>
                   );
                 })}
+                {!shown.length ? <div className="qx-empty">Nothing matches these filters.</div> : null}
               </div>
+            ) : (
+              <div className="qx-card">
+                <Table grid={LIST_GRID} columns={[w.staff, w.desk, 'Status', 'Waiting', 'Longest Wait', w.served]}
+                  items={shown} empty="Nothing matches these filters."
+                  renderRow={(d) => {
+                    const who = person(at[d.id]);
+                    const s = stateOf(d);
+                    return (
+                      <Row key={d.id} grid={LIST_GRID}>
+                        <div className="qx-cellmain">
+                          {who ? <span className="qx-av" style={avatarStyle(who.name)}>{initials(who.name)}</span> : null}
+                          <div className="qx-clip"><b>{who ? who.name : `No ${w.staff}`}</b><small>{w.byDesk ? w.place : d.group}</small></div>
+                        </div>
+                        <div className="qx-clip" style={{ fontSize: 12.5, fontWeight: 700 }}>{d.label}</div>
+                        <div><span className={`bp-mini ${s === 'empty' ? 'empty' : s}-tone`}>{stateLabel(s)}</span></div>
+                        <div className="qx-num">{d.waiting}</div>
+                        <div className="qx-num">{d.bars[d.bars.length - 1]} min</div>
+                        <div className="qx-num">{d.done}{d.listed ? <u> of {d.listed}</u> : null}</div>
+                      </Row>
+                    );
+                  }} />
+              </div>
+            )}
+        </div>
+
+        {/* The people, where the reference has its assistant: small tiles in
+            separate areas, dragged onto a card's square. */}
+        <aside className="bp-aside">
+          {/* One backing card; each group is its own small sunken section in it. */}
+          <div className="qx-card bp-people">
+            <div className="bp-peoplehead">
+              <h3>{w.staffMany}<span className="qx-count">{scene.people.length}</span></h3>
+              <p>Drag someone onto a {w.desk.toLowerCase()}, or tap them and then the {w.desk.toLowerCase()}.</p>
             </div>
+            <Well title="Available" note="Free to place" people={available} render={(p) => tile(p, true, p.note || 'Free now')} />
+            <Well title={`${w.on} A ${w.desk}`} note="Drag to move" people={onDesk} render={(p) => tile(p, true, deskOf(p.id)?.label || '')} />
+            <Well title="On A Break" people={onBreak} render={(p) => tile(p, false, p.note)} />
+            <Well title="Not In Today" people={off} render={(p) => tile(p, false, p.note)} />
           </div>
-        </div>
-
-        <div className="bp-bhead">
-          <h2>{w.deskMany} In Your {w.section}</h2>
-          <p>
-            {scene.desks.length} {w.deskMany.toLowerCase()} · {count('ontrack')} On Track · {count('behind')} Falling Behind · {count('overrun')} Overrun
-            {count('empty') ? ` · ${count('empty')} With No ${w.staff}` : ''}, from each {w.desk.toLowerCase()}'s longest wait to be called against
-            the {target} min target (Overrun past {Math.round(target * OVERRUN_AT)} min).
-          </p>
-          <div className="bp-split">
-            {states.map((s) => <i key={s} style={{ width: `${(count(s) / scene.desks.length) * 100}%`, background: stateColor(s) }} />)}
-          </div>
-        </div>
-
-        <div className="bp-filters">
-          <InlineSearch value={q} onChange={setQ} placeholder={`Search ${w.staffMany} Or ${w.deskMany}…`} />
-          <span className="bp-grow" />
-          <div className="bp-seg" role="group" aria-label="View">
-            <button type="button" className={view === 'grid' ? 'on' : ''} aria-label="Cards" onClick={() => setView('grid')}><LayoutGrid /></button>
-            <button type="button" className={view === 'list' ? 'on' : ''} aria-label="List" onClick={() => setView('list')}><LayoutList /></button>
-          </div>
-          <div className="bp-seg" role="group" aria-label="Status">
-            <button type="button" className={want === 'all' ? 'on' : ''} onClick={() => setWant('all')}>All<small>{scene.desks.length}</small></button>
-            {states.filter((s) => s !== 'empty' || count('empty')).map((s) => (
-              <button key={s} type="button" className={want === s ? 'on' : ''} onClick={() => setWant(s)}>{stateLabel(s)}<small>{count(s)}</small></button>
-            ))}
-          </div>
-          <Select label="Sort" value={sort} onChange={setSort}
-            options={[['status', 'Sort: Status'], ['waiting', 'Sort: Most Waiting'], ['wait', 'Sort: Longest Wait'], ['name', 'Sort: Name']]} />
-        </div>
-
-        {/* Every courtroom (every service elsewhere) on one line: All, one, or several. */}
-        <div className="bp-line" role="group" aria-label={w.allChips}>
-          <button type="button" className={chips.size ? '' : 'on'} onClick={() => setChips(new Set())}>{w.allChips}</button>
-          {groups.map(([g, n]) => (
-            <button key={g} type="button" className={chips.has(g) ? 'on' : ''} aria-pressed={chips.has(g)} onClick={() => toggleChip(g)}>
-              {g}<small>{n} waiting</small>
-            </button>
-          ))}
-        </div>
-
-        {view === 'grid' ? (
-          <div className="bp-cards">
-            {shown.map((d) => {
-              const who = person(at[d.id]);
-              if (!who) {
-                /* Sunken and dashed, like the old board's empty desk: something
-                   is missing here. Red while people wait, grey when nobody does. */
-                return (
-                  <div key={d.id} className={`bp-emptycard${d.waiting ? ' alert' : ''}${picked || dragging ? ' target' : ''}${over === d.id ? ' dropping' : ''}`}
-                    {...dropProps(d.id)} onClick={() => picked && place(d.id, picked)}
-                    title={`Drag a ${w.staff.toLowerCase()} here, or tap one and then this ${w.desk.toLowerCase()}`}>
-                    <span className="bp-hole" aria-hidden="true" />
-                    <b>Empty {w.desk}</b>
-                    <small>{d.label}{w.byDesk ? '' : ` · ${d.group}`}</small>
-                    {d.waiting
-                      ? <span className="bp-waitpill">{d.waiting} Waiting</span>
-                      : <span className="bp-quiet">Nobody Waiting</span>}
-                  </div>
-                );
-              }
-              const s = stateOf(d) as Mark;
-              const Icon = MARK_ICON[s];
-              const cleared = fresh.has(d.id);
-              return (
-                <div key={d.id} className={`qx-card bp-card${over === d.id ? ' dropping' : ''}`} {...dropProps(d.id)}>
-                  <div className="bp-top">
-                    <button type="button" className={`qx-av bp-sq${picked ? ' target' : ''}`} style={avatarStyle(who.name)}
-                      title={picked ? 'Place them here' : `Tap to take ${who.name} off`}
-                      onClick={() => (picked ? place(d.id, picked) : takeOff(d.id))}>{initials(who.name)}</button>
-                    <div className="bp-who">
-                      <b>{who.name}</b>
-                      <small>{d.label} · {w.byDesk ? w.place : d.group}</small>
-                    </div>
-                  </div>
-                  <div className="bp-mid">
-                    <div className="bp-markcol">
-                      <span className={`bp-mark ${s}-tone`}><Icon />{MARK_LABEL[s]}</span>
-                      <small>{d.waiting} waiting</small>
-                    </div>
-                    <Bars values={d.bars} target={target} cleared={cleared} />
-                  </div>
-                  <div className="bp-foot">
-                    {cleared
-                      ? <span className="ok"><CheckCircle2 /><em>Placed just now · {d.waiting ? `${d.waiting} waiting to be called` : 'nobody waiting'}</em></span>
-                      : s !== 'ontrack' && d.problem
-                        ? <span className={s === 'overrun' ? 'bad' : 'warn'}><AlertTriangle /><em>{d.problem}</em></span>
-                        : <span><em>{d.now || '—'}</em></span>}
-                    <span>{w.served} {d.done}{d.listed ? ` of ${d.listed}` : ' today'}</span>
-                  </div>
-                </div>
-              );
-            })}
-            {!shown.length ? <div className="qx-empty">Nothing matches these filters.</div> : null}
-          </div>
-        ) : (
-          <div className="qx-card">
-            <Table grid={LIST_GRID} columns={[w.staff, w.desk, 'Status', 'Waiting', 'Longest Wait', w.served]}
-              items={shown} empty="Nothing matches these filters."
-              renderRow={(d) => {
-                const who = person(at[d.id]);
-                const s = stateOf(d);
-                return (
-                  <Row key={d.id} grid={LIST_GRID}>
-                    <div className="qx-cellmain">
-                      {who ? <span className="qx-av" style={avatarStyle(who.name)}>{initials(who.name)}</span> : null}
-                      <div className="qx-clip"><b>{who ? who.name : `No ${w.staff}`}</b><small>{w.byDesk ? w.place : d.group}</small></div>
-                    </div>
-                    <div className="qx-clip" style={{ fontSize: 12.5, fontWeight: 700 }}>{d.label}</div>
-                    <div><span className={`bp-mini ${s === 'empty' ? 'empty' : s}-tone`}>{stateLabel(s)}</span></div>
-                    <div className="qx-num">{d.waiting}</div>
-                    <div className="qx-num">{d.bars[d.bars.length - 1]} min</div>
-                    <div className="qx-num">{d.done}{d.listed ? <u> of {d.listed}</u> : null}</div>
-                  </Row>
-                );
-              }} />
-          </div>
-        )}
+        </aside>
       </div>
-
-      {/* The people, where the reference has its assistant: small tiles in
-          separate areas, dragged onto a card's square. */}
-      <aside className="bp-aside">
-        {/* One backing card; each group is its own small sunken section in it. */}
-        <div className="qx-card bp-people">
-          <div className="bp-peoplehead">
-            <h3>{w.staffMany}<span className="qx-count">{scene.people.length}</span></h3>
-            <p>Drag someone onto a {w.desk.toLowerCase()}, or tap them and then the {w.desk.toLowerCase()}.</p>
-          </div>
-          <Well title="Available" note="Free to place" people={available} render={(p) => tile(p, true, p.note || 'Free now')} />
-          <Well title={`${w.on} A ${w.desk}`} note="Drag to move" people={onDesk} render={(p) => tile(p, true, deskOf(p.id)?.label || '')} />
-          <Well title="On A Break" people={onBreak} render={(p) => tile(p, false, p.note)} />
-          <Well title="Not In Today" people={off} render={(p) => tile(p, false, p.note)} />
-        </div>
-      </aside>
     </div>
   );
 }
