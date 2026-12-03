@@ -26,6 +26,7 @@ import {
   FileUp, Gavel, Link2, Lock, MapPin, Megaphone, Scale, ShieldCheck, SkipForward, Timer, Users, Video,
 } from 'lucide-react';
 import api from '@/lib/apiClient';
+import { titleCase } from '@/dashboard/insights';
 import { Card, Heatmap, Note, Pills, Select, Stat, Status } from '@/design/ui';
 import { useSectorTerms } from '@/hooks/useSectorTerms';
 import { useNow } from '@/lib/timing';
@@ -187,7 +188,7 @@ function Flags({ flags }: { flags: string[] }) {
 
 function MatterTitle({ m }: { m: Matter }) {
   if (m.restricted) return <span className="ct-restricted"><Lock size={12} />Restricted. Case number only.</span>;
-  return <span className="ct-title">{m.title || 'Title not on the list'}</span>;
+  return <span className="ct-title">{m.title || 'Title Not On The List'}</span>;
 }
 
 function errorText(e: unknown) {
@@ -264,7 +265,7 @@ function FeedDrop({ businessId }: { businessId: string }) {
       </button>
       <input ref={input} type="file" accept=".pdf,.csv,.tsv,.txt" hidden
         onChange={(e) => { const f = e.target.files?.[0]; if (f) upload.mutate(f); e.target.value = ''; }} />
-      {upload.isError ? <Note icon={AlertTriangle} tone="bad" title="The list was not read" body={errorText(upload.error)} /> : null}
+      {upload.isError ? <Note icon={AlertTriangle} tone="bad" title="The List Was Not Read" body={errorText(upload.error)} /> : null}
       {last ? (
         <div className="ct-import">
           <div className="ct-importhead">
@@ -378,11 +379,11 @@ function WeekCheck({ businessId, branchId, canPublish }: { businessId: string; b
                     <b>{s.name}</b>
                     <small>{s.venue_name && s.venue_name !== s.name ? s.venue_name.replace(`${s.name}, `, '') : s.branch_name}</small>
                   </span>
-                  <span className="ct-judge">{s.presiding || <i>Judge not named</i>}</span>
+                  <span className="ct-judge">{s.presiding || <i>Judge Not Named</i>}</span>
                   <span className="ct-count">{s.cause_list_count} <small>matters</small></span>
                   <span className="ct-tags"><ModeTag mode={s.hearing_mode} />{s.status === 'draft' ? <span className="ct-tag dim">Draft</span> : <span className="ct-tag">Published</span>}</span>
                   <button type="button" className={`ct-check${s.checked_at ? ' on' : ''}`}
-                    title={s.checked_at ? `Checked by ${s.checked_by_name || 'a registrar'}` : 'Mark as checked'}
+                    title={s.checked_at ? `Checked by ${s.checked_by_name || 'a registrar'}` : 'Mark As Checked'}
                     onClick={(e) => { e.stopPropagation(); check.mutate({ id: s.id, on: !s.checked_at }); }}>
                     <CheckCircle2 size={15} />{s.checked_at ? 'Checked' : 'Check'}
                   </button>
@@ -432,10 +433,10 @@ function WeekCheck({ businessId, branchId, canPublish }: { businessId: string; b
 
 const OUTCOMES = ['disposed', 'continued', 'adjourned', 'stood_down'] as const;
 const OUTCOME_LOOK: Record<(typeof OUTCOMES)[number], { hint: string; icon: typeof Gavel }> = {
-  disposed: { hint: 'Dealt with today', icon: CheckCircle2 },
-  continued: { hint: 'To its next step', icon: ArrowRight },
-  adjourned: { hint: 'Could not go ahead', icon: CalendarX },
-  stood_down: { hint: 'Later today', icon: Clock },
+  disposed: { hint: 'Dealt With Today', icon: CheckCircle2 },
+  continued: { hint: 'To Its Next Step', icon: ArrowRight },
+  adjourned: { hint: 'Could Not Go Ahead', icon: CalendarX },
+  stood_down: { hint: 'Later Today', icon: Clock },
 };
 
 type Draft = { key: string; outcome: string; reason: string; nextDate: string; nextTime: string; note: string };
@@ -483,7 +484,7 @@ function StageTags({ m }: { m: Matter }) {
 function StageTitle({ m }: { m: Matter }) {
   return m.restricted
     ? <div className="ql-who ct-stagewho"><Lock size={16} />Restricted. Case number only.</div>
-    : <div className="ql-who">{m.title || 'Title not on the list'}</div>;
+    : <div className="ql-who">{m.title || 'Title Not On The List'}</div>;
 }
 
 /* How the hearing ended, on the desk itself: the court's version of the
@@ -525,7 +526,7 @@ function DeskOutcome({ terms, draft, onChange }: { terms: Terms; draft: Draft; o
               <div className="ct-chips">
                 {g.items.map((r) => (
                   <button key={r.value} type="button" className={`ct-chip${draft.reason === r.value ? ' on' : ''}`}
-                    aria-pressed={draft.reason === r.value} onClick={() => onChange({ ...draft, reason: r.value })}>{r.label}</button>
+                    aria-pressed={draft.reason === r.value} onClick={() => onChange({ ...draft, reason: r.value })}>{titleCase(r.label)}</button>
                 ))}
               </div>
             </div>
@@ -624,11 +625,11 @@ function ClerkDesk({ sitting, matters, terms }: { sitting: SittingDetail['sittin
               <span className="qx-av" style={{ background: 'rgba(255,255,255,.14)' }}><Scale size={15} /></span>
               <div style={{ minWidth: 0, flex: 1 }}>
                 <b>{after.reference}</b>
-                <small>{after.restricted ? 'Restricted. Case number only.' : after.title || after.hearing_type || 'Title not on the list'}</small>
+                <small>{after.restricted ? 'Restricted. Case number only.' : after.title || after.hearing_type || 'Title Not On The List'}</small>
               </div>
               {after.waiting_minutes != null ? <span className="w">Here {mins(after.waiting_minutes)}</span> : null}
             </div>
-            <small className="more">{behind ? `${behind} more after them` : 'Last one waiting'}</small>
+            <small className="more">{behind ? `${behind} more after them` : 'Last One Waiting'}</small>
           </div>
         ) : null}
 
@@ -680,7 +681,7 @@ function MatterRow({ m, action }: { m: Matter; action?: ReactNode }) {
       </span>
       <Flags flags={m.flags.filter((f) => f !== 'restricted')} />
       <span className="ct-wait">{m.waiting_minutes !== null ? <><Clock size={12} />{mins(m.waiting_minutes)}</> : m.outcome?.next_date ? `To ${dayName(m.outcome.next_date, 'short')}` : ''}</span>
-      <Status kind={st.kind}>{st.label}{m.outcome?.reason_label && m.standing === 'adjourned' ? `: ${m.outcome.reason_label}` : ''}</Status>
+      <Status kind={st.kind}>{st.label}{m.outcome?.reason_label && m.standing === 'adjourned' ? `: ${titleCase(m.outcome.reason_label)}` : ''}</Status>
       {action || <span />}
     </div>
   );
@@ -747,7 +748,7 @@ function Courtroom({ businessId, branchId, canCall, serviceId }: { businessId: s
         <span style={{ flex: 1 }} />
         {!canCall ? <span className="ct-tag dim"><Eye size={11} />Watching. The {roles.line_staff} calls and records.</span> : null}
       </div>
-      {call.isError ? <div className="s12"><Note icon={AlertTriangle} tone="bad" title="The matter was not called" body={errorText(call.error)} /></div> : null}
+      {call.isError ? <div className="s12"><Note icon={AlertTriangle} tone="bad" title="The Matter Was Not Called" body={errorText(call.error)} /></div> : null}
 
       {canCall && s ? (
         <div className="s12"><ClerkDesk sitting={s} matters={matters} terms={terms.data} /></div>
@@ -821,7 +822,7 @@ function Floor({ businessId, branchId, canFlag }: { businessId: string; branchId
               <ModeTag mode={r.mode} />
             </div>
             <small className="ct-rcwhere">{r.venue ? r.venue.replace(`${r.room}, `, '') : r.branch_name}{r.presiding ? ` · ${r.presiding}` : ''}</small>
-            <div className="ct-rcnow">{r.now_hearing ? <><Gavel size={12} />Hearing {r.now_hearing}</> : <span className="dim">Between matters</span>}</div>
+            <div className="ct-rcnow">{r.now_hearing ? <><Gavel size={12} />Hearing {r.now_hearing}</> : <span className="dim">Between Matters</span>}</div>
             <div className="ct-rcnums">
               <div><b>{r.waiting}</b><small>Waiting</small></div>
               <div className={long ? 'bad' : ''}><b>{mins(r.longest_wait_minutes)}</b><small>Longest Wait</small></div>
@@ -880,7 +881,7 @@ function MatterDetail({ m, sitting, businessId }: { m: Matter; sitting: SittingD
         <div key={a.session_id} className="ct-approw">
           <span className="ct-time">{dayName(a.date, 'short')}</span>
           <span className="ct-mtitle">
-            <b>{a.outcome ? APPEARANCE_STATE[a.outcome.outcome] : APPEARANCE_STATE[a.state] || a.state}{a.outcome?.reason_label ? `: ${a.outcome.reason_label}` : ''}</b>
+            <b>{a.outcome ? APPEARANCE_STATE[a.outcome.outcome] : APPEARANCE_STATE[a.state] || a.state}{a.outcome?.reason_label ? `: ${titleCase(a.outcome.reason_label)}` : ''}</b>
             <small>{[a.room, a.hearing_type, a.outcome?.next_date ? `to ${dayName(a.outcome.next_date, 'short')}` : null].filter(Boolean).join(' · ')}</small>
           </span>
           <span className="ct-people"><Scale size={12} />{a.presiding || '—'}</span>
@@ -925,7 +926,7 @@ function BenchList({ businessId, branchId, canFlag, serviceId, sittingId }: {
     <div className="qx-grid">
       <div className="s12 ct-roombar">
         {choices.length > 1 ? <SittingPicker sittings={choices} value={id} onChange={setChosen} /> : null}
-        {s ? <span className="ct-where"><Scale size={13} />{s.presiding || 'Presiding judge'}</span> : null}
+        {s ? <span className="ct-where"><Scale size={13} />{s.presiding || 'Presiding Judge'}</span> : null}
         {s ? <span className="ct-where"><MapPin size={13} />{s.venue_name || s.name}</span> : null}
         <span style={{ flex: 1 }} />
         <span className="ct-tag"><Lock size={11} />Read Only</span>
@@ -1003,7 +1004,7 @@ function RecordFeedNote({ f }: { f?: RecordFeed }) {
     : `${f.keep_days} ${f.keep_days === 1 ? 'day' : 'days'} after the hearing, once that system has confirmed it has them`;
   const body = `Lyne passes every outcome to the court’s own case system, which stays the record. Lyne erases the case details ${keep}, never before.`;
   if (!f.connected) {
-    return <Note icon={Link2} title="Not yet connected to the court’s case system" body={`${body} Until the connection is made, outcomes wait here${f.waiting ? ` (${f.waiting} now)` : ''}.`} />;
+    return <Note icon={Link2} title="Not Yet Connected To The Court’s Case System" body={`${body} Until the connection is made, outcomes wait here${f.waiting ? ` (${f.waiting} now)` : ''}.`} />;
   }
   const stale = f.oldest_waiting_at && Date.now() - new Date(f.oldest_waiting_at).getTime() > 24 * 3_600_000;
   return (
@@ -1039,10 +1040,10 @@ function CourtroomHistory({ businessId, serviceId }: { businessId: string; servi
       <div className="s12 ct-roombar">
         <Pills value={days} onChange={setDays} options={[['7', '7 Days'], ['14', '14 Days'], ['30', '30 Days']]} />
         <span style={{ flex: 1 }} />
-        <span className="ct-where">{serviceId ? 'Your courtroom' : 'Every courtroom'}</span>
+        <span className="ct-where">{serviceId ? 'Your Courtroom' : 'Every Courtroom'}</span>
       </div>
       <div className="s12"><RecordFeedNote f={feed.data} /></div>
-      {history.isError ? <div className="s12"><Note icon={AlertTriangle} tone="bad" title="The history did not load" body={errorText(history.error)} /></div> : null}
+      {history.isError ? <div className="s12"><Note icon={AlertTriangle} tone="bad" title="The History Did Not Load" body={errorText(history.error)} /></div> : null}
       {!history.isLoading && !byDay.length ? <Card span={12} title="Nothing Yet"><div className="qx-empty">No matter has been dealt with in this period.</div></Card> : null}
       {byDay.map(([day, rows]) => {
         const judges = [...new Set(rows.map((r) => r.judge).filter(Boolean))];
@@ -1055,12 +1056,12 @@ function CourtroomHistory({ businessId, serviceId }: { businessId: string; servi
                 <span className="ct-mtitle">
                   {r.record === 'erased'
                     ? <span className="ct-restricted"><Lock size={12} />Case details are with the court’s system only.</span>
-                    : r.restricted ? <span className="ct-restricted"><Lock size={12} />Restricted. Case number only.</span> : <span className="ct-title">{r.title || 'Title not on the list'}</span>}
+                    : r.restricted ? <span className="ct-restricted"><Lock size={12} />Restricted. Case number only.</span> : <span className="ct-title">{r.title || 'Title Not On The List'}</span>}
                   <small>{[r.hearing_type, r.waited_minutes != null ? `waited ${mins(r.waited_minutes)}` : null, r.record !== 'waiting' || feed.data?.connected ? RECORD_WORD[r.record] : null].filter(Boolean).join(' · ')}</small>
                 </span>
                 <span className="ct-hout">
                   <Status kind={r.outcome === 'adjourned' ? 'soon' : 'closed'}>{r.outcome_label}</Status>
-                  <small>{[r.reason_label, r.next_date ? `to ${dayName(r.next_date, 'short')}` : null].filter(Boolean).join(' · ')}</small>
+                  <small>{[r.reason_label ? titleCase(r.reason_label) : null, r.next_date ? `to ${dayName(r.next_date, 'short')}` : null].filter(Boolean).join(' · ')}</small>
                 </span>
                 <span className="ct-people"><Scale size={12} />{r.judge || '—'}</span>
                 <span className="ct-people"><Users size={12} />{r.clerk || '—'}</span>
@@ -1154,7 +1155,7 @@ function Statistics({ businessId, branchId }: { businessId: string; branchId?: s
         <div className="ct-bars">
           {d?.adjournment_reasons.map((r) => (
             <div key={r.reason} className="ct-barrow">
-              <span>{r.label}</span>
+              <span>{titleCase(r.label)}</span>
               <div className="ct-bar"><i className={r.group === 'attendance' ? 'lead' : ''} style={{ width: `${(r.count / maxReason) * 100}%` }} /></div>
               <b>{r.count}</b>
             </div>
