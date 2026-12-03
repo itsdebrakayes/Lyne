@@ -1,11 +1,13 @@
 /**
- * SessionsWorkspace — the day you had to register for, run from the admin side.
+ * SessionsWorkspace — a day outside the ordinary, run from the admin side.
  *
- * This is the front-of-house half of routes/sessions.js. It has to serve two
- * completely different moments, and the screen changes shape between them:
+ * This is the front-of-house half of routes/sessions.js. There are four kinds
+ * of session (sessionKinds.ts): extra opening hours, appointments the
+ * organisation booked, appointments people book, and a day with limited
+ * places. The screen takes the shape of the kind, and of the moment:
  *
- *   BEFORE THE DAY   set the session up, load the cause list, watch
- *                    registrations climb against a cap that is real
+ *   BEFORE THE DAY   set the session up, load the list, watch people say
+ *                    they're coming against a cap that is real
  *   ON THE DAY       one clerk, a queue of people at a door, and a single
  *                    question repeated four hundred times: "what is your code?"
  *
@@ -31,19 +33,37 @@
 import { createContext, useContext, useMemo, useState, useEffect} from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
-  AlertTriangle, CalendarDays, CheckCircle2, ClipboardList, Clock, FileUp,
-  MapPin, Plus, ShieldCheck, ShieldQuestion, Ticket, UserCheck, Users, X, ChevronDown} from 'lucide-react';
+  AlertTriangle, CalendarDays, CheckCircle2, ClipboardList, Clock, FileUp, ListChecks, Megaphone,
+  MapPin, PanelLeftClose, PanelLeftOpen, Plus, ShieldCheck, ShieldQuestion, Ticket, UserCheck, Users, X, ChevronDown} from 'lucide-react';
 import api from '@/lib/apiClient';
 import { Card, InlineSearch, Note, Row, Stat, Status, Table } from '@/design/ui';
 import { useSectorTerms, lower } from '@/hooks/useSectorTerms';
+import { NewSessionPanel, type Named } from './NewSession';
+import {
+  KIND_COPY, LIST_FILE, LIST_FILE_HINT, howItRuns, joinNames, kindOf, listSummary, parseList,
+  type SessionKind,
+} from './sessionKinds';
 
 /* ══════════════════════ types ══════════════════════ */
 
 export type AdminSession = {
   id: string;
   business_id: string;
+  /** Missing on a session from before migration 056, which was always `places`. */
+  kind?: SessionKind;
   branch_id: string | null;
   service_id: string | null;
+  /** Every service it covers: one, or for extra hours several (none when all_services). */
+  service_ids?: string[];
+  service_names?: string[];
+  all_services?: boolean;
+  /** Appointments people book: how long each takes, and how many people at each time. */
+  slot_minutes?: number | null;
+  per_slot?: number | null;
+  /** Extra hours: the first day the app shows the notice. */
+  announce_from?: string | null;
+  registration_opens_at?: string | null;
+  registration_closes_at?: string | null;
   name: string;
   description?: string | null;
   session_date: string;          // 'YYYY-MM-DD' — a calendar date, never an instant
@@ -149,9 +169,30 @@ const STATUS_KIND: Record<AdminSession['status'], 'open' | 'busy' | 'soon' | 'cl
   closed: 'soon', completed: 'closed', cancelled: 'closed',
 };
 const STATUS_WORD: Record<AdminSession['status'], string> = {
-  draft: 'Draft', open: 'Open For Registration', in_progress: 'Running Now',
-  closed: 'Registration Closed', completed: 'Finished', cancelled: 'Cancelled',
+  draft: 'Draft', open: 'Open', in_progress: 'Running Now',
+  closed: 'Not Taking Names', completed: 'Finished', cancelled: 'Cancelled',
 };
+
+/** The status in the words of the kind: extra hours are announced, not open for names. */
+function statusWord(s: AdminSession): string {
+  const kind = kindOf(s);
+  if (kind === 'extra_hours') {
+    if (s.status === 'open') return 'Announced';
+    if (s.status === 'cancelled') return 'Called Off';
+  }
+  if (kind === 'appointments' && s.status === 'open') return 'Open For Booking';
+  return STATUS_WORD[s.status];
+}
+
+/** One line on what the session holds, for the list beside it. */
+function holdsLine(s: AdminSession): string {
+  const kind = kindOf(s);
+  if (kind === 'extra_hours') {
+    return s.all_services ? 'Every line' : `${s.service_names?.length || 0} ${s.service_names?.length === 1 ? 'line' : 'lines'}`;
+  }
+  if (kind === 'own_appointments') return `${s.cause_list_count} booked`;
+  return `${s.registered_count} of ${s.capacity}`;
+}
 
 /* ══════════════════════ check-in ══════════════════════ */
 
@@ -399,13 +440,13 @@ function CheckInPanel({ sessionId, onDone }: { sessionId: string; onDone: () => 
   );
 }
 
-/* ══════════════════════ registration ══════════════════════ */
+/* ══════════════════════ saying they're coming ══════════════════════ */
 
 /**
- * The supervisor's and manager's control: is this session still taking places?
- * Closing stops new registrations anywhere (app, web, door) and leaves everyone
- * already registered untouched. Checking people in is the desk's job, so it is
- * not offered here.
+ * The supervisor's and manager's control: can people still say they're coming?
+ * Closing stops new names anywhere (app, web, door) and leaves everyone already
+ * expected untouched. Checking people in is the desk's job, so it is not
+ * offered here.
  */
 function RegistrationPanel({ session, onDone }: { session: AdminSession; onDone: () => void }) {
   const terms = useSectorTerms();
@@ -415,20 +456,23 @@ function RegistrationPanel({ session, onDone }: { session: AdminSession; onDone:
   });
   const open = session.status === 'open';
   const closed = session.status === 'closed' || session.status === 'draft';
-  const full = session.places_remaining <= 0;
+  const capped = kindOf(session) !== 'own_appointments';
+  const full = capped && session.places_remaining <= 0;
+  const booking = kindOf(session) === 'appointments';
 
   return (
-    <Card title="Registration" cap={open ? 'Taking places now' : closed ? 'Not taking places' : STATUS_WORD[session.status]}>
+    <Card title={booking ? 'Booking' : 'Saying They’re Coming'}
+      cap={open ? (booking ? 'People can book a time now' : 'People can say they’re coming now') : closed ? 'Not taking names' : statusWord(session)}>
       {open || closed ? (
         <>
           <Note
             icon={open ? Users : ShieldCheck}
             title={open
-              ? (full ? 'Open, But Full' : `Open · ${session.places_remaining} Places Left`)
-              : 'Closed To New Registrations'}
+              ? (full ? 'Open, But Full' : capped ? `Open · ${session.places_remaining} ${booking ? 'Appointments' : 'Places'} Left` : 'Open')
+              : 'Closed To New Names'}
             body={open
-              ? `${terms.visitor.many} can still take a place in the app, on the web or at the door. Close it when the day is full enough or the deadline has passed.`
-              : `Nobody new can register. The ${session.registered_count} already booked keep their places and check in on the day as normal.`}
+              ? `${terms.visitor.many} can still ${booking ? 'book a time' : 'say they’re coming'} in the app, on the web or at the door. Close it when the day is full enough or the deadline has passed.`
+              : `Nobody new can ${booking ? 'book' : 'say they’re coming'}. The ${session.registered_count} already expected keep their places and check in on the day as normal.`}
           />
           <button
             type="button"
@@ -437,7 +481,7 @@ function RegistrationPanel({ session, onDone }: { session: AdminSession; onDone:
             disabled={toggle.isPending}
             onClick={() => toggle.mutate(!open)}
           >
-            {toggle.isPending ? 'Saving…' : open ? 'Close Registration' : 'Reopen Registration'}
+            {toggle.isPending ? 'Saving…' : open ? 'Stop Taking Names' : session.status === 'draft' ? 'Open It Up' : 'Take Names Again'}
           </button>
           {toggle.error ? (
             <div style={{ marginTop: 10 }}>
@@ -450,7 +494,7 @@ function RegistrationPanel({ session, onDone }: { session: AdminSession; onDone:
           icon={Clock}
           title={session.status === 'in_progress' ? 'Running Now' : session.status === 'completed' ? 'This Session Has Finished' : 'Cancelled'}
           body={session.status === 'in_progress'
-            ? `Check-in has started, so registration is closed. The desks are checking ${lower(terms.visitor.many)} in as they arrive.`
+            ? `Check-in has started, so no new names are taken. The desks are checking ${lower(terms.visitor.many)} in as they arrive.`
             : 'The record below is what happened.'}
         />
       )}
@@ -458,13 +502,13 @@ function RegistrationPanel({ session, onDone }: { session: AdminSession; onDone:
   );
 }
 
-/* ══════════════════════ register at the door ══════════════════════ */
+/* ══════════════════════ add someone at the door ══════════════════════ */
 
 /**
  * Not a convenience feature. A court cannot exclude somebody without a
  * smartphone from a court date their summons names, so this path is the
  * difference between a lawful process and an unlawful one — which is also why
- * staff may register a person the eligibility gate refused, and why the API
+ * staff may add a person the eligibility gate refused, and why the API
  * records that as unverified rather than laundering it into a clean row.
  */
 function DoorRegisterPanel({ session, onDone }: { session: AdminSession; onDone: () => void }) {
@@ -496,15 +540,15 @@ function DoorRegisterPanel({ session, onDone }: { session: AdminSession; onDone:
   if (!open) {
     return (
       <button type="button" className="qx-btn ghost" onClick={() => setOpen(true)}>
-        <Plus size={14} />Register Someone At The Door
+        <Plus size={14} />Add Someone At The Door
       </button>
     );
   }
 
   return (
     <Card
-      title="Register At The Door"
-      cap={`For a ${lower(terms.visitor.one)} who did not register in advance`}
+      title="Add Someone At The Door"
+      cap={`For a ${lower(terms.visitor.one)} who didn’t say they were coming`}
       tools={<button type="button" className="qx-btn ghost" onClick={() => { setOpen(false); setIssued(null); }}><X size={14} />Close</button>}
     >
       <div className="qx-fieldrow">
@@ -539,12 +583,12 @@ function DoorRegisterPanel({ session, onDone }: { session: AdminSession; onDone:
         disabled={!form.reference.trim() || register.isPending}
         onClick={() => register.mutate()}
       >
-        <Plus size={14} />{register.isPending ? 'Registering…' : 'Register And Issue A Code'}
+        <Plus size={14} />{register.isPending ? 'Adding…' : 'Add Them And Issue A Code'}
       </button>
 
       {register.isError ? (
         <div style={{ marginTop: 11 }}>
-          <Note icon={AlertTriangle} tone="bad" title="Not Registered" body={humanError((register.error as Error).message)} />
+          <Note icon={AlertTriangle} tone="bad" title="Not Added" body={humanError((register.error as Error).message)} />
         </div>
       ) : null}
 
@@ -554,7 +598,7 @@ function DoorRegisterPanel({ session, onDone }: { session: AdminSession; onDone:
           <b>{issued.code}</b>
           <p>
             {issued.overridden
-              ? 'This person was not on today’s list. They are registered as unverified — check their paperwork.'
+              ? 'This person was not on today’s list. They are added as not checked, so look at their paperwork.'
               : 'Give them this code, then check them in with it.'}
           </p>
         </div>
@@ -563,239 +607,159 @@ function DoorRegisterPanel({ session, onDone }: { session: AdminSession; onDone:
   );
 }
 
-/* ══════════════════════ cause list ══════════════════════ */
+/* ══════════════════════ who can come ══════════════════════ */
 
 /**
- * Tier 2 of the traffic-court design: the organisation exports the list it
- * already produces and we match against it, pasted or chosen as a CSV/TSV/text
- * file. Both land in the same box, so staff see what was read before loading.
- *
- * The parser is forgiving on separators because we are reading somebody else's
- * export, not a format we specified.
+ * The organisation's own list: a court's cause list, a pension office's
+ * bookings, an amnesty list, exported from whatever it already uses and pasted
+ * or chosen as a CSV. For appointments it booked, the list is the session; for
+ * the other kinds it limits who can say they're coming, and marks each person
+ * as checked against it.
  */
-function CauseListPanel({ session, onDone }: { session: AdminSession; onDone: () => void }) {
-  const terms = useSectorTerms();
+function WhoCanComeCard({ session, canEdit, onDone }: { session: AdminSession; canEdit: boolean; onDone: () => void }) {
+  const kind = kindOf(session);
+  const booked = kind === 'own_appointments';
   const [open, setOpen] = useState(false);
   const [raw, setRaw] = useState('');
   const [replace, setReplace] = useState(true);
-
   const [fileError, setFileError] = useState('');
+  const entries = useMemo(() => parseList(raw), [raw]);
+  const count = session.cause_list_count;
+
   const chooseFile = async (file: File | undefined) => {
     setFileError('');
     if (!file) return;
-    if (!/\.(csv|tsv|txt)$/i.test(file.name)) {
-      setFileError('Choose a .csv, .tsv or .txt file. From Excel, use File → Save As → CSV.');
-      return;
-    }
+    if (!LIST_FILE.test(file.name)) { setFileError(LIST_FILE_HINT); return; }
     setRaw(await file.text());
   };
-
-  const entries = useMemo(() => raw
-    .split(/\r?\n/)
-    .map((line) => line.trim())
-    .filter(Boolean)
-    /* An export's column-heading row names the columns and carries no digits. */
-    .filter((line, i) => !(i === 0 && !/\d/.test(line) && /reference|ref\b|ticket|surname|name/i.test(line)))
-    .map((line) => {
-      const parts = line.split(/\t|,|;|\s{2,}/).map((p) => p.trim()).filter(Boolean);
-      /* A column that reads as a time is the appointment (migration 042), from
-         wherever it sits, so a booking export can be pasted as it comes. */
-      const timeAt = parts.findIndex((p, i) => i > 0 && /^\d{1,2}:\d{2}$/.test(p));
-      const time = timeAt > 0 ? parts.splice(timeAt, 1)[0].padStart(5, '0') : undefined;
-      return { reference: parts[0], surname: parts[1] || undefined, division: parts[2] || undefined, time };
-    })
-    .filter((e) => e.reference), [raw]);
 
   const load = useMutation({
     mutationFn: () => api.post<{ imported: number; skipped: Array<{ reference: string; reason: string }>; cause_list_count: number }>(
       `/sessions/${session.id}/cause-list`,
       { entries, replace },
     ),
-    onSuccess: () => { setRaw(''); onDone(); },
+    onSuccess: () => { setRaw(''); setOpen(false); onDone(); },
   });
 
-  if (!open) {
-    return (
-      <button type="button" className="qx-btn ghost" onClick={() => setOpen(true)}>
-        <FileUp size={14} />{session.cause_list_count ? 'Replace The List' : 'Load Today’s List'}
-      </button>
-    );
-  }
+  const cap = booked
+    ? 'The appointments you booked. Each person checks in with the reference on it.'
+    : session.requires_eligibility
+      ? `Only people on this list can say they’re coming${session.second_factor === 'surname' ? ', and they give their surname too' : ''}.`
+      : 'Anyone can come. Load a list to check people against it.';
 
   return (
-    <Card
-      title="Load The List"
-      cap={`One ${lower(terms.visitor.one).replace(/s$/, '')} per line: reference, surname, ${lower(terms.section.one)}, and a time such as 10:30 if they have an appointment`}
-      tools={<button type="button" className="qx-btn ghost" onClick={() => setOpen(false)}><X size={14} />Close</button>}
-    >
-      <textarea
-        className="qx-textarea"
-        value={raw}
-        onChange={(e) => setRaw(e.target.value)}
-        rows={9}
-        spellCheck={false}
-        placeholder={'TKT-040013, Wright, Court 3\nTKT-040026, Campbell, Court 3\nTKT-040039, Brown, Court 1'}
-        aria-label="Paste the list"
-      />
-      <label className="qx-btn ghost" style={{ marginTop: 8, display: 'inline-flex', cursor: 'pointer' }}>
-        <FileUp size={14} />Choose A File
-        <input type="file" accept=".csv,.tsv,.txt,text/csv,text/plain" hidden
-          onChange={(e) => { void chooseFile(e.target.files?.[0]); e.target.value = ''; }} />
-      </label>
-      {fileError ? <p className="qx-hint" role="alert">{fileError}</p> : null}
-      {/* Says what it read back before anything is committed — a court that
-          pastes 400 lines needs to see 400 before pressing the button, not
-          discover afterwards that a stray header row cost them three. */}
-      <p className="qx-hint">
-        {entries.length
-          ? `Read ${entries.length} ${entries.length === 1 ? 'entry' : 'entries'}${entries.some((e) => e.time) ? `, ${entries.filter((e) => e.time).length} with an appointment time. Check-in opens ${session.appointment_window?.early ?? 15} minutes before each time and the slot is held ${session.appointment_window?.late ?? 10} minutes after` : ''}. Separate columns with a comma, a tab, or two spaces.`
-          : 'Paste the list above or choose a CSV file. Commas, tabs and two-space columns all work.'}
-      </p>
-
-      <label className="qx-checkline">
-        <input type="checkbox" checked={replace} onChange={(e) => setReplace(e.target.checked)} />
-        <span>Replace the list already loaded ({session.cause_list_count} {session.cause_list_count === 1 ? 'entry' : 'entries'})</span>
-      </label>
-
-      <button type="button" className="qx-btn" style={{ marginTop: 12 }}
-        disabled={!entries.length || load.isPending} onClick={() => load.mutate()}>
-        <FileUp size={14} />{load.isPending ? 'Loading…' : `Load ${entries.length || ''} ${entries.length === 1 ? 'Entry' : 'Entries'}`.trim()}
-      </button>
-
-      {load.isError ? (
-        <div style={{ marginTop: 11 }}>
-          <Note icon={AlertTriangle} tone="bad" title="Not Loaded" body={humanError((load.error as Error).message)} />
-        </div>
+    <Card title={<>Who Can Come<span className="qx-count">{count}</span></>} cap={cap}
+      tools={canEdit && open ? (
+        <button type="button" className="qx-btn ghost" onClick={() => setOpen(false)}><X size={14} />Close</button>
+      ) : null}>
+      {!open ? (
+        count ? (
+          <div className="qx-setrow">
+            <div><b>On The List</b><small>{booked ? 'Checked in by reference or code when they arrive.' : 'Checked against when somebody says they’re coming.'}</small></div>
+            <span className="qx-tag">{count} {count === 1 ? 'person' : 'people'}</span>
+          </div>
+        ) : booked || session.requires_eligibility ? (
+          <Note icon={AlertTriangle} tone="warn" title="No List Loaded Yet"
+            body={booked ? 'Nobody can check in until your list of appointments is loaded.' : 'Load it before people start saying they’re coming, so each one can be checked against it.'} />
+        ) : (
+          <p className="qx-hint" style={{ marginTop: 0 }}>No list. Everyone who says they’re coming is shown as not checked against one.</p>
+        )
       ) : null}
-
-      {load.isSuccess ? (
+      {canEdit && !open ? (
+        <button type="button" className="qx-btn ghost" style={{ marginTop: 12 }} onClick={() => setOpen(true)}>
+          <FileUp size={14} />{count ? 'Replace The List' : 'Load The List'}
+        </button>
+      ) : null}
+      {open ? (
+        <>
+          <textarea className="qx-textarea" value={raw} onChange={(e) => setRaw(e.target.value)} rows={8} spellCheck={false}
+            placeholder={booked ? 'PEN-20391, Ivy Lawrence, 10:00\nPEN-20412, Calvin Douglas, 10:00' : 'TKT-040013, Wright, Court 3\nTKT-040026, Campbell, Court 3'}
+            aria-label="Paste the list" />
+          <label className="qx-btn ghost" style={{ marginTop: 8, display: 'inline-flex', cursor: 'pointer' }}>
+            <FileUp size={14} />Choose A File
+            <input type="file" accept=".csv,.tsv,.txt,text/csv,text/plain" hidden
+              onChange={(e) => { void chooseFile(e.target.files?.[0]); e.target.value = ''; }} />
+          </label>
+          {fileError ? <p className="qx-hint" role="alert">{fileError}</p> : null}
+          <p className="qx-hint">
+            {listSummary(entries)}
+            {entries.some((e) => e.time)
+              ? ` Check-in opens ${session.appointment_window?.early ?? 15} minutes before each time and the time is held ${session.appointment_window?.late ?? 10} minutes after.`
+              : ''}
+          </p>
+          {count ? (
+            <label className="qx-checkline">
+              <input type="checkbox" checked={replace} onChange={(e) => setReplace(e.target.checked)} />
+              <span>Replace the {count} already on the list</span>
+            </label>
+          ) : null}
+          <button type="button" className="qx-btn" style={{ marginTop: 12 }}
+            disabled={!entries.length || load.isPending} onClick={() => load.mutate()}>
+            <FileUp size={14} />{load.isPending ? 'Loading…' : `Load ${entries.length || ''} ${entries.length === 1 ? 'Person' : 'People'}`.replace('  ', ' ')}
+          </button>
+          {load.isError ? (
+            <div style={{ marginTop: 11 }}>
+              <Note icon={AlertTriangle} tone="bad" title="Not Loaded" body={humanError((load.error as Error).message)} />
+            </div>
+          ) : null}
+        </>
+      ) : null}
+      {load.isSuccess && !open ? (
         <div style={{ marginTop: 11 }}>
-          <Note
-            icon={CheckCircle2}
-            title={`${load.data.cause_list_count} On The List`}
+          <Note icon={CheckCircle2} title={`${load.data.cause_list_count} On The List`}
             body={load.data.skipped.length
               ? `${load.data.imported} loaded. ${load.data.skipped.length} skipped: ${load.data.skipped.slice(0, 3).map((s) => `${s.reference} (${s.reason})`).join(', ')}${load.data.skipped.length > 3 ? '…' : ''}`
-              : `${load.data.imported} loaded. Registrations will now be checked against it.`}
-          />
+              : `${load.data.imported} loaded.`} />
         </div>
       ) : null}
     </Card>
   );
 }
 
-/* ══════════════════════ create ══════════════════════ */
+/* ══════════════════════ extra hours ══════════════════════ */
 
-function CreateSessionPanel({ businessId, branchId, onCreated, onCancel }: {
-  businessId: string; branchId?: string | null;
-  onCreated: (id: string) => void; onCancel: () => void;
-}) {
-  const terms = useSectorTerms();
-  const [form, setForm] = useState({
-    name: '', session_date: todayISO(), starts_at: '09:00', ends_at: '16:00',
-    capacity: '200', arrive_minutes_before: '30',
-    requires_eligibility: false, second_factor: 'none' as 'none' | 'surname',
+/**
+ * Extra hours have nobody to expect and nothing to check in, so the only thing
+ * to run is the notice: what it says, from when the app shows it, and taking it
+ * back if the opening is called off.
+ */
+function NoticeCard({ session, canEdit, onDone }: { session: AdminSession; canEdit: boolean; onDone: () => void }) {
+  const [confirm, setConfirm] = useState(false);
+  const status = useMutation({
+    mutationFn: (to: 'open' | 'cancelled') => api.put<AdminSession>(`/sessions/${session.id}`, { status: to }),
+    onSuccess: () => { setConfirm(false); onDone(); },
   });
-
-  const services = useQuery({
-    queryKey: ['sessions-services', businessId, branchId],
-    queryFn: () => api.get<Array<{ id: string; name: string }>>(
-      `/services?business_id=${businessId}${branchId ? `&branch_id=${branchId}` : ''}`,
-    ),
-    enabled: Boolean(businessId),
-  });
-  const [serviceId, setServiceId] = useState('');
-
-  const create = useMutation({
-    mutationFn: () => api.post<AdminSession>('/sessions', {
-      business_id: businessId,
-      branch_id: branchId || undefined,
-      service_id: serviceId || undefined,
-      name: form.name.trim(),
-      session_date: form.session_date,
-      starts_at: form.starts_at,
-      ends_at: form.ends_at || undefined,
-      capacity: Number(form.capacity) || 1,
-      requires_eligibility: form.requires_eligibility,
-      second_factor: form.second_factor,
-      arrive_minutes_before: Number(form.arrive_minutes_before) || undefined,
-      status: 'open',
-    }),
-    onSuccess: (created) => onCreated(created.id),
-  });
-
+  const shows = session.announce_from ? dayLabel(session.announce_from) : null;
+  const live = session.status === 'open' || session.status === 'in_progress';
   return (
-    <Card
-      span={12}
-      title="New Session"
-      cap={`A capped day people register for in advance, then check in on arrival`}
-      tools={<button type="button" className="qx-btn ghost" onClick={onCancel}><X size={14} />Cancel</button>}
-    >
-      <div className="qx-fieldrow wide">
-        <label style={{ gridColumn: 'span 2' }}>
-          <span>What Is It Called</span>
-          <input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })}
-            placeholder="Saturday Traffic Ticket Sitting" />
-        </label>
-        <label>
-          <span>Date</span>
-          <input type="date" value={form.session_date} onChange={(e) => setForm({ ...form, session_date: e.target.value })} />
-        </label>
-        <label>
-          <span>Starts</span>
-          <input type="time" value={form.starts_at} onChange={(e) => setForm({ ...form, starts_at: e.target.value })} />
-        </label>
-        <label>
-          <span>Ends <small>Optional</small></span>
-          <input type="time" value={form.ends_at} onChange={(e) => setForm({ ...form, ends_at: e.target.value })} />
-        </label>
-        <label>
-          <span>How Many People Can Be Seen</span>
-          <input type="number" min={1} value={form.capacity} onChange={(e) => setForm({ ...form, capacity: e.target.value })} />
-        </label>
-        <label>
-          <span>Arrive Early By <small>Minutes</small></span>
-          <input type="number" min={0} value={form.arrive_minutes_before}
-            onChange={(e) => setForm({ ...form, arrive_minutes_before: e.target.value })} />
-        </label>
-        <label>
-          <span>Which Line They Join</span>
-          <select value={serviceId} onChange={(e) => setServiceId(e.target.value)}>
-            <option value="">Choose a {lower(terms.service.one)}…</option>
-            {(services.data || []).map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
-          </select>
-        </label>
-      </div>
-
-      {/* Checking in has to put a person in an actual line. Saying so at the
-          point of choosing beats a check-in failing on the morning. */}
-      {!serviceId ? (
+    <Card title="The Notice" cap={session.status === 'draft' ? 'Not shown to anyone yet' : live
+      ? (shows && session.announce_from! > todayISO() ? `Shows in the app from ${shows}` : 'Showing in the app now')
+      : statusWord(session)}>
+      <p className="qx-ns-notice">{session.description || 'No notice written. People see only the times and the services.'}</p>
+      {canEdit && session.status === 'draft' ? (
+        <button type="button" className="qx-btn" style={{ marginTop: 12 }} disabled={status.isPending}
+          onClick={() => status.mutate('open')}>{status.isPending ? 'Saving…' : 'Announce The Extra Hours'}</button>
+      ) : null}
+      {canEdit && live && !confirm ? (
+        <button type="button" className="qx-btn ghost" style={{ marginTop: 12 }} onClick={() => setConfirm(true)}>
+          <X size={14} />Call Off The Extra Hours
+        </button>
+      ) : null}
+      {confirm ? (
         <div style={{ marginTop: 12 }}>
-          <Note icon={AlertTriangle} tone="warn" title="Pick A Line Before The Day"
-            body={`Checking in puts someone into a real queue. Without a ${lower(terms.service.one)} there is no line for them to join, and check-in will not work.`} />
+          <Note icon={AlertTriangle} tone="warn" title="Take The Notice Down?"
+            body="The notice leaves the app and the lines do not open at these hours. People already in a line keep their place." />
+          <div style={{ display: 'flex', gap: 8, marginTop: 10 }}>
+            <button type="button" className="qx-btn" disabled={status.isPending} onClick={() => status.mutate('cancelled')}>
+              {status.isPending ? 'Saving…' : 'Call It Off'}
+            </button>
+            <button type="button" className="qx-btn ghost" onClick={() => setConfirm(false)}>Keep It</button>
+          </div>
         </div>
       ) : null}
-
-      <label className="qx-checkline" style={{ marginTop: 12 }}>
-        <input type="checkbox" checked={form.requires_eligibility}
-          onChange={(e) => setForm({ ...form, requires_eligibility: e.target.checked })} />
-        <span>Only people on a list we load may register</span>
-      </label>
-      {form.requires_eligibility ? (
-        <label className="qx-checkline">
-          <input type="checkbox" checked={form.second_factor === 'surname'}
-            onChange={(e) => setForm({ ...form, second_factor: e.target.checked ? 'surname' : 'none' })} />
-          <span>Also ask for a surname, so a guessed reference alone proves nothing</span>
-        </label>
-      ) : null}
-
-      <button type="button" className="qx-btn" style={{ marginTop: 14 }}
-        disabled={!form.name.trim() || create.isPending} onClick={() => create.mutate()}>
-        <Plus size={14} />{create.isPending ? 'Creating…' : 'Create Session'}
-      </button>
-
-      {create.isError ? (
-        <div style={{ marginTop: 11 }}>
-          <Note icon={AlertTriangle} tone="bad" title="Not Created" body={humanError((create.error as Error).message)} />
+      {status.isError ? (
+        <div style={{ marginTop: 10 }}>
+          <Note icon={AlertTriangle} tone="bad" title="Not Changed" body={humanError((status.error as Error).message)} />
         </div>
       ) : null}
     </Card>
@@ -833,6 +797,9 @@ export type SessionsData = {
   onRefresh: () => void;
   businessId?: string;
   branchId?: string | null;
+  /** What the New Session form offers: the business's services and branches. */
+  services?: Named[];
+  branches?: Named[];
 };
 
 /* The Saturday sitting, as it looks the morning it runs. Chosen over a tidy
@@ -872,7 +839,25 @@ const FX_SESSIONS: AdminSession[] = [
     location_name: 'Camp Road Traffic Court', location_address: '36 Camp Road, Kingston 5',
     branch_name: 'Camp Road Traffic Court', service_name: 'Plea & Mitigation',
   },
+  {
+    id: 'ses-court-extra', kind: 'extra_hours', business_id: 'biz-court-001', branch_id: 'br-court-camp', service_id: null,
+    service_ids: ['svc-court-pay', 'svc-court-fines'], service_names: ['Ticket Payment', 'Court Fines'], all_services: false,
+    name: 'Saturday Opening — Fines And Tickets',
+    description: 'Camp Road Traffic Court is open on Saturday 12 September, from 9:00 AM to 1:00 PM, for Ticket Payment and Court Fines. Come in, or join the line from the app.',
+    session_date: '2026-09-12', starts_at: '09:00:00', ends_at: '13:00:00', announce_from: '2026-09-05',
+    capacity: 0, requires_eligibility: false, second_factor: 'none', status: 'open',
+    registered_count: 0, checked_in_count: 0, places_remaining: 0, cause_list_count: 0,
+    location_name: 'Camp Road Traffic Court', location_address: '36 Camp Road, Kingston 5',
+    branch_name: 'Camp Road Traffic Court',
+  },
 ];
+
+const FX_SERVICES: Named[] = [
+  { id: 'svc-court-pay', name: 'Ticket Payment' }, { id: 'svc-court-plea', name: 'Plea & Mitigation' },
+  { id: 'svc-court-fines', name: 'Court Fines' }, { id: 'svc-court-lic', name: 'Licence Enquiries' },
+  { id: 'svc-court-gen', name: 'General Enquiries' },
+];
+const FX_BRANCHES: Named[] = [{ id: 'br-court-camp', name: 'Camp Road Traffic Court', address: '36 Camp Road, Kingston 5' }];
 
 export const SESSIONS_FIXTURES: SessionsData = {
   sessions: FX_SESSIONS,
@@ -890,6 +875,10 @@ export const SESSIONS_FIXTURES: SessionsData = {
   canClose: true,
   mode: 'oversee',
   active: 'ses-court-sat',
+  businessId: 'biz-court-001',
+  branchId: 'br-court-camp',
+  services: FX_SERVICES,
+  branches: FX_BRANCHES,
   onSelect: () => undefined,
   onRefresh: () => undefined,
 };
@@ -903,15 +892,36 @@ const SessionsCtx = createContext<SessionsData>(SESSIONS_FIXTURES);
 export const SessionsDataProvider = SessionsCtx.Provider;
 const useSessions = () => useContext(SessionsCtx);
 
+/** The preview's stand-in for the live wrapper: picking a session in the list opens it. */
+export function SessionsPreview({ value }: { value: SessionsData }) {
+  const [active, setActive] = useState(value.active);
+  const session = value.sessions.find((s) => s.id === active);
+  const detail = !session ? null : session.id === value.detail?.session.id ? value.detail : {
+    session,
+    summary: { registered: session.registered_count, checked_in: session.checked_in_count, no_show: 0, cancelled: 0, unverified: 0 },
+    registrations: [],
+  };
+  return (
+    <SessionsDataProvider value={{ ...value, active, detail, onSelect: setActive }}>
+      <SessionsScreen />
+    </SessionsDataProvider>
+  );
+}
+
 /* ══════════════════════ the screen ══════════════════════ */
 
-const REG_GRID = 'minmax(0,1.5fr) minmax(0,1.2fr) 108px minmax(0,1fr) 118px';
+const REG_GRID = 'minmax(0,1.3fr) minmax(0,1.2fr) 108px 104px 88px';
 /* Without a list there is no reference to show, so the column goes rather
    than standing empty on every row. */
-const REG_GRID_NOREF = 'minmax(0,1.8fr) 118px minmax(0,1fr) 118px';
+const REG_GRID_NOREF = 'minmax(0,1.8fr) 108px 120px 96px';
 
-/** Extracted only so the grid above reads as a grid rather than 40 lines of table. */
-function SessionRegistrations({ terms, rows, q, onSearch, showReference }: {
+type RegFilter = 'all' | Registration['status'];
+const REG_FILTERS: Array<[RegFilter, string]> = [
+  ['all', 'Everyone'], ['registered', 'Expected'], ['checked_in', 'Arrived'], ['no_show', 'Did Not Come'], ['cancelled', 'Cancelled'],
+];
+
+/** Extracted only so the screen below reads as a layout rather than 40 lines of table. */
+function SessionRegistrations({ terms, rows, q, onSearch, filter, onFilter, showReference }: {
   terms: ReturnType<typeof useSectorTerms>;
   rows: Registration[];
   /** True for a session checked against a list: the reference is the person's
@@ -919,21 +929,36 @@ function SessionRegistrations({ terms, rows, q, onSearch, showReference }: {
   showReference: boolean;
   q: string;
   onSearch: (v: string) => void;
+  filter: RegFilter;
+  onFilter: (f: RegFilter) => void;
 }) {
+  const shown = filter === 'all' ? rows : rows.filter((r) => r.status === filter);
+  const countOf = (f: RegFilter) => (f === 'all' ? rows.length : rows.filter((r) => r.status === f).length);
   return (
     <Card
-      span={7}
       title={<>Who Is Expected<span className="qx-count">{rows.length}</span></>}
       cap="Everyone holding a place, and whether they have arrived"
-      tools={<InlineSearch value={q} onChange={onSearch} placeholder="Search name, reference or code…" />}
     >
+      <div className="qx-lt-bar">
+        <small>People</small>
+        <div className="qx-fchips" role="group" aria-label="People">
+          {REG_FILTERS.filter(([k]) => k === 'all' || k === filter || countOf(k) > 0).map(([k, label]) => (
+            <button key={k} type="button" aria-pressed={filter === k}
+              className={`qx-fchip${filter === k ? ' on' : ''}`}
+              onClick={() => onFilter(k)}>{label}<b>{countOf(k)}</b></button>
+          ))}
+        </div>
+      </div>
+      <div className="qx-lt-search">
+        <InlineSearch value={q} onChange={onSearch} placeholder="Name, check-in code or list reference" />
+      </div>
       <Table
         grid={showReference ? REG_GRID : REG_GRID_NOREF}
         columns={showReference
           ? [terms.visitor.one, terms.identifier?.label || 'Booking Reference', 'Check-In Code', 'Status', 'Ticket']
           : [terms.visitor.one, 'Check-In Code', 'Status', 'Ticket']}
-        items={rows}
-        empty={q ? `Nobody matches “${q}”.` : 'Nobody has registered for this session yet.'}
+        items={shown}
+        empty={q ? `Nobody matches “${q}”.` : filter !== 'all' ? 'Nobody in this group.' : 'Nobody has said they’re coming yet.'}
         renderRow={(r) => (
           <Row key={r.id} grid={showReference ? REG_GRID : REG_GRID_NOREF}>
             <span className="qx-strong">
@@ -967,11 +992,61 @@ function SessionRegistrations({ terms, rows, q, onSearch, showReference }: {
   );
 }
 
+/** Today's sessions first, then what is coming, then what has finished. */
+function SessionList({ list, active, today, canEdit, onSelect, onCreate, onHide }: {
+  list: AdminSession[]; active: string; today: string; canEdit: boolean;
+  onSelect: (id: string) => void; onCreate: () => void; onHide: () => void;
+}) {
+  const byTime = (a: AdminSession, b: AdminSession) => a.starts_at.localeCompare(b.starts_at);
+  const groups: Array<[string, AdminSession[]]> = [
+    ['Today', list.filter((s) => s.session_date === today).sort(byTime)],
+    ['Coming Up', list.filter((s) => s.session_date > today).sort((a, b) => a.session_date.localeCompare(b.session_date) || byTime(a, b))],
+    ['Earlier', list.filter((s) => s.session_date < today).sort((a, b) => b.session_date.localeCompare(a.session_date) || byTime(a, b))],
+  ];
+  return (
+    <Card title="Sessions" tools={
+      <button type="button" className="qx-btn ghost" aria-label="Hide the sessions" onClick={onHide}><PanelLeftClose /></button>
+    }>
+      {canEdit ? (
+        <button type="button" className="qx-btn qx-seslist-new" onClick={onCreate}><Plus size={14} />New Session</button>
+      ) : null}
+      <div className="qx-seslist">
+        {groups.filter(([, items]) => items.length).map(([label, items]) => (
+          <div key={label}>
+            <h4>{label}</h4>
+            {items.map((s) => (
+              <button key={s.id} type="button" className={s.id === active ? 'on' : ''} onClick={() => onSelect(s.id)}>
+                <b>{s.name}</b>
+                <small>
+                  {s.session_date === today
+                    ? `${timeLabel(s.starts_at)}${s.ends_at ? `–${timeLabel(s.ends_at)}` : ''}`
+                    : dayLabel(s.session_date).replace(/^Tomorrow · .*/, 'Tomorrow')}
+                  {' · '}{holdsLine(s)}
+                </small>
+              </button>
+            ))}
+          </div>
+        ))}
+      </div>
+    </Card>
+  );
+}
+
+/** Nobody wants "The 0 who never arrived", or "1 people". */
+function closeWarning(notArrived: number): string {
+  const who = notArrived === 0 ? ''
+    : notArrived === 1 ? 'The 1 person who hasn’t arrived will be marked as a no-show. '
+      : `The ${notArrived} people who haven\u2019t arrived will be marked as no-shows. `;
+  return `${who}Check-in will close.`;
+}
+
 export function SessionsScreen() {
   const terms = useSectorTerms();
   const d = useSessions();
   const [creating, setCreating] = useState(false);
   const [q, setQ] = useState('');
+  const [filter, setFilter] = useState<RegFilter>('all');
+  const [showList, setShowList] = useState(true);
 
   const list = d.sessions;
   const today = todayISO();
@@ -994,13 +1069,6 @@ export function SessionsScreen() {
   const summary = d.detail?.summary;
   const isToday = session?.session_date === today;
 
-  /* The closing row is COLUMNS, not cards — the actions column may hold one card
-     or two, and counting cards instead of columns is what left a four-column
-     hole on the right. A supervisor, who may not edit, gets a single full-width
-     column instead of a third of a row floating in space. "No dead space" is a
-     rule of this design system, not a preference. */
-  const bottomSpan = d.canEdit || d.canDoor || d.canClose ? 's6' : 's12';
-
   const shown = useMemo(() => {
     const rows = d.detail?.registrations || [];
     const needle = q.trim().toLowerCase();
@@ -1011,14 +1079,14 @@ export function SessionsScreen() {
 
   if (creating && businessId) {
     return (
-      <div className="qx-grid">
-        <CreateSessionPanel
-          businessId={businessId}
-          branchId={branchId}
-          onCancel={() => setCreating(false)}
-          onCreated={(id) => { setCreating(false); setSelectedId(id); refresh(); }}
-        />
-      </div>
+      <NewSessionPanel
+        businessId={businessId}
+        branchId={branchId}
+        branches={d.branches || []}
+        services={d.services || []}
+        onCancel={() => setCreating(false)}
+        onCreated={(id) => { setCreating(false); setSelectedId(id); refresh(); }}
+      />
     );
   }
 
@@ -1029,12 +1097,12 @@ export function SessionsScreen() {
   if (!list.length) {
     return (
       <div className="qx-grid">
-        <Card span={12} title="No Sessions Yet" cap="A session is a capped day people register for in advance">
+        <Card span={12} title="No Sessions Yet" cap="A session is a day outside the ordinary">
           <div style={{ maxWidth: 620 }}>
             <Note
               icon={CalendarDays}
               title="What A Session Is For"
-              body={`An ordinary queue is for a day the doors are simply open. A session is for a day with a fixed capacity that ${lower(terms.visitor.many)} are told to come to — an extra sitting, a registration week, an exam-payment deadline. People take a place in advance, then check in when they arrive.`}
+              body={`An ordinary queue is for a day the doors are simply open. A session is anything else: extra opening hours on a Saturday, appointments you booked or ${lower(terms.visitor.many)} pick, or a day with limited places that people let you know they’re coming to.`}
             />
           </div>
           {canEdit ? (
@@ -1057,159 +1125,211 @@ export function SessionsScreen() {
     );
   }
 
+  const open = isToday && session?.status !== 'completed' && session?.status !== 'cancelled';
+  const kind = session ? kindOf(session) : 'places';
+  const lines = session?.service_names || [];
+  const lineWords = kind === 'extra_hours'
+    ? (session?.all_services ? 'every line' : joinNames(lines))
+    : session?.service_name ? `${session.service_name} line` : null;
+  const deskCheckIn = d.mode === 'desk' && open && session ? <CheckInPanel sessionId={session.id} onDone={refresh} /> : null;
+
   return (
-    <div className="qx-grid">
-      {/* ── the picker ───────────────────────────────────── */}
-      <Card
-        span={12}
-        title={<>Sessions<span className="qx-count">{list.length}</span></>}
-        cap="Pick a day to run"
-        tools={canEdit ? (
-          <button type="button" className="qx-btn ghost" onClick={() => setCreating(true)}><Plus size={14} />New Session</button>
-        ) : undefined}
-      >
-        <div className="qx-sesrow">
-          {list.map((s) => (
-            <button
-              key={s.id}
-              type="button"
-              className="qx-sescard"
-              data-on={s.id === active}
-              onClick={() => setSelectedId(s.id)}
-            >
-              <small><CalendarDays size={12} />{dayLabel(s.session_date)}</small>
-              <b>{s.name}</b>
-              <span className="meta">
-                <Status kind={STATUS_KIND[s.status]}>{STATUS_WORD[s.status]}</Status>
-              </span>
-              <span className="fill">
-                <i style={{ width: `${Math.min(100, (s.registered_count / Math.max(1, s.capacity)) * 100)}%` }} />
-              </span>
-              <span className="cap">{s.registered_count} of {s.capacity} places taken</span>
-            </button>
-          ))}
-        </div>
-      </Card>
+    <div className={`qx-ses${showList ? '' : ' no-list'}`}>
+      {showList ? (
+        <SessionList list={list} active={active} today={today} canEdit={canEdit}
+          onSelect={setSelectedId} onCreate={() => setCreating(true)} onHide={() => setShowList(false)} />
+      ) : null}
 
       {session ? (
-        <>
-          {/* ── the numbers ───────────────────────────────── */}
-          <Stat
-            span={3} icon={Users} label="Places Taken"
-            value={`${session.registered_count}`} unit={`of ${session.capacity}`}
-            foot={session.places_remaining
-              ? `${session.places_remaining} still available`
-              : 'Full — no further places'}
-            tone={session.places_remaining ? 'primary' : 'warn'}
-          />
-          <Stat
-            span={3} icon={UserCheck} label="Arrived"
-            /* Both of these and "Places Taken" above are the session's own SQL
-               counts. Mixing in the row-derived summary here is how a screen
-               ends up reporting 87 places taken and 4 people arrived out of 8. */
-            value={`${session.checked_in_count}`}
-            foot={`${Math.max(0, session.registered_count - session.checked_in_count)} still to arrive`}
-          />
-          <Stat
-            span={3} icon={session.cause_list_count ? ShieldCheck : ShieldQuestion}
-            label={session.cause_list_count ? 'Confirmed Against The List' : 'Nothing To Check Against'}
-            value={session.cause_list_count
-              ? `${Math.max(0, (summary ? summary.registered + summary.checked_in + summary.no_show : 0) - (summary?.unverified ?? 0))}`
-              : `${summary?.unverified ?? 0}`}
-            /* Not a warning. With no list loaded EVERY registration is
-               unverified, and that is the normal working state — the counter
-               check catches what we cannot. Red here would cry wolf all day. */
-            foot={session.cause_list_count
-              ? `${summary?.unverified ?? 0} not on the list`
-              : 'No list loaded — confirm paperwork at the counter'}
-          />
-          <Stat
-            span={3} icon={Clock} label={isToday ? 'Sitting Today' : 'Starts'}
-            value={timeLabel(session.starts_at)}
-            unit={session.ends_at ? `– ${timeLabel(session.ends_at)}` : undefined}
-            foot={session.arrive_minutes_before
-              ? `Told to arrive ${session.arrive_minutes_before} min early`
-              : dayLabel(session.session_date)}
-          />
-
-          {/* ── the day ───────────────────────────────────────
-              Row 2 is the pair a clerk uses at the door: the code field and the
-              list. Everything supporting sits in a three-up row below, which is
-              also what stops the grid leaving a hole beside a short table. */}
-          <div className="qx-stack s5">
-            {d.mode !== 'desk'
-              ? <RegistrationPanel session={session} onDone={refresh} />
-              : isToday && session.status !== 'completed' && session.status !== 'cancelled'
-              ? <CheckInPanel sessionId={session.id} onDone={refresh} />
-              : (
-                <Card title="Check-In Opens On The Day" cap={dayLabel(session.session_date)}>
-                  <Note
-                    icon={Clock}
-                    title={session.status === 'completed' ? 'This Session Has Finished' : 'Not Today'}
-                    body={session.status === 'completed'
-                      ? 'Nobody else can check in. The record below is what happened.'
-                      : `People can register now and take a place, but they can only check in on ${dayLabel(session.session_date).replace(/^.*· /, '')}. Checking in creates their place in the line, so it has to be the day they are actually here.`}
-                  />
-                </Card>
-              )}
-
-            <SessionPlanPanel session={session} />
-
-            <Card title="Where And What" cap="What people were told when they registered">
-              <div className="qx-setrow">
-                <div><b>Where</b><small>{session.location_address || 'No address recorded'}</small></div>
-                <span className="qx-tag"><MapPin size={11} />{session.location_name || 'Not set'}</span>
-              </div>
-              <div className="qx-setrow">
-                <div><b>Which Line They Join</b><small>Checking in puts them into this queue.</small></div>
-                <span className="qx-tag">{session.service_name || 'Not set'}</span>
-              </div>
-              <div className="qx-setrow">
-                <div><b>Who May Register</b>
-                  <small>{session.requires_eligibility
-                    ? `Checked against a list${session.second_factor === 'surname' ? ', plus a surname' : ''}.`
-                    : `Open to any ${lower(terms.visitor.one)}.`}</small>
-                </div>
-                <span className="qx-tag">
-                  {session.requires_eligibility
-                    ? `${session.cause_list_count} On The List`
-                    : 'Anyone'}
-                </span>
-              </div>
-              {!session.service_name ? (
-                <div style={{ marginTop: 12 }}>
-                  <Note icon={AlertTriangle} tone="warn" title="No Line Set For This Session"
-                    body="Nobody can be checked in until this session points at a service, because there is no queue for them to join." />
-                </div>
-              ) : null}
-            </Card>
+        <div className="qx-ses-main">
+          <div className="qx-ses-head">
+            {!showList ? (
+              <button type="button" className="qx-btn ghost" onClick={() => setShowList(true)}><PanelLeftOpen />Sessions</button>
+            ) : null}
+            <span className="qx-ses-ic"><CalendarDays /></span>
+            <div style={{ minWidth: 0 }}>
+              <h2>{session.name}<Status kind={STATUS_KIND[session.status]}>{statusWord(session)}</Status><span className="qx-tag">{KIND_COPY[kind].short}</span></h2>
+              <p>
+                {[
+                  `${dayLabel(session.session_date)}, ${timeLabel(session.starts_at)}${session.ends_at ? ` to ${timeLabel(session.ends_at)}` : ''}`,
+                  lineWords ? lineWords.charAt(0).toUpperCase() + lineWords.slice(1) : null,
+                  session.location_name,
+                ].filter(Boolean).join(' · ')}
+              </p>
+            </div>
           </div>
 
-          {/* ── who is expected ───────────────────────────── */}
-          <SessionRegistrations terms={terms} rows={shown} q={q} onSearch={setQ} showReference={Boolean(session.requires_eligibility || shown.some((r) => r.reference))} />
+          {kind === 'extra_hours' ? (
+            <div className="qx-grid">
+              <Stat span={4} icon={Clock} label={isToday ? 'Open Today' : 'Open'}
+                value={timeLabel(session.starts_at)} unit={session.ends_at ? `– ${timeLabel(session.ends_at)}` : undefined}
+                foot={dayLabel(session.session_date)} />
+              <Stat span={4} icon={ListChecks} label="Lines Open"
+                value={session.all_services ? 'All' : `${lines.length}`}
+                foot={session.all_services ? 'Every service, including any added later' : joinNames(lines)} />
+              <Stat span={4} icon={Megaphone} label="The Notice"
+                value={session.status === 'draft' ? 'Draft' : session.status === 'cancelled' ? 'Called Off'
+                  : session.announce_from && session.announce_from > today ? 'Waiting' : 'Showing'}
+                foot={session.status === 'draft' ? 'Nobody sees it until you announce it.'
+                  : session.status === 'cancelled' ? 'It was taken down and the lines stay shut.'
+                    : session.announce_from && session.announce_from > today ? `It appears in the app on ${dayLabel(session.announce_from)}.`
+                      : 'People see it on the branch page now.'} />
+            </div>
+          ) : (
+            <div className="qx-grid">
+              {kind === 'own_appointments' ? (
+                <Stat span={3} icon={ClipboardList} label="Booked"
+                  value={`${session.cause_list_count}`} unit="on your list"
+                  foot={session.cause_list_count ? 'Each checks in with their reference' : 'No list loaded yet'}
+                  tone={session.cause_list_count ? 'primary' : 'warn'} />
+              ) : (
+                <Stat span={3} icon={Users} label={kind === 'appointments' ? 'Times Taken' : 'Places Taken'}
+                  value={`${session.registered_count}`} unit={`of ${session.capacity}`}
+                  foot={session.places_remaining
+                    ? kind === 'appointments'
+                      ? `${session.places_remaining} left · ${session.slot_minutes} min each, ${session.per_slot} at a time`
+                      : `${session.places_remaining} still available`
+                    : 'Full — no further places'}
+                  tone={session.places_remaining ? 'primary' : 'warn'} />
+              )}
+              <Stat
+                span={3} icon={UserCheck} label="Arrived"
+                /* Both of these and the first tile are the session's own SQL
+                   counts. Mixing in the row-derived summary here is how a screen
+                   ends up reporting 87 places taken and 4 people arrived out of 8. */
+                value={`${session.checked_in_count}`}
+                foot={`${Math.max(0, (kind === 'own_appointments' ? session.cause_list_count : session.registered_count) - session.checked_in_count)} still to arrive`}
+              />
+              {kind === 'own_appointments' ? (
+                <Stat span={3} icon={ShieldCheck} label="Check-In Opens"
+                  value={`${session.appointment_window?.early ?? 15}`} unit="min before"
+                  foot={`Each time is held ${session.appointment_window?.late ?? 10} minutes after`} />
+              ) : (
+                <Stat
+                  span={3} icon={session.cause_list_count ? ShieldCheck : ShieldQuestion}
+                  label={session.cause_list_count ? 'Confirmed Against The List' : 'Nothing To Check Against'}
+                  value={session.cause_list_count
+                    ? `${Math.max(0, (summary ? summary.registered + summary.checked_in + summary.no_show : 0) - (summary?.unverified ?? 0))}`
+                    : `${summary?.unverified ?? 0}`}
+                  /* Not a warning. With no list loaded EVERY name is unchecked,
+                     and that is the normal working state — the counter check
+                     catches what we cannot. Red here would cry wolf all day. */
+                  foot={session.cause_list_count
+                    ? `${summary?.unverified ?? 0} not on the list`
+                    : 'No list loaded — confirm paperwork at the counter'}
+                />
+              )}
+              <Stat
+                span={3} icon={Clock} label={isToday ? 'Today' : 'Starts'}
+                value={timeLabel(session.starts_at)}
+                unit={session.ends_at ? `– ${timeLabel(session.ends_at)}` : undefined}
+                foot={kind === 'places' && session.arrive_minutes_before
+                  ? `Told to arrive ${session.arrive_minutes_before} min early`
+                  : dayLabel(session.session_date)}
+              />
+            </div>
+          )}
 
-          {canEdit || d.canDoor || d.canClose ? (
-            <div className={`qx-stack ${bottomSpan}`}>
-              {/* The list is office work (managers, executives); registering
-                  somebody who walks up is floor work (supervisors, managers).
-                  An executive is not standing at the door. */}
-              {canEdit || d.canDoor ? (
-                <Card title="Running The Day" cap={canEdit && d.canDoor ? 'The two things done before the doors open' : canEdit ? 'Who is allowed to register' : 'Somebody who arrives without registering'}>
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-                    {canEdit ? <CauseListPanel session={session} onDone={refresh} /> : null}
-                    {d.canDoor ? <DoorRegisterPanel session={session} onDone={refresh} /> : null}
+          {/* Two columns that each stack to their own height, so a short card
+              on one side never leaves a hole beside a long table on the other. */}
+          <div className="qx-ses-cols">
+            {kind === 'extra_hours' ? (
+              <div className="qx-stack">
+                <Card title={<>Lines Open<span className="qx-count">{session.all_services ? 'All' : lines.length}</span></>}
+                  cap={`${timeLabel(session.starts_at)} to ${timeLabel(session.ends_at)}, ${dayLabel(session.session_date)}`}>
+                  {session.all_services ? (
+                    <p className="qx-hint" style={{ marginTop: 0 }}>Every line at this branch opens, including any service added before the day.</p>
+                  ) : lines.map((name) => (
+                    <div key={name} className="qx-setrow">
+                      <div><b>{name}</b><small>Joined at the door or from the app, as on any day.</small></div>
+                      <span className="qx-tag">{timeLabel(session.starts_at)}–{timeLabel(session.ends_at)}</span>
+                    </div>
+                  ))}
+                </Card>
+                <Card title="How It Runs" cap="Nobody signs up for extra hours">
+                  <ul className="qx-ns-day">
+                    {howItRuns('extra_hours', { from: session.starts_at, lines: lineWords || 'the lines', early: 0, late: 0 })
+                      .map((line) => <li key={line}><CheckCircle2 aria-hidden="true" />{line}</li>)}
+                  </ul>
+                </Card>
+              </div>
+            ) : (
+              <div className="qx-stack">
+                {deskCheckIn}
+
+                <SessionRegistrations terms={terms} rows={shown} q={q} onSearch={setQ} filter={filter} onFilter={setFilter}
+                  showReference={Boolean(session.requires_eligibility || shown.some((r) => r.reference))} />
+
+                {d.canDoor ? (
+                  <Card title="At The Door" cap={`A ${lower(terms.visitor.one)} who arrives without saying they were coming`}>
+                    <DoorRegisterPanel session={session} onDone={refresh} />
+                  </Card>
+                ) : null}
+
+                <Card title="The Day At A Glance" cap="What the record will show afterwards">
+                  <div className="qx-setrow"><div><b>Arrived</b><small>Checked in so far.</small></div><span className="qx-tag">{session.checked_in_count}</span></div>
+                  <div className="qx-setrow"><div><b>Still Expected</b><small>Said they’re coming, not here yet.</small></div><span className="qx-tag">{summary?.registered ?? 0}</span></div>
+                  <div className="qx-setrow"><div><b>Did Not Come</b><small>A place nobody used.</small></div><span className="qx-tag">{summary?.no_show ?? 0}</span></div>
+                  <div className="qx-setrow"><div><b>Gave The Place Back</b><small>Cancelled before the day.</small></div><span className="qx-tag">{summary?.cancelled ?? 0}</span></div>
+                  <div className="qx-setrow">
+                    <div><b>Not Checked Against A List</b><small>{session.cause_list_count ? 'Added anyway, so confirm at the counter.' : 'No list was loaded for this session.'}</small></div>
+                    <span className="qx-tag">{summary?.unverified ?? 0}</span>
                   </div>
                 </Card>
-              ) : null}
+              </div>
+            )}
+
+            <div className="qx-stack">
+              {kind === 'extra_hours' ? <NoticeCard session={session} canEdit={canEdit} onDone={refresh} />
+                : d.mode !== 'desk'
+                  ? <RegistrationPanel session={session} onDone={refresh} />
+                  : !open ? (
+                    <Card title="Check-In Opens On The Day" cap={dayLabel(session.session_date)}>
+                      <Note
+                        icon={Clock}
+                        title={session.status === 'completed' ? 'This Session Has Finished' : 'Not Today'}
+                        body={session.status === 'completed'
+                          ? 'Nobody else can check in. The record below is what happened.'
+                          : `People can say they’re coming now, but they can only check in on ${dayLabel(session.session_date).replace(/^.*· /, '')}. Checking in creates their place in the line, so it has to be the day they are actually here.`}
+                      />
+                    </Card>
+                  ) : null}
+
+              {kind !== 'extra_hours' ? <SessionPlanPanel session={session} /> : null}
+
+              {kind !== 'extra_hours' && (kind === 'own_appointments' || canEdit || session.requires_eligibility || session.cause_list_count)
+                ? <WhoCanComeCard session={session} canEdit={canEdit} onDone={refresh} />
+                : null}
+
+              <Card title="Where And What" cap="What people see in the app">
+                <div className="qx-setrow">
+                  <div><b>Where</b><small>{[session.location_name, session.location_address].filter(Boolean).join(', ') || 'Not set'}</small></div>
+                  <MapPin size={15} aria-hidden="true" className="qx-faint" />
+                </div>
+                {kind !== 'extra_hours' ? (
+                  <div className="qx-setrow">
+                    <div><b>Which Line They Join</b><small>Checking in puts them into this line.</small></div>
+                    <span className="qx-tag">{session.service_name || 'Not set'}</span>
+                  </div>
+                ) : null}
+                {kind !== 'extra_hours' && session.description ? (
+                  <div className="qx-setrow"><div><b>What They Were Told</b><small>{session.description}</small></div></div>
+                ) : null}
+                {kind !== 'extra_hours' && !session.service_name ? (
+                  <div style={{ marginTop: 12 }}>
+                    <Note icon={AlertTriangle} tone="warn" title="No Line Set For This Session"
+                      body="Nobody can be checked in until this session points at a service, because there is no queue for them to join." />
+                  </div>
+                ) : null}
+              </Card>
 
               {/* Set apart, and last. Ending the day writes a no-show against
                   every person who did not arrive — a permanent mark on somebody
                   who may have been stuck in traffic. It does not belong in a
                   stack of ordinary buttons where it can be hit by accident. */}
-              {d.canClose && isToday && session.status !== 'completed' && session.status !== 'cancelled' ? (
+              {d.canClose && open && kind !== 'extra_hours' ? (
                 <Card title="Close The Session" cap="Do this once the last person has been seen">
-                  <Note icon={AlertTriangle} tone="warn" title="This Cannot Be Undone"
-                    body={`The ${summary?.registered ?? 0} who never arrived will be recorded as no-shows, and nobody else will be able to check in.`} />
+                  <Note icon={AlertTriangle} tone="warn" title="This Can’t Be Undone" body={closeWarning(summary?.registered ?? 0)} />
                   <label className="qx-field" style={{ marginTop: 12 }}><span>Reason, If Ending Early</span>
                     <input value={endReason} maxLength={255} onChange={(e) => setEndReason(e.target.value)} placeholder="Power outage, system down, staffing…" />
                   </label>
@@ -1225,25 +1345,23 @@ export function SessionsScreen() {
 
               {close.isSuccess ? (
                 <Note icon={CheckCircle2} title="Day Closed"
-                  body={`${close.data.marked_no_show} did not arrive and were recorded as no-shows.`} />
+                  body={close.data.marked_no_show === 1
+                    ? '1 person did not arrive and was recorded as a no-show.'
+                    : `${close.data.marked_no_show} people did not arrive and were recorded as no-shows.`} />
               ) : null}
             </div>
-          ) : null}
-
-          <div className={`qx-stack ${bottomSpan}`}>
-            <Card title="The Day At A Glance" cap="What the record will show afterwards">
-              <div className="qx-setrow"><div><b>Arrived</b></div><span className="qx-tag">{session.checked_in_count}</span></div>
-              <div className="qx-setrow"><div><b>Still Expected</b></div><span className="qx-tag">{summary?.registered ?? 0}</span></div>
-              <div className="qx-setrow"><div><b>Did Not Come</b><small>A capped place nobody used.</small></div><span className="qx-tag">{summary?.no_show ?? 0}</span></div>
-              <div className="qx-setrow"><div><b>Gave The Place Back</b></div><span className="qx-tag">{summary?.cancelled ?? 0}</span></div>
-              <div className="qx-setrow">
-                <div><b>Not Checked Against A List</b><small>{session.cause_list_count ? 'Registered anyway, so confirm at the counter.' : 'No list was loaded for this session.'}</small></div>
-                <span className="qx-tag">{summary?.unverified ?? 0}</span>
-              </div>
-            </Card>
           </div>
-        </>
-      ) : null}
+        </div>
+      ) : (
+        <div className="qx-ses-main">
+          {!showList ? (
+            <div className="qx-ses-head">
+              <button type="button" className="qx-btn ghost" onClick={() => setShowList(true)}><PanelLeftOpen />Sessions</button>
+            </div>
+          ) : null}
+          <div className="qx-empty">Loading the session…</div>
+        </div>
+      )}
     </div>
   );
 }
@@ -1289,6 +1407,19 @@ export function SessionsWorkspace({ businessId, branchId, canEdit = true, canDoo
     );
   }, [selectedId, list, today]);
 
+  const services = useQuery({
+    queryKey: ['sessions-services', businessId, branchId],
+    queryFn: () => api.get<Named[]>(`/services?business_id=${businessId}${branchId ? `&branch_id=${branchId}` : ''}`),
+    enabled: Boolean(businessId) && canEdit,
+    staleTime: 5 * 60_000,
+  });
+  const branches = useQuery({
+    queryKey: ['sessions-branches', businessId],
+    queryFn: () => api.get<Named[]>(`/branches?business_id=${businessId}`),
+    enabled: Boolean(businessId) && canEdit,
+    staleTime: 5 * 60_000,
+  });
+
   const detail = useQuery({
     queryKey: ['session-registrations', active],
     queryFn: () => api.get<RegistrationsPayload>(`/sessions/${active}/registrations`),
@@ -1307,6 +1438,8 @@ export function SessionsWorkspace({ businessId, branchId, canEdit = true, canDoo
     active,
     businessId,
     branchId,
+    services: services.data,
+    branches: branches.data,
     onSelect: setSelectedId,
     onRefresh: () => {
       qc.invalidateQueries({ queryKey: ['session-registrations', active] });

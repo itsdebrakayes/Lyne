@@ -158,7 +158,8 @@ export default function SupervisorDashboard() {
   const titles: Record<string, [string, string]> = {
     overview: ['Your Floor, Right Now', `${scopeName} — Live Queues, Waits And What Needs Attention.`],
     staff: ['Staff', `Who's Serving In ${sectionName || branchName} And How Today Is Going.`],
-    sessions: ['Sessions', 'A Capped Day People Registered For — Check Them In As They Arrive.'],
+    sessions: ['Sessions', 'Check In The People Who Said They’re Coming, As They Arrive.'],
+    cases: [`${terms.visitor.one} Cases`, 'People Who Keep Coming Back Without What They Came For.'],
     busy: ['Busy Times', 'When The Branch Is Busiest — Plan Cover And Breaks.'],
     targets: ['Targets', 'The Branch Targets Your Manager Set — For Reference.'],
     support: ['Help & Support', 'Common Questions For Supervisors.'],

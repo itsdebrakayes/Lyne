@@ -24,9 +24,10 @@ import { ClosuresPanel } from '../../components/dashboard/ClosuresPanel';
 import { LobbyScreensPanel } from '../../components/dashboard/LobbyScreensPanel';
 import { BranchTwoFactorPanel, MicrosoftAccountPanel } from '../../components/dashboard/TwoFactorPanel';
 import { createContext, useContext, useMemo, useState } from 'react';
+import type { CSSProperties, ElementType } from 'react';
 import { useSectorTerms, lower } from '@/hooks/useSectorTerms';
 import {
-  AlertTriangle, ArrowRight, Check, CheckCircle2, ChevronDown, Clock, Coffee, Download,
+  AlertTriangle, ArrowRight, Building2, Check, CheckCircle2, ChevronDown, Clock, Coffee, Download, MapPin, Timer,
   FileText, Headphones, Mail, MessageSquare, Plus, TrendingUp, UserX, Users, Waypoints, Zap, PlayCircle,
 } from 'lucide-react';
 import {
@@ -40,6 +41,8 @@ import { fmtN } from '../insights';
 import { replayTour } from '../../hooks/useTour';
 import { buildBranchReportDoc, stripPageMarks, type Edition } from '../branchReportDoc';
 import { ReportDownloadButtons, ReportPreview } from './ReportExport';
+import { LinesTickets } from './LinesTicketsQX';
+import { buildLineTickets, type LineTicket } from './lineTickets';
 
 /* ══════════════════════ window cover ══════════════════════
    A branch with no windows configured is NOT a branch where every window is
@@ -93,6 +96,12 @@ export type MgrTabData = {
   svcHeat: number[][];
   dow: { labels: string[]; values: number[] };
   targets: MgrTargetRow[];
+  /** Average wait per week, oldest first, for the weekly columns on Targets. */
+  waitWeeks?: Array<{ from: string; wait: number; visits: number }>;
+  /** Everyone in the branch's lines today, live and finished, for Lines & Tickets. */
+  tickets?: LineTicket[];
+  /** False until every line's tickets have loaded once. */
+  ticketsLoaded?: boolean;
   faq: Array<{ q: string; a: string }>;
   openFrom: string; openTo: string;
   generatedOn: string;
@@ -180,11 +189,44 @@ const FX_FAQ = [
   { q: 'Someone Took A Ticket And Left. What Happens?', a: 'If they do not answer when called they are recorded as a no-show, and the queue moves on automatically. If they left before being called at all, they are counted as having given up waiting — that figure is on your Overview.' },
 ];
 
+const FX_TICKET_DAY = (hm: string) => `2026-07-28T${hm}:00`;
+const FX_TICKETS: LineTicket[] = buildLineTickets(
+  FX_SERVICES.map((s) => ({ id: s.id, service_id: s.id, service_name: s.name })),
+  ([
+    [['TRN-014', 'in_service', '10:02', 'Damion Richards', 'app', { called_at: '10:24', started_serving_at: '10:25', counter_label: 'W4' }],
+      ['TRN-015', 'called', '10:20', 'Sasha-Kay Pinnock', 'kiosk', { called_at: '10:41', counter_label: 'W5', call_count: 2 }],
+      ['TRN-016', 'waiting', '10:39', 'Kevin Mullings', 'app', { position: 1 }],
+      ['TRN-017', 'waiting', '10:40', 'Andrea Lewin', 'kiosk', { position: 2 }],
+      ['TRN-003', 'served', '08:14', 'Paul Wynter', 'app', { called_at: '08:31', completed_at: '08:44', counter_label: 'W4' }]],
+    [['PAY-021', 'in_service', '09:58', 'Keisha Morgan', 'app', { called_at: '10:39', started_serving_at: '10:40', counter_label: 'W3' }],
+      ['PAY-022', 'called', '10:03', 'Andre Spence', 'kiosk', { called_at: '10:42', counter_label: 'W2' }],
+      ['PAY-024', 'waiting', '10:12', 'Tamara Ellis', 'kiosk', { position: 1, transferred_from_ticket_id: 'enq-7', transferred_from_number: 'ENQ-007' }],
+      ['PAY-023', 'waiting', '10:05', 'Marcia Bailey', 'app', { position: 2 }],
+      ['PAY-009', 'served', '08:40', 'Owen Clarke', 'walk_in', { called_at: '08:52', completed_at: '09:01', counter_label: 'W1' }],
+      ['PAY-011', 'no_show', '09:02', 'Clive Russell', 'kiosk', { called_at: '09:20', completed_at: '09:24', counter_label: 'W2' }]],
+    [['INC-009', 'waiting', '10:24', 'Rajiv Persaud', 'app', { position: 1 }],
+      ['INC-010', 'waiting', '10:38', 'Joy Henry', 'app', { position: 2 }],
+      ['INC-007', 'served', '09:31', 'Grace Allen', 'app', { called_at: '09:49', completed_at: '10:10', counter_label: 'W6' }]],
+    [['GCT-003', 'waiting', '10:36', 'Nadine Coke', 'app', { position: 1, appointment_at: '10:45' }],
+      ['GCT-002', 'left', '09:12', 'Hyacinth Morris', 'app', { completed_at: '09:46' }]],
+    [['ENQ-011', 'in_service', '10:36', 'Winston Barrett', 'kiosk', { called_at: '10:39', started_serving_at: '10:40', counter_label: 'W8' }],
+      ['ENQ-012', 'waiting', '10:41', 'Leroy Gordon', 'walk_in', { position: 1 }]],
+  ] as Array<Array<[string, string, string, string, string, Record<string, unknown>]>>).map((line, li) => line.map(([n, status, joined, name, channel, extra], k) => ({
+    id: `${li}-${k}`, ticket_number: n, status, joined_at: FX_TICKET_DAY(joined), user_name: name, channel,
+    ...Object.fromEntries(Object.entries(extra).map(([key, v]) => [key, /_at$/.test(key) ? FX_TICKET_DAY(String(v)) : v])),
+  }))),
+  new Date(FX_TICKET_DAY('10:43')).getTime(),
+);
+
 /* ══════════════════════ data context ══════════════════════ */
 export const MGR_FIXTURES: MgrTabData = {
   branchName: 'Half Way Tree', org: 'Tax Administration Jamaica', managerName: 'Andre Blake',
   staff: FX_STAFF, services: FX_SERVICES, hours: FX_HOURS, svcHeat: FX_SVC_HEAT, dow: FX_DOW,
   targets: FX_TARGETS, faq: FX_FAQ, openFrom: '8:00am', openTo: '4:00pm',
+  waitWeeks: [['2026-06-03', 41], ['2026-06-10', 38], ['2026-06-17', 35], ['2026-06-24', 33],
+    ['2026-07-01', 29], ['2026-07-08', 27], ['2026-07-15', 31], ['2026-07-22', 37]]
+    .map(([from, wait]) => ({ from: from as string, wait: wait as number, visits: 1240 })),
+  tickets: FX_TICKETS, ticketsLoaded: true,
   generatedOn: '28 July 2026',
   servedToday: 218,
   todayByHour: [12, 26, 41, 58, 54, 33, 47, 29, 14],
@@ -196,6 +238,7 @@ export const MGR_EMPTY: MgrTabData = {
   branchName: 'Your Branch', org: 'Your Organisation', managerName: '—',
   staff: [], services: [], hours: [], svcHeat: [], dow: { labels: [], values: [] },
   targets: [], faq: [], openFrom: '—', openTo: '—', generatedOn: '—',
+  tickets: [], ticketsLoaded: true,
   servedToday: 0, todayByHour: [], yesterdayByHour: [],
   funnel: { joined: 0, called: 0, served: 0, left: 0, typicalLeaveMin: null },
 };
@@ -370,6 +413,15 @@ export function MgrStaffTab() {
 const MSVC_GRID = 'minmax(0,2.2fr) 70px 70px 88px 96px 78px 84px 112px';
 
 export function MgrServicesTab() {
+  const d = useMgr();
+  return (
+    <LinesTickets lines={d.services.map((s) => ({ id: s.id, name: s.name, waiting: s.waiting }))}
+      tickets={d.tickets ?? []} loaded={d.ticketsLoaded ?? true} summary={<MgrLineSummary />} />
+  );
+}
+
+/** How each line did over the selected period: the third view on Lines & Tickets. */
+function MgrLineSummary() {
   const d = useMgr();
   const [view, setView] = useState<'visits' | 'wait' | 'dropoff'>('visits');
   const label = d.windowLabel ?? 'Today';
@@ -560,6 +612,56 @@ function mgrLastChanged(who?: string | null, when?: string | null) {
   return `Last changed${day ? ` ${day}` : ''}${who ? ` by ${who}` : ''}.`;
 }
 
+/** How far a target is missed, worded for its direction: a wait runs over, a completion rate falls short. */
+function targetGap(t: MgrTargetRow, eff: number): string {
+  const gap = Math.abs(+(t.now - eff).toFixed(1));
+  return `${gap}${t.unit === '%' ? '%' : ` ${t.unit}`} ${t.goodWhen === 'down' ? 'Over' : 'Short'}`;
+}
+
+const TARGET_ICON: Record<string, ElementType> = { wait: Clock, done: CheckCircle2, noshow: UserX, svc: Timer };
+
+function TargetStat({ t, eff, ok }: { t: MgrTargetRow; eff: number; ok: boolean }) {
+  /* A completion rate reads against 100%. The others have no ceiling, so the
+     scale is the larger of now and the target with room above, and the notch
+     shows the target on the same scale. */
+  const scale = t.goodWhen === 'up' && t.unit === '%' ? 100 : Math.max(t.now, eff, 0.1) * 1.25;
+  const at = (v: number) => Math.max(0, Math.min(100, (v / scale) * 100));
+  const pc = t.unit === '%';
+  return (
+    <Stat span={3} icon={TARGET_ICON[t.key] || TrendingUp} tone={ok ? 'primary' : 'bad'} label={t.label}
+      value={pc ? `${t.now}%` : t.now} unit={pc ? undefined : t.unit}
+      chip={ok ? { dir: 'good', text: 'Met', arrow: 'none' } : { dir: 'bad', text: targetGap(t, eff), arrow: 'none' }}
+      meter={{ pct: at(t.now), target: at(eff), tone: ok ? 'primary' : 'bad' }}
+      foot={`${t.branch != null ? 'Branch' : 'Company'} target ${eff}${pc ? '%' : ` ${t.unit}`}`} />
+  );
+}
+
+function weekLabel(iso: string) {
+  const [y, m, day] = iso.split('-').map(Number);
+  return new Date(y, m - 1, day).toLocaleDateString([], { day: 'numeric', month: 'short' });
+}
+
+/** One column per week, the wait target dashed across them; a week over it is red. */
+function WaitWeeks({ weeks, target }: { weeks: NonNullable<MgrTabData['waitWeeks']>; target: number }) {
+  if (!weeks.some((w) => w.visits > 0)) {
+    return <div className="qx-empty">No visits in these eight weeks yet. The columns fill in week by week.</div>;
+  }
+  const top = Math.max(target, ...weeks.map((w) => w.wait)) * 1.15 || 1;
+  return (
+    <div className="qx-tcols" style={{ '--tgt': target / top } as CSSProperties}>
+      <i className="qx-tline" aria-hidden="true" />
+      {weeks.map((w) => (
+        <div className="qx-tcol" key={w.from}
+          title={w.visits ? `Week of ${weekLabel(w.from)}: ${w.wait} min average wait, ${fmtN(w.visits)} visits` : `Week of ${weekLabel(w.from)}: no visits`}>
+          <span className="v">{w.visits ? `${w.wait} min` : '—'}</span>
+          <span className="tr">{w.visits ? <i className={w.wait > target ? 'bad' : ''} style={{ height: `${(w.wait / top) * 100}%` }} /> : null}</span>
+          <span className="l">{weekLabel(w.from)}</span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
 export function MgrTargetsTab() {
   const d = useMgr();
   /* Draft values start from whatever this branch is actually held to — its own
@@ -579,16 +681,18 @@ export function MgrTargetsTab() {
   const effective = (t: MgrTargetRow) => (vals[t.key] ?? t.branch ?? t.company);
   const isMet = (t: MgrTargetRow) => (t.goodWhen === 'down' ? t.now <= effective(t) : t.now >= effective(t));
   const met = d.targets.filter(isMet).length;
+  const waitTarget = d.targets.find((t) => t.key === 'wait');
 
   return (
     <div className="qx-grid">
+      {d.targets.map((t) => <TargetStat key={t.key} t={t} eff={effective(t)} ok={isMet(t)} />)}
+
       <Card span={7} title="What This Branch Is Held To"
         cap="You set these for this branch. Where you do not, the company target applies.">
         <div style={{ display: 'flex', flexDirection: 'column' }}>
           {d.targets.map((t) => {
             const ok = isMet(t);
             const eff = effective(t);
-            const gap = Math.abs(+(t.now - eff).toFixed(1));
             const unit = t.unit === '%' ? '%' : ` ${t.unit}`;
             return (
               <div className="qx-setrow" key={t.key}>
@@ -600,7 +704,7 @@ export function MgrTargetsTab() {
                       Currently <b style={{ color: 'var(--c-text)' }}>{t.now}{unit}</b>
                     </span>
                     <Chip dir={ok ? 'good' : 'bad'} arrow="none">
-                      {ok ? 'Meeting Target' : `${gap}${unit} Over`}
+                      {ok ? 'Meeting Target' : targetGap(t, eff)}
                     </Chip>
                     {t.branch != null ? <span className="qx-tag">Branch Override</span> : null}
                   </div>
@@ -693,6 +797,43 @@ export function MgrTargetsTab() {
             : 'Wait time is the usual cause, and the usual fix is cover at the peak hour rather than more staff overall.'} />
       </div>
       <TargetHistory />
+
+      {waitTarget ? (
+        <Card span={7} title="Average Wait Against Target"
+          cap={`Each of the last eight weeks at ${d.branchName}, against the ${effective(waitTarget)} min target.`}
+          tools={(
+            <div className="qx-legend" aria-label="Legend" style={{ margin: 0 }}>
+              <span><i className="qx-legend-sw" />Inside Target</span>
+              <span><i className="qx-legend-sw bad" />Over Target</span>
+              <span><i className="qx-legend-sw line" />{effective(waitTarget)} Min Target</span>
+            </div>
+          )}>
+          <WaitWeeks weeks={d.waitWeeks || []} target={effective(waitTarget)} />
+        </Card>
+      ) : null}
+      <Card span={waitTarget ? 5 : 12} title="Where These Numbers Come From"
+        cap="The number this branch is measured against, and who sets it.">
+        <div className="qx-movers">
+          {d.targets.map((t) => {
+            const u = t.unit === '%' ? '%' : ` ${t.unit}`;
+            const own = t.branch != null;
+            return (
+              <div className="qx-mover" key={t.key}>
+                <span className="rk">{own ? <MapPin size={13} /> : <Building2 size={13} />}</span>
+                <span className="tx">
+                  <b>{t.label}: {own ? t.branch : t.company}{u}</b>
+                  <small>{own
+                    ? `This branch's own target. The company target is ${t.company}${u}.`
+                    : 'The company target, set by your executive. This branch follows it.'}</small>
+                </span>
+              </div>
+            );
+          })}
+        </div>
+        <div style={{ marginTop: 12 }}>
+          <Note icon={Clock} title="Last Changed" body={mgrLastChanged(d.targetsSetBy, d.targetsSetAt)} />
+        </div>
+      </Card>
     </div>
   );
 }
@@ -963,7 +1104,7 @@ export function mgrTab(tab: string, onNav: (k: string) => void) {
 
 export const MGR_TAB_HEAD: Record<string, { title: string; sub: string }> = {
   staff: { title: 'Staff & Counters', sub: 'Who is on, who is free, and which window is short' },
-  services: { title: 'Services', sub: 'Where the line is building, and whether it is staffed for it' },
+  services: { title: 'Lines & Tickets', sub: 'Everyone in line right now, who has finished today, and how each line did' },
   busy: { title: 'Busy Times', sub: 'When the pressure lands here, and when cover is free' },
   targets: { title: 'Targets', sub: 'What this branch is held to, and how far off it is' },
   reports: { title: 'Reports', sub: 'A branch pack you can take into a meeting' },

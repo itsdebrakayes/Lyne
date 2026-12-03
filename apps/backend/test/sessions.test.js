@@ -147,10 +147,11 @@ test('the eligibility endpoint neither authenticates nor writes', () => {
 });
 
 test('every staff route on this router is authenticated', () => {
-  // The three public paths are deliberate and enumerated. Anything else that
+  // The public paths are deliberate and enumerated. Anything else that
   // reaches the database without auth is a mistake, so assert the whole set
-  // rather than spot-checking.
-  const PUBLIC = ['/public', '/public/:id', '/public/:id/eligibility', '/public/:id/register', '/public/:id/check-in'];
+  // rather than spot-checking. /times is public because a person picks a time
+  // before they have an account; it says only which times have room.
+  const PUBLIC = ['/public', '/public/:id', '/public/:id/times', '/public/:id/eligibility', '/public/:id/register', '/public/:id/check-in'];
   for (const layer of sessionsRouter.stack) {
     const path = layer.route?.path;
     if (!path || PUBLIC.includes(path)) continue;

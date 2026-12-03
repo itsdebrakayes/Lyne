@@ -6,7 +6,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNotifications } from '@/hooks/useNotifications';
 import MessageComposer from '../components/MessageComposer';
-import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   LayoutGrid, Users, Waypoints, Grid3x3, Target, FileText, Settings, Headphones,
   AlertTriangle, TrendingUp, Clock, Info, ChevronDown, Mail, Phone, ClipboardCheck, CalendarClock,
@@ -25,7 +25,8 @@ import { CalendarDays, MapPin } from 'lucide-react';
 import { Shell as QxShell, Head as QxHead, Pills as QxPills, RefreshIcon as QxRefresh, Freshness, greetingFor } from '@/design/ui';
 import { MgrDataProvider, MgrOverviewQX, mgrTab, MGR_TAB_HEAD } from './qx/MgrTabsQX';
 import { buildMgrData } from './qx/mgrLiveData';
-import { labelFor, makeWindow, rowsIn, shiftDays, today, windowDaysOf } from './dateWindow';
+import { buildLineTickets } from './qx/lineTickets';
+import { labelFor, makeWindow, rowsIn, shiftDays, today, weeksEnding, windowDaysOf } from './dateWindow';
 import { DateWindowChip } from './DateWindowChip';
 import { ManagerReadinessWorkspace, type ReadinessService } from '../components/dashboard/ReadinessWorkspace';
 import { SessionsWorkspace } from '../components/dashboard/SessionsWorkspace';
@@ -47,7 +48,7 @@ const MGR_FAQ = [
 const NAV: NavItem[] = [
   { key: 'overview', label: 'Overview', icon: LayoutGrid },
   { key: 'staff', label: 'Staff & Counters', icon: Users },
-  { key: 'services', label: 'Services', icon: Waypoints },
+  { key: 'services', label: 'Lines & Tickets', icon: Waypoints },
   { key: 'cases', label: 'Customer Cases', icon: UserSearch },
   /* Separate from Customer Cases on purpose. Cases answers "who are we
      failing"; this is the plain directory, and it used to be the case
@@ -168,9 +169,10 @@ export default function ManagerDashboard() {
   const titles: Record<string, [string, string]> = {
     overview: ['Your Week At A Glance', `How ${branchName} Is Doing Against The Targets You Set.`],
     staff: ['Staff & Counters', 'Who Is On Each Counter Right Now.'],
-    services: ['Services', `This Week At ${branchName}, Against Your Wait Target.`],
+    services: ['Lines & Tickets', `This Week At ${branchName}, Against Your Wait Target.`],
     readiness: ['Readiness', `See why ${lower(terms.visitor.many)} could not finish, and keep every service checklist current.`],
-    sessions: ['Sessions', `A capped day ${lower(terms.visitor.many)} register for in advance, then check in on arrival.`],
+    sessions: ['Sessions', 'Extra opening hours, appointments, and days with limited places.'],
+    cases: [`${terms.visitor.one} Cases`, `${terms.visitor.many} who keep coming back without what they came for, and who is watching each one.`],
     busy: ['Busy Times', 'When To Add A Counter, And When To Train.'],
     targets: ['Targets', 'Your Branch Targets, Within The Company Target.'],
     reports: ['Reports', 'A Preview Of What The Export Will Contain.'],
@@ -209,6 +211,29 @@ export default function ManagerDashboard() {
     };
   }, [d.servedByHour]);
 
+  /* The eight weeks up to the day being looked at, for the weekly wait columns
+     on Targets. Each is weighted by visits, as the period figures are. */
+  const waitWeeks = useMemo(() => weeksEnding(anchor, 8).map((w) => {
+    const t = periodTotals(rowsIn(summary, w));
+    return { from: w.from, wait: t.achievedWait, visits: t.totalToday };
+  }), [summary, anchor]);
+
+  /* Lines & Tickets: every line's tickets today, fetched only while that tab is open. */
+  const lineQueues = d.queues as any[];
+  const lineTickets = useQueries({
+    queries: lineQueues.map((q) => ({
+      queryKey: ['mgr-line-tickets', q.id],
+      queryFn: () => api.get<any[]>(`/tickets/queue/${q.id}`),
+      enabled: tab === 'services' && Boolean(q.id),
+      refetchInterval: 15_000,
+    })),
+    combine: (results) => ({
+      lists: results.map((r) => r.data),
+      loaded: results.every((r) => !r.isPending),
+    }),
+  });
+  const tickets = useMemo(() => buildLineTickets(lineQueues, lineTickets.lists), [lineQueues, lineTickets.lists]);
+
   /* Everything the ported manager screens read, mapped from the live layer. */
   const liveData = useMemo(() => buildMgrData({
     periodLabel: win.days > 1 ? labelFor(win) : undefined,
@@ -230,9 +255,10 @@ export default function ManagerDashboard() {
     balking: d.balking,
     todayJoined: totalToday, todayCompleted: completed, todayNoShows: noShows,
     todayLeft: left,
+    waitWeeks,
   }), [branchName, org, d.admin, d.queues, d.presence, windowData.services, d.staff, windowData.staff, d.productivity,
        windowData.hourly, windowData.daily, win, d.effectiveTarget, d.targets, d.branchTargets, d.balking,
-       achievedWait, completed, totalToday, noShows, avgService, left, servedHours]);
+       achievedWait, completed, totalToday, noShows, avgService, left, servedHours, waitWeeks]);
 
 
   /* The manager asks; the supervisor acts. Sending lands in the bell of every
@@ -377,7 +403,7 @@ export default function ManagerDashboard() {
       }
     >
       {tour.running ? <Spotlight steps={TOURS.manager} onDone={tour.finish} /> : null}
-      <MgrDataProvider value={{ ...liveData, report: { period: reportPeriod, setPeriod: setReportPeriod, evidence: reportEvidence.data, failed: reportEvidence.isError },
+      <MgrDataProvider value={{ ...liveData, tickets, ticketsLoaded: lineTickets.loaded, report: { period: reportPeriod, setPeriod: setReportPeriod, evidence: reportEvidence.data, failed: reportEvidence.isError },
         onAskSupervisor: askSupervisor, askState, askError,
         onSaveBranchTargets: saveBranchTargets, targetsSaveState: tgtState, targetsSaveError: tgtError,
         targetsSetBy: d.branchTargets?.set_by_name ?? null, targetsSetAt: d.branchTargets?.updated_at ?? null,

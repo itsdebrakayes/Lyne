@@ -7,114 +7,351 @@
  * without the thing they came for. A branch can hit every target it has while
  * the same forty people cycle through it unserved.
  *
- * TAJ asked for this by name: "this one person has come in five times in the
- * last week" — and, crucially, whether it was the same errand each time or
- * several. Those are two different conversations. Four visits for one service
- * is a process failing that person; four different services is somebody with a
- * lot to do, and treating the second like the first is how you patronise a
- * customer who is managing fine.
+ * Same errand or several matters: four visits for one service is a process
+ * failing that person; four different services is somebody with a lot to do.
  *
- * Two rules this screen is built on, both worth keeping:
+ * Two rules the server keeps, both worth keeping:
  *  • A visit counts only once it has ENDED. Somebody in the line right now is
- *    not evidence of anything, and counting them makes today's queue look like
- *    a caseload.
+ *    not evidence of anything.
  *  • A visit is RESOLVED only if it was served with no closed_reason. "Wrong
- *    documents" ends the visit, not the errand. That distinction is what makes
- *    the whole screen possible, and it is why the incomplete reasons exist.
+ *    documents" ends the visit, not the errand.
  *
- * Guests are absent by construction — a walk-in with no account cannot be
- * recognised across visits. The screen says so rather than letting a low
- * number read as good news.
+ * The list sits beside the person it has selected: why they are here, every
+ * visit, who served them, which supervisor is watching, and the flags staff
+ * set. The words for all of it live in customerCases.ts.
  */
-import { useState } from 'react';
-import { useSectorTerms } from '../../hooks/useSectorTerms';
+import { useState, type ReactNode } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import {
-  AlertCircle, ArrowLeft, CalendarClock, ChevronRight, Mail, Phone, RotateCcw, User,
-} from 'lucide-react';
+import { AlertCircle, ArrowLeft, RotateCcw } from 'lucide-react';
 import api from '@/lib/apiClient';
-import { CaseWatch } from './CaseWatch';
+import { Select, avatarStyle, initials } from '@/design/ui';
+import {
+  caseState, canRelease, dayWords, matchesWhy, onDayWords, servedWords, visitLine, visitOutcome, watchHistory,
+  watchOptions, watchWords, whyChips, whyText,
+  type CaseDetailData, type CaseRow, type FlagRow, type PersonFlag, type WatchData, type WatchMove, type WhyKey,
+} from './customerCases';
 
-type Pattern = 'same_service' | 'multiple_services';
+/* ═══════════════════════ the list ═══════════════════════ */
 
-interface CaseRow {
-  watched_by?: string | null;
-  user_id: string;
-  full_name: string;
-  email: string | null;
-  phone: string | null;
-  visits: number;
-  resolved: number;
-  unresolved: number;
-  services_tried: number;
-  services: string[];
-  pattern: Pattern;
-  /** Why this person is listed: unresolved repeats, frequent this week, or both. */
-  reasons?: Array<'repeat_unresolved' | 'frequent_this_week'>;
-  visits_7d?: number;
-  /** Flags staff have set: priority, watch. */
-  flags?: Array<'priority' | 'watch'>;
-  outcomes: string[];
-  first_visit: string;
-  last_visit: string;
-}
-
-interface Visit {
-  id: string;
-  queue_date: string;
-  branch_name: string;
-  service_name: string;
-  ticket_number: string;
-  status: string;
-  closed_reason: string | null;
-  /** What the desk wrote about this visit, when anything. */
-  note?: string | null;
-  channel: string;
-  waited_minutes: number | null;
-  served_by: string | null;
-  counter_label?: string | null;
-}
-
-interface Detail {
-  customer: { id: string; full_name: string; email: string | null; phone: string | null; member_since: string };
-  summary: { visits: number; resolved: number; unresolved: number; services_tried: number; branches: number };
-  visits: Visit[];
-}
-
-/* The words a clerk chose, in the words a manager reads. A raw closed_reason
-   is a database value; nobody should have to learn the enum to use the screen. */
-const REASON_LABEL: Record<string, string> = {
-  wrong_documents: 'Wrong documents',
-  needs_test_first: 'Needs a test first',
-  rescheduled: 'Rescheduled',
-  left_before_seen: 'Left before seen',
-  referred_elsewhere: 'Referred elsewhere',
-  customer_left: 'Left part-way',
-  day_ended: 'Day ended',
-  system_issue: 'System problem',
-  wrong_service: 'Wrong service',
-  service_not_finalised: 'Not finished',
-  branch_closed_before_called: 'Branch closed first',
-  wait_too_long: 'Wait too long',
-  came_back_later: 'Coming back later',
-  no_longer_needed: 'No longer needed',
-  wrong_line: 'Wrong line',
-  served_elsewhere: 'Helped elsewhere',
-  other: 'Other reason',
-  left: 'Left the line',
-  cancelled: 'Cancelled',
-  no_show: 'Did not answer',
-  served: 'Served',
+export type CasesView = {
+  cases: CaseRow[];
+  loading: boolean;
+  failed: boolean;
+  onRetry: () => void;
+  minVisits: number;
+  onMinVisits: (n: number) => void;
+  days: number;
+  /** Only when the dashboard has no period of its own to pass down. */
+  onDays?: (n: number) => void;
+  selected: string | null;
+  onSelect: (userId: string) => void;
+  panel: (row: CaseRow) => ReactNode;
 };
-const label = (k: string) => REASON_LABEL[k] || k.replace(/_/g, ' ');
 
-const fmtDate = (v: string) =>
-  new Date(v).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
+const DAYS: Array<[string, string]> = [['7', 'Last 7 days'], ['30', 'Last 30 days'], ['90', 'Last 90 days'], ['180', 'Last 6 months']];
+const AFTER: Array<[string, string]> = [['2', 'After 2 unfinished visits'], ['3', 'After 3 unfinished visits'], ['5', 'After 5 unfinished visits']];
 
-/** Days between two dates, inclusive-ish — "over 17 days" reads better than two dates. */
-function spanDays(from: string, to: string) {
-  const d = Math.round((new Date(to).getTime() - new Date(from).getTime()) / 86_400_000);
-  return Math.max(1, d);
+export function CasesScreen(v: CasesView) {
+  const [whyPicked, setWhy] = useState<WhyKey>('all');
+  const [line, setLine] = useState('');
+
+  const chips = whyChips(v.cases);
+  const why = chips.some((c) => c.key === whyPicked) ? whyPicked : 'all';
+  const lines = [...new Set(v.cases.flatMap((c) => c.services))].sort();
+  const shown = v.cases.filter((c) => matchesWhy(c, why) && (!line || c.services.includes(line)));
+  const current = shown.find((c) => c.user_id === v.selected) ?? shown[0];
+
+  return (
+    <div className="qx-stack qx-cs">
+      <div className="qx-cs-bar">
+        <span className="qx-cs-label">Why</span>
+        <div className="qx-fchips" role="group" aria-label="Why they are here">
+          {chips.map((c) => (
+            <button key={c.key} type="button" className={`qx-fchip${why === c.key ? ' on' : ''}`}
+              aria-pressed={why === c.key} onClick={() => setWhy(c.key)}>
+              {c.label} <b>{c.n}</b>
+            </button>
+          ))}
+        </div>
+        <span className="qx-cs-tools">
+          {lines.length > 1 ? (
+            <Select label="Line" value={line} onChange={setLine}
+              options={[['', 'Any line'], ...lines.map((l): [string, string] => [l, l])]} />
+          ) : null}
+          {v.onDays ? <Select label="Looking back" value={String(v.days)} onChange={(x) => v.onDays?.(Number(x))} options={DAYS} /> : null}
+          <Select label="Who counts as a case" value={String(v.minVisits)} onChange={(x) => v.onMinVisits(Number(x))} options={AFTER} />
+        </span>
+      </div>
+
+      {v.loading ? <div className="qc-note">Looking through the last {v.days} days…</div> : null}
+
+      {v.failed && !v.loading ? (
+        <div className="qc-note qc-note--bad">
+          <AlertCircle size={16} />
+          <span>These cases could not be loaded.</span>
+          <button type="button" className="qc-linkbtn" onClick={v.onRetry}>Try again</button>
+        </div>
+      ) : null}
+
+      {!v.loading && !v.failed && v.cases.length === 0 ? (
+        <div className="qc-empty">
+          <RotateCcw size={22} />
+          <b>Nobody is stuck</b>
+          <p>
+            No one has {v.minVisits} or more unfinished visits in the last {v.days} days, nobody has been in
+            often this week, and nobody is flagged. Look further back, or count people sooner, to find a
+            longer-running pattern.
+          </p>
+        </div>
+      ) : null}
+
+      {v.cases.length > 0 ? (
+        <div className="qx-cs-body">
+          <section className="qx-card qx-cs-list" aria-label="Cases">
+            <div className="qx-table">
+              <div className="qx-thead qx-cs-grid">
+                <span>Customer</span><span>Why they are here</span><span>Visits</span><span>Last visit</span><span>Status</span>
+              </div>
+              {shown.length === 0 ? <div className="qx-empty">Nobody on the list matches. Choose All to see everyone.</div> : null}
+              {shown.map((c) => {
+                const on = c.user_id === current?.user_id;
+                const state = caseState(c);
+                return (
+                  <button key={c.user_id} type="button" className={`qx-trow qx-cs-grid qx-cs-row${on ? ' on' : ''}`}
+                    aria-pressed={on} onClick={() => v.onSelect(c.user_id)}>
+                    <span className="qx-cellmain">
+                      <span className="qx-av" style={avatarStyle(c.full_name)}>{initials(c.full_name)}</span>
+                      <span>
+                        <b>{c.full_name}</b>
+                        <small>{[c.phone, c.email].filter(Boolean).join(' · ')}</small>
+                      </span>
+                    </span>
+                    <span className="qx-cs-why">{whyText(c)}</span>
+                    <span className="qx-cs-num">{c.visits}</span>
+                    <span className="qx-cs-when">{dayWords(c.last_visit)}</span>
+                    <span className="qx-cs-state">
+                      <span className={`qx-cs-pill ${state.tone}`}>{state.word}</span>
+                      <small>{state.watch}</small>
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+            <p className="qx-cs-foot">
+              Counts people with a Lyne account. Walk-ins added at the kiosk without one cannot be
+              recognised from one visit to the next, so they are not here.
+            </p>
+          </section>
+          <aside className="qx-card qx-cs-panel" aria-label="The selected case">
+            {current ? v.panel(current) : <p className="qx-faint">Choose somebody on the list.</p>}
+          </aside>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+/* ═══════════════════════ the person ═══════════════════════ */
+
+export type PanelView = {
+  /** The list row, when opened from the list: it carries why they are a case. */
+  row?: CaseRow;
+  detail?: CaseDetailData;
+  detailFailed?: boolean;
+  watch?: WatchData;
+  flags: FlagRow[];
+  onWatch: (move: WatchMove, supervisorId?: string) => Promise<unknown>;
+  onFlag: (flag: PersonFlag, note: string) => Promise<unknown>;
+  onClearFlag: (id: string) => Promise<unknown>;
+  busy: boolean;
+  error: string | null;
+};
+
+const FLAG_WORD: Record<PersonFlag, string> = { priority: 'Priority', watch: 'Watch list' };
+const FIRST_VISITS = 5;
+
+export function CasePanel(p: PanelView) {
+  const [note, setNote] = useState('');
+  const [allVisits, setAllVisits] = useState(false);
+
+  const person = p.detail?.customer;
+  const name = person?.full_name ?? p.row?.full_name ?? '';
+  const active = p.flags.filter((f) => !f.cleared_at);
+  const has = (f: PersonFlag) => active.some((a) => a.flag === f);
+  const state = caseState({
+    flags: active.map((f) => f.flag),
+    watched_by: p.watch ? p.watch.current?.supervisor_name ?? null : p.row?.watched_by,
+  });
+  const contact = [person?.phone ?? p.row?.phone, person?.email ?? p.row?.email].filter(Boolean).join(' · ');
+  const visits = p.detail?.visits ?? [];
+  const served = servedWords(visits);
+  const options = p.watch ? watchOptions(p.watch) : [];
+  const before = p.watch ? watchHistory(p.watch.history) : [];
+  const flag = (f: PersonFlag) => p.onFlag(f, note).then(() => setNote(''), () => undefined);
+
+  return (
+    <div className="qx-cs-person">
+      <header className="qx-cs-head">
+        <span className="qx-av" style={avatarStyle(name)}>{initials(name)}</span>
+        <span>
+          <b>{name}</b>
+          <small>{contact}</small>
+        </span>
+        <span className={`qx-cs-pill ${state.tone}`}>{state.word}</span>
+      </header>
+
+      {p.row ? <p className="qx-cs-reason">{whyText(p.row)}</p> : null}
+
+      {p.detail ? (
+        <p className="qx-cs-sum">
+          <span><b>{p.detail.summary.visits}</b> visits</span>
+          <span className={p.detail.summary.unresolved ? 'bad' : ''}><b>{p.detail.summary.unresolved}</b> unfinished</span>
+          <span><b>{p.detail.summary.resolved}</b> served</span>
+          <span>With Lyne since {dayWords(p.detail.customer.member_since)}</span>
+        </p>
+      ) : null}
+
+      <h3 className="qx-cs-h">Every visit, most recent first</h3>
+      {p.detailFailed ? <div className="qc-note qc-note--bad"><AlertCircle size={16} /><span>Could not load their visits.</span></div>
+        : !p.detail ? <p className="qx-faint">Loading their visits…</p>
+          : (
+            <>
+              <ol className="qx-cs-visits">
+                {(allVisits ? visits : visits.slice(0, FIRST_VISITS)).map((x) => {
+                  const out = visitOutcome(x);
+                  return (
+                    <li key={x.id}>
+                      <code>{x.ticket_number}</code>
+                      <span>
+                        <b>{x.service_name}</b>
+                        <small>{visitLine(x)}</small>
+                        {x.note ? <q>{x.note}</q> : null}
+                      </span>
+                      <span className={`qx-cs-pill ${out.tone}`}>{out.word}</span>
+                    </li>
+                  );
+                })}
+              </ol>
+              {visits.length > FIRST_VISITS ? (
+                <button type="button" className="qx-ns-link" onClick={() => setAllVisits(!allVisits)}>
+                  {allVisits ? 'Show the latest only' : `Show all ${visits.length} visits`}
+                </button>
+              ) : null}
+            </>
+          )}
+
+      <h3 className="qx-cs-h">Who served them</h3>
+      <p className="qx-cs-text">{p.detail ? served || 'No officer is recorded against these visits.' : '…'}</p>
+
+      <h3 className="qx-cs-h">Supervisor watching this case</h3>
+      {!p.watch ? <p className="qx-faint">Loading…</p> : options.length === 0 ? (
+        <p className="qx-cs-text">There is no supervisor at this branch to watch it. Add one in Staff &amp; Counters.</p>
+      ) : (
+        <div className="qx-cs-sups">
+          {options.map((o) => (
+            <button key={o.id} type="button" className={`qx-cs-sup${o.on ? ' on' : ''}`} aria-pressed={o.on}
+              disabled={!o.action || p.busy}
+              onClick={() => { if (o.action) p.onWatch(o.action, o.action === 'take' ? undefined : o.id).catch(() => undefined); }}>
+              <span className="qx-av" style={avatarStyle(o.name)}>{initials(o.name)}</span>
+              <span><b>{o.name}</b>{o.area ? <small> · {o.area}</small> : null}</span>
+              {o.tag ? <i>{o.tag}</i> : null}
+            </button>
+          ))}
+        </div>
+      )}
+      {p.watch ? (
+        <p className="qx-cs-note">
+          {watchWords(p.watch.current, name, p.watch.me)}
+          {canRelease(p.watch) ? (
+            <> <button type="button" className="qx-ns-link" disabled={p.busy}
+              onClick={() => { p.onWatch('release').catch(() => undefined); }}>Let it go</button></>
+          ) : null}
+        </p>
+      ) : null}
+      {before.length ? <p className="qx-cs-note">Before: {before.join('; ')}.</p> : null}
+
+      <h3 className="qx-cs-h">Flags</h3>
+      {active.map((f) => (
+        <div key={f.id} className="qx-cs-flag">
+          <span>
+            <b>{FLAG_WORD[f.flag]}</b>{f.note ? ` · ${f.note}` : ''}
+            <small>Set {onDayWords(f.created_at)}{f.set_by ? ` by ${f.set_by}` : ''}</small>
+          </span>
+          <button type="button" className="qx-ns-link" disabled={p.busy}
+            onClick={() => { p.onClearFlag(f.id).catch(() => undefined); }}>Clear</button>
+        </div>
+      ))}
+      {has('priority') && has('watch') ? null : (
+        <>
+          <label className="qx-field qx-cs-notefield">
+            <span>Note for the team</span>
+            <textarea value={note} onChange={(e) => setNote(e.target.value)} maxLength={255} rows={2}
+              placeholder="Saved with the flag. Only staff see it." />
+          </label>
+          <div className="qx-cs-acts">
+            {!has('watch') ? <button type="button" className="qx-btn ghost" disabled={p.busy} onClick={() => flag('watch')}>Add To Watch List</button> : null}
+            {!has('priority') ? <button type="button" className="qx-btn" disabled={p.busy} onClick={() => flag('priority')}>Mark As Priority</button> : null}
+          </div>
+        </>
+      )}
+      <p className="qx-cs-note">
+        Priority means they are seen sooner in every line here. On the watch list, supervisors are told when they arrive.
+      </p>
+      {p.error ? <div className="qc-note qc-note--bad"><span>{p.error}</span></div> : null}
+    </div>
+  );
+}
+
+/* ═══════════════════════ live ═══════════════════════ */
+
+const errorWords = (e: unknown) => (e ? (e instanceof Error ? e.message : 'That did not save. Try again.') : null);
+
+function LiveCasePanel({ businessId, userId, row }: { businessId: string; userId: string; row?: CaseRow }) {
+  const qc = useQueryClient();
+  const flagsKey = ['person-flags', businessId, userId];
+  const detail = useQuery({
+    queryKey: ['customer-detail', businessId, userId],
+    queryFn: () => api.get<CaseDetailData>(`/analytics/customers/${userId}?business_id=${businessId}&days=180`),
+  });
+  const watch = useQuery({ queryKey: ['case-watch', userId], queryFn: () => api.get<WatchData>(`/case-watch?user_id=${userId}`) });
+  const flags = useQuery({
+    queryKey: flagsKey,
+    queryFn: () => api.get<{ flags: FlagRow[] }>(`/analytics/customers/${userId}/flags?business_id=${businessId}`),
+  });
+  const refresh = () => {
+    qc.invalidateQueries({ queryKey: ['case-watch', userId] });
+    qc.invalidateQueries({ queryKey: flagsKey });
+    qc.invalidateQueries({ queryKey: ['customer-cases'] });
+  };
+  const move = useMutation({
+    mutationFn: ({ path, supervisor }: { path: WatchMove; supervisor?: string }) =>
+      api.post(`/case-watch/${path}`, { user_id: userId, supervisor_id: supervisor }),
+    onSuccess: refresh,
+  });
+  const setFlag = useMutation({
+    mutationFn: ({ flag, note }: { flag: PersonFlag; note: string }) =>
+      api.post(`/analytics/customers/${userId}/flags`, { business_id: businessId, flag, note: note.trim() || undefined }),
+    onSuccess: refresh,
+  });
+  const clearFlag = useMutation({
+    mutationFn: (id: string) => api.delete(`/analytics/customers/${userId}/flags/${id}?business_id=${businessId}`),
+    onSuccess: refresh,
+  });
+
+  return (
+    <CasePanel
+      row={row}
+      detail={detail.data}
+      detailFailed={Boolean(detail.error)}
+      watch={watch.data}
+      flags={flags.data?.flags ?? []}
+      onWatch={(path, supervisor) => move.mutateAsync({ path, supervisor })}
+      onFlag={(flag, note) => setFlag.mutateAsync({ flag, note })}
+      onClearFlag={(id) => clearFlag.mutateAsync(id)}
+      busy={move.isPending || setFlag.isPending || clearFlag.isPending}
+      error={errorWords(move.error || setFlag.error || clearFlag.error)}
+    />
+  );
 }
 
 export function CustomerCasesWorkspace({ businessId, branchId, window: win }: {
@@ -122,11 +359,10 @@ export function CustomerCasesWorkspace({ businessId, branchId, window: win }: {
   /** The period the dashboard has selected. Without one, this screen offers its own. */
   window?: { from: string; to: string; days: number };
 }) {
-  const terms = useSectorTerms();
   const [ownDays, setDays] = useState(30);
   const days = win?.days ?? ownDays;
   const [minVisits, setMinVisits] = useState(3);
-  const [openId, setOpenId] = useState<string | null>(null);
+  const [selected, setSelected] = useState<string | null>(null);
 
   const q = useQuery({
     queryKey: ['customer-cases', businessId, branchId, days, win?.from, win?.to, minVisits],
@@ -137,309 +373,35 @@ export function CustomerCasesWorkspace({ businessId, branchId, window: win }: {
     enabled: Boolean(businessId),
   });
 
-  /* The provider can still be resolving which branch this manager runs.
-     Every hook above has already run, so the rules of hooks hold. */
   if (!businessId) return <div className="qc-note">Loading your branch…</div>;
 
-  if (openId) {
-    return <CaseDetail businessId={businessId} userId={openId} onBack={() => setOpenId(null)} />;
-  }
-
-  const cases = q.data?.cases || [];
-
   return (
-    <div className="qx-stack">
-      <header className="qc-head">
-        <div>
-          <h2 className="qc-h2">{terms.visitor.one} Cases</h2>
-          <p className="qc-sub">
-            People who have been back more than once and still have not got what they came for,
-            people in several times this week, and anyone staff have flagged.
-          </p>
-        </div>
-
-        <div className="qc-filters">
-          {win ? null : (
-            <label className="qc-field">
-              <span>Looking back</span>
-              <select value={days} onChange={(e) => setDays(Number(e.target.value))}>
-                <option value={7}>7 days</option>
-                <option value={30}>30 days</option>
-                <option value={90}>90 days</option>
-                <option value={180}>6 months</option>
-              </select>
-            </label>
-          )}
-          <label className="qc-field">
-            <span>Flag after</span>
-            <select value={minVisits} onChange={(e) => setMinVisits(Number(e.target.value))}>
-              <option value={2}>2 unresolved visits</option>
-              <option value={3}>3 unresolved visits</option>
-              <option value={5}>5 unresolved visits</option>
-            </select>
-          </label>
-        </div>
-      </header>
-
-      {q.isLoading && <div className="qc-note">Looking through the last {days} days…</div>}
-
-      {!!q.error && !q.isLoading && (
-        <div className="qc-note qc-note--bad">
-          <AlertCircle size={16} />
-          <span>These cases could not be loaded.</span>
-          <button type="button" className="qc-linkbtn" onClick={() => q.refetch()}>Try again</button>
-        </div>
-      )}
-
-      {!q.isLoading && !q.error && cases.length === 0 && (
-        <div className="qc-empty">
-          <RotateCcw size={22} />
-          <b>Nobody is stuck</b>
-          <p>
-            No one has {minVisits} or more unresolved visits in the last {days} days. Widen the
-            window or lower the threshold if you are looking for a longer-running pattern.
-          </p>
-        </div>
-      )}
-
-      {cases.length > 0 && (
-        <>
-          <p className="qc-count">
-            <b>{cases.length}</b> {cases.length === 1 ? 'person needs' : 'people need'} a closer look
-          </p>
-
-          <div className="qc-cases">
-            {cases.map((c) => (
-              <button type="button" key={c.user_id} className="qc-case" onClick={() => setOpenId(c.user_id)}>
-                <span className="qc-case-who">
-                  <span className="qc-avatar"><User size={17} /></span>
-                  <span>
-                    <b>{c.full_name}</b>
-                    <small>{c.email}{c.phone ? ` · ${c.phone}` : ''}</small>
-                  </span>
-                </span>
-
-                <span className="qc-case-mid">
-                  {/* The sentence the manager actually needs, written out rather
-                      than left as three numbers to assemble in their head. */}
-                  <span className="qc-case-line">
-                    <b>{c.unresolved}</b> unresolved {c.unresolved === 1 ? 'visit' : 'visits'}
-                    {' '}{(() => {
-                      const n = spanDays(c.first_visit, c.last_visit);
-                      /* "over 1 days" is the kind of seam that makes a screen
-                         look unfinished, and a single-day cluster is a real
-                         case — somebody sent away and back the same morning. */
-                      return n === 1 ? 'in one day' : `over ${n} days`;
-                    })()}
-                    {c.resolved > 0 && <span className="qc-dim"> · {c.resolved} served</span>}
-                  </span>
-                  <span className="qc-tags">
-                    {c.watched_by && <span className="qc-tag">Watched by {c.watched_by}</span>}
-                    {c.flags?.includes('priority') && <span className="qc-tag qc-tag--hot">Priority</span>}
-                    {c.flags?.includes('watch') && <span className="qc-tag">Watch</span>}
-                    {c.reasons?.includes('frequent_this_week') && (
-                      <span className="qc-tag qc-tag--hot">{c.visits_7d} visits this week</span>
-                    )}
-                    <span className={`qc-tag ${c.pattern === 'same_service' ? 'qc-tag--hot' : ''}`}>
-                      {c.pattern === 'same_service'
-                        ? `Same service: ${c.services[0]}`
-                        : `${c.services_tried} different services`}
-                    </span>
-                    {c.outcomes.slice(0, 3).map((o) => (
-                      <span key={o} className="qc-tag qc-tag--quiet">{label(o)}</span>
-                    ))}
-                  </span>
-                </span>
-
-                <span className="qc-case-end">
-                  <small>Last seen</small>
-                  <b>{fmtDate(c.last_visit)}</b>
-                  <ChevronRight size={16} />
-                </span>
-              </button>
-            ))}
-          </div>
-        </>
-      )}
-
-      {/* Said plainly, because a number that silently excludes people is worse
-          than no number. */}
-      <p className="qc-foot">
-        Counts people with a Lyne account. Walk-ins added at the kiosk without one
-        cannot be recognised from one visit to the next, so they are not here.
-      </p>
-    </div>
+    <CasesScreen
+      cases={q.data?.cases ?? []}
+      loading={q.isLoading}
+      failed={Boolean(q.error)}
+      onRetry={() => q.refetch()}
+      minVisits={minVisits}
+      onMinVisits={setMinVisits}
+      days={days}
+      onDays={win ? undefined : setDays}
+      selected={selected}
+      onSelect={setSelected}
+      panel={(row) => <LiveCasePanel key={row.user_id} businessId={businessId} userId={row.user_id} row={row} />}
+    />
   );
 }
 
-/** "Natalie Brooks served 3 of 20 visits at Personal Banking 1: 5 Oct, 12 Oct." */
-function servedBy(visits: Array<{ served_by: string | null; counter_label?: string | null; queue_date: string }>) {
-  const byName = new Map<string, { name: string; count: number; counters: Set<string>; dates: string[] }>();
-  for (const v of visits) {
-    if (!v.served_by) continue;
-    const row = byName.get(v.served_by) ?? { name: v.served_by, count: 0, counters: new Set<string>(), dates: [] };
-    row.count += 1;
-    if (v.counter_label) row.counters.add(v.counter_label);
-    row.dates.push(fmtDate(v.queue_date));
-    byName.set(v.served_by, row);
-  }
-  return [...byName.values()].sort((a, b) => b.count - a.count).map((p) => ({ ...p, counters: [...p.counters] }));
-}
-
+/** One person on their own page, opened from the customer directory. */
 export function CaseDetail({ businessId, userId, onBack }: { businessId: string; userId: string; onBack: () => void }) {
-  const q = useQuery({
-    queryKey: ['customer-detail', businessId, userId],
-    queryFn: () => api.get<Detail>(`/analytics/customers/${userId}?business_id=${businessId}&days=180`),
-  });
-
-  const d = q.data;
-
   return (
     <div className="qx-stack">
-      <button type="button" className="qc-back" onClick={onBack}>
-        <ArrowLeft size={16} /> All cases
-      </button>
-
-      {q.isLoading && <div className="qc-note">Loading this customer…</div>}
-      {!!q.error && <div className="qc-note qc-note--bad"><AlertCircle size={16} /><span>Could not load this customer.</span></div>}
-
-      {d && (
-        <>
-          <header className="qc-person">
-            <span className="qc-avatar qc-avatar--lg"><User size={26} /></span>
-            <div>
-              <h2 className="qc-h2">{d.customer.full_name}</h2>
-              {/* Unmasked here and only here — somebody opened this record to
-                  deal with a specific person's problem, and a phone number they
-                  cannot read is an obstacle wearing a privacy costume. */}
-              <p className="qc-contact">
-                {d.customer.email && <span><Mail size={13} /> {d.customer.email}</span>}
-                {d.customer.phone && <span><Phone size={13} /> {d.customer.phone}</span>}
-                <span><CalendarClock size={13} /> With Lyne since {fmtDate(d.customer.member_since)}</span>
-              </p>
-            </div>
-          </header>
-
-          <PersonFlags businessId={businessId} userId={userId} />
-
-          <div className="qc-stats">
-            {[
-              { k: 'Visits', v: d.summary.visits },
-              { k: 'Still unresolved', v: d.summary.unresolved, hot: d.summary.unresolved > 0 },
-              { k: 'Served', v: d.summary.resolved },
-              { k: 'Services tried', v: d.summary.services_tried },
-              { k: 'Branches', v: d.summary.branches },
-            ].map((s) => (
-              <div key={s.k} className={`qc-stat ${s.hot ? 'qc-stat--hot' : ''}`}>
-                <b>{s.v}</b><small>{s.k}</small>
-              </div>
-            ))}
-          </div>
-
-          <CaseWatch userId={userId} />
-
-          <h3 className="qc-h3">Who served them</h3>
-          {servedBy(d.visits).length ? (
-            <ul className="qc-servedby">
-              {servedBy(d.visits).map((p) => (
-                <li key={p.name}><b>{p.name}</b> served {p.count} of {d.visits.length} visits
-                  {p.counters.length ? ` at ${p.counters.join(', ')}` : ''}: {p.dates.join(', ')}</li>
-              ))}
-            </ul>
-          ) : <div className="qc-note">No officer is recorded against these visits.</div>}
-
-          <h3 className="qc-h3">Every visit, most recent first</h3>
-          <ol className="qc-timeline">
-            {d.visits.map((v) => {
-              const resolved = v.status === 'served' && !v.closed_reason;
-              const live = ['waiting', 'called', 'in_service'].includes(v.status);
-              return (
-                <li key={v.id} className={`qc-visit ${resolved ? 'is-ok' : live ? 'is-live' : 'is-bad'}`}>
-                  <span className="qc-visit-when">{fmtDate(v.queue_date)}</span>
-                  <span className="qc-visit-what">
-                    <b>{v.service_name}</b>
-                    <small>{v.branch_name} · {v.ticket_number} · joined by {v.channel.replace('_', ' ')}</small>
-                    {v.note ? (
-                      <small style={{ display: 'block', marginTop: 4, fontStyle: 'italic', opacity: 0.9 }}>“{v.note}”</small>
-                    ) : null}
-                  </span>
-                  <span className="qc-visit-out">
-                    <span className={`qc-tag ${resolved ? 'qc-tag--ok' : live ? '' : 'qc-tag--hot'}`}>
-                      {live ? 'In the line now' : label(v.closed_reason || v.status)}
-                    </span>
-                    {v.waited_minutes != null && <small>waited {v.waited_minutes}m</small>}
-                    {v.served_by && <small>seen by {v.served_by}{v.counter_label ? ` at ${v.counter_label}` : ''}</small>}
-                  </span>
-                </li>
-              );
-            })}
-          </ol>
-        </>
-      )}
+      <button type="button" className="qc-back" onClick={onBack}><ArrowLeft size={16} /> Back</button>
+      <section className="qx-card qx-cs-panel is-page">
+        <LiveCasePanel businessId={businessId} userId={userId} />
+      </section>
     </div>
   );
 }
 
 export default CustomerCasesWorkspace;
-
-/* ── Flags a member of staff puts on a person ───────────────────────────────
-   Priority: their condition means they should be seen sooner; the tag shows on
-   their row in every line here. Watch: the team wants to notice them arriving.
-   Set and cleared by people, recorded with who did it. */
-type FlagRow = { id: string; flag: 'priority' | 'watch'; note: string | null; created_at: string; cleared_at: string | null; set_by: string | null };
-
-function PersonFlags({ businessId, userId }: { businessId: string; userId: string }) {
-  const qc = useQueryClient();
-  const key = ['person-flags', businessId, userId];
-  const q = useQuery({
-    queryKey: key,
-    queryFn: () => api.get<{ flags: FlagRow[] }>(`/analytics/customers/${userId}/flags?business_id=${businessId}`),
-  });
-  const [adding, setAdding] = useState<'priority' | 'watch' | null>(null);
-  const [note, setNote] = useState('');
-  const set = useMutation({
-    mutationFn: (flag: 'priority' | 'watch') =>
-      api.post(`/analytics/customers/${userId}/flags`, { business_id: businessId, flag, note: note.trim() || undefined }),
-    onSuccess: () => { setAdding(null); setNote(''); qc.invalidateQueries({ queryKey: key }); qc.invalidateQueries({ queryKey: ['customer-cases'] }); },
-  });
-  const clear = useMutation({
-    mutationFn: (id: string) => api.delete(`/analytics/customers/${userId}/flags/${id}?business_id=${businessId}`),
-    onSuccess: () => { qc.invalidateQueries({ queryKey: key }); qc.invalidateQueries({ queryKey: ['customer-cases'] }); },
-  });
-  const active = (q.data?.flags || []).filter((f) => !f.cleared_at);
-  const has = (f: 'priority' | 'watch') => active.some((a) => a.flag === f);
-
-  return (
-    <section className="qc-flags" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-      {active.map((f) => (
-        <div key={f.id} className="qc-note" style={{ alignItems: 'flex-start' }}>
-          <AlertCircle size={16} />
-          <span style={{ flex: 1 }}>
-            <b>{f.flag === 'priority' ? 'Priority' : 'Watch'}</b>
-            {f.note ? ` · ${f.note}` : ''}
-            <small style={{ display: 'block', opacity: 0.7 }}>
-              Set {fmtDate(f.created_at)}{f.set_by ? ` by ${f.set_by}` : ''}
-            </small>
-          </span>
-          <button type="button" className="qc-linkbtn" disabled={clear.isPending} onClick={() => clear.mutate(f.id)}>Clear</button>
-        </div>
-      ))}
-      {adding ? (
-        <div className="qc-note" style={{ flexWrap: 'wrap', gap: 8 }}>
-          <b>{adding === 'priority' ? 'Mark as Priority' : 'Add to Watch'}</b>
-          <input value={note} onChange={(e) => setNote(e.target.value)} maxLength={255}
-            placeholder="Short note for colleagues (optional)" aria-label="Note"
-            style={{ flex: '1 1 240px', minHeight: 36, padding: '0 10px', borderRadius: 8, border: '1px solid var(--c-line-2)' }} />
-          <button type="button" className="qc-linkbtn" disabled={set.isPending} onClick={() => set.mutate(adding)}>Save</button>
-          <button type="button" className="qc-linkbtn" onClick={() => { setAdding(null); setNote(''); }}>Cancel</button>
-        </div>
-      ) : (
-        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-          {!has('priority') && <button type="button" className="qc-linkbtn" onClick={() => setAdding('priority')}>Mark as Priority</button>}
-          {!has('watch') && <button type="button" className="qc-linkbtn" onClick={() => setAdding('watch')}>Add to Watch</button>}
-        </div>
-      )}
-      {(set.error || clear.error) ? <div className="qc-note qc-note--bad">That did not save. Try again.</div> : null}
-    </section>
-  );
-}

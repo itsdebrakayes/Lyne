@@ -1,5 +1,10 @@
 /**
- * SessionScreen — hold a place at a session, and check yourself in on the day.
+ * SessionScreen — say you're coming to a session, and check yourself in on the day.
+ *
+ * Four kinds (migration 056). Extra opening hours need nothing from anybody, so
+ * the screen only says when and which lines. Appointments the organisation
+ * booked are claimed with your reference. Appointments people book offer the
+ * free times to pick from. A day with limited places takes your name.
  *
  * Brought back on 22 October 2026 (it was removed on 1 September) with self
  * check-in and appointments, for the bank demos. A session is an announced,
@@ -40,8 +45,18 @@ import DoneBar, { DONE_BAR_SPACE, useBackGoesHome, useGoHome } from '../../compo
 import { useAuth } from '../../hooks/useAuth';
 import { RootStackParamList } from '../../navigation/AppNavigator';
 
+export type SessionKind = 'places' | 'own_appointments' | 'appointments' | 'extra_hours';
+
 export type PublicSession = {
   id: string;
+  /** Missing on a session from before migration 056, which was always `places`. */
+  kind?: SessionKind;
+  business_id?: string;
+  branch_id?: string | null;
+  branch_name?: string | null;
+  service_names?: string[];
+  all_services?: boolean;
+  slot_minutes?: number | null;
   name: string;
   description?: string | null;
   session_date: string;
@@ -71,6 +86,8 @@ type MyRegistration = {
   queue_ticket_id?: string | null;
   session: { id: string };
 };
+
+type FreeTimes = { slot_minutes: number; times: Array<{ time: string; left: number }> };
 
 type CheckInResult = {
   ticket?: { id: string; ticket_number: string };
@@ -140,11 +157,20 @@ export default function SessionScreen() {
   const [error, setError] = useState<string | null>(null);
   const [checkInError, setCheckInError] = useState<string | null>(null);
   const [justIssued, setJustIssued] = useState<{ code: string; appointment: string | null } | null>(null);
+  const [time, setTime] = useState<string | null>(null);
   const [cancelling, setCancelling] = useState(false);
   /* Once a place has just been booked, every way out goes Home: walking Back
      through the organisation and its sessions felt like undoing the booking. */
   const goHome = useGoHome();
   useBackGoesHome(Boolean(justIssued));
+
+  const kind: SessionKind = s?.kind || 'places';
+  const picksTime = kind === 'appointments';
+  const timesQuery = useQuery({
+    queryKey: ['session-times', sessionId],
+    queryFn: () => api.get<FreeTimes>(`/sessions/public/${sessionId}/times`, false),
+    enabled: Boolean(sessionId) && picksTime,
+  });
 
   const words = referenceWords(s);
   const needsSurname = s?.second_factor === 'surname';
@@ -153,9 +179,9 @@ export default function SessionScreen() {
      account, a guest by name. Asking for a reference nobody has blocked it. */
   const { user } = useAuth();
   const askReference = Boolean(s?.requires_eligibility);
-  const canRegister = askReference
+  const canRegister = (!picksTime || Boolean(time)) && (askReference
     ? reference.trim().length > 0 && (!needsSurname || surname.trim().length > 0)
-    : Boolean(user?.id) || name.trim().length > 0;
+    : Boolean(user?.id) || name.trim().length > 0);
   const isToday = s ? String(s.session_date).slice(0, 10) === todayISO() : false;
   const early = s?.appointment_window?.early ?? 15;
   const late = s?.appointment_window?.late ?? 10;
@@ -171,6 +197,8 @@ export default function SessionScreen() {
       }
       : null;
 
+  const comingWords = picksTime && time ? `I'll come at ${clockLabel(time)}` : "I'm coming";
+
   // Just booked, and not yet checked in: show Done and Change Or Cancel.
   const justBooked = Boolean(justIssued) && holding?.status === 'registered';
 
@@ -183,18 +211,23 @@ export default function SessionScreen() {
       if (needsSurname) body.surname = surname.trim();
       if (name.trim()) body.name = name.trim();
       if (phone.trim()) body.phone = phone.trim();
+      if (picksTime && time) body.time = time;
       const res = await api.post<{ registration_code: string; appointment_time?: string | null }>(
         `/sessions/public/${sessionId}/register`, body,
       );
       haptics.success();
       setJustIssued({ code: res.registration_code, appointment: res.appointment_time || null });
+      setTime(null);
+      queryClient.invalidateQueries({ queryKey: ['session-times', sessionId] });
       queryClient.invalidateQueries({ queryKey: ['my-sessions'] });
       queryClient.invalidateQueries({ queryKey: ['public-session', sessionId] });
     } catch (caught: unknown) {
       haptics.error();
       /* The API's own words: "not on the list", "window closed" and "full" each
          need a different action, so none is flattened into a generic failure. */
-      setError(caught instanceof Error ? caught.message : 'Could not hold a place. Try again.');
+      setError(caught instanceof Error ? caught.message : 'That did not go through. Try again.');
+      /* "9:45 AM has just been taken": show the times as they are now. */
+      if (picksTime) queryClient.invalidateQueries({ queryKey: ['session-times', sessionId] });
     } finally {
       setBusy(null);
     }
@@ -223,14 +256,16 @@ export default function SessionScreen() {
   const changeOrCancel = () => {
     const what = holding?.appointment ? `your appointment at ${clockLabel(holding.appointment)}` : 'your place';
     Alert.alert(
-      'Change or cancel this booking?',
-      holding?.appointment
-        ? `This gives back ${what}. You can book again if places remain, but the time is set by ${s?.business_name || 'the organisation'}.`
-        : `This gives back ${what}, and the form opens again so you can book with new details.`,
+      'Change or give back your place?',
+      picksTime
+        ? `This gives back ${what}, and the times open again so you can pick another.`
+        : holding?.appointment
+          ? `This gives back ${what}. The time is set by ${s?.business_name || 'the organisation'}, so you would need to ask them for another.`
+          : `This gives back ${what}, and the form opens again so you can say you're coming with new details.`,
       [
         { text: 'Keep it', style: 'cancel' },
-        { text: 'Reschedule', onPress: () => giveBack(true) },
-        { text: 'Cancel booking', style: 'destructive', onPress: () => giveBack(false) },
+        { text: picksTime ? 'Pick another time' : 'Change details', onPress: () => giveBack(true) },
+        { text: "I'm not coming", style: 'destructive', onPress: () => giveBack(false) },
       ],
     );
   };
@@ -268,8 +303,11 @@ export default function SessionScreen() {
       );
     }
 
-    const full = Number(s.places_remaining) <= 0;
+    /* Only places and booked times are capped; a list or extra hours has no cap to fill. */
+    const capped = kind === 'places' || kind === 'appointments';
+    const full = capped && Number(s.places_remaining) <= 0;
     const open = s.status === 'open';
+    const lines = s.all_services ? 'every service' : (s.service_names || []).join(', ');
 
     return (
       <View style={{ gap: sp.l }}>
@@ -301,7 +339,7 @@ export default function SessionScreen() {
               <Icon name="check" size={24} color={holding.status === 'checked_in' ? colors.accent : colors.successInk} />
             </View>
             <Text style={{ fontFamily: font.extra, fontSize: 19, color: colors.ink, marginTop: 10, textAlign: 'center' }}>
-              {holding.status === 'checked_in' ? 'You are checked in' : 'Your place is held'}
+              {holding.status === 'checked_in' ? 'You are checked in' : 'You’re expected'}
             </Text>
             {holding.appointment ? (
               <Text style={{ fontFamily: font.extra, fontSize: 15, color: colors.accent, marginTop: 2 }}>
@@ -345,15 +383,33 @@ export default function SessionScreen() {
         ) : null}
 
 
-        {/* Room left, and holding a place. */}
-        {!holding && open ? (
+        {/* Extra hours: nothing to sign up for, so say when and which lines. */}
+        {kind === 'extra_hours' ? (
+          <View style={[c.card, { gap: 12 }]}>
+            <Text style={{ fontFamily: font.extra, fontSize: 15, color: colors.ink }}>Just come, or join from the app</Text>
+            <Text style={{ fontFamily: font.medium, fontSize: 12.5, lineHeight: 19, color: colors.muted }}>
+              {`Nobody needs to say they're coming. ${lines ? `The lines for ${lines} open` : 'The lines open'} at ${clockLabel(s.starts_at)}, and you can join from the app 5 minutes after the doors open, as on any other day.`}
+            </Text>
+            {s.business_id && s.branch_id ? (
+              <Press role="button" haptic label="See the lines"
+                onPress={() => navigation.navigate('Branch', { businessId: s.business_id, branchId: s.branch_id, branchName: s.branch_name || s.location_name || '' })}
+                style={[c.button, { marginTop: 4 }]}>
+                <Text style={c.buttonText}>See the lines</Text>
+                <Icon name="arrowRight" size={17} color={colors.accent} />
+              </Press>
+            ) : null}
+          </View>
+        ) : null}
+
+        {/* Room left. */}
+        {!holding && open && capped ? (
           <View style={[c.card, { flexDirection: 'row', alignItems: 'center', gap: 14 }]}>
             <View style={{ width: 44, height: 44, borderRadius: radius.m, backgroundColor: full ? colors.dangerSoft : colors.infoSoft, alignItems: 'center', justifyContent: 'center' }}>
               <Icon name="person" size={20} color={full ? colors.danger : colors.accent} />
             </View>
             <View style={{ flex: 1 }}>
               <Text style={{ fontFamily: font.extra, fontSize: 16, color: colors.ink }}>
-                {full ? 'This session is full' : `${s.places_remaining} places left`}
+                {full ? 'This session is full' : `${s.places_remaining} ${picksTime ? 'appointments' : 'places'} left`}
               </Text>
               <Text style={{ fontFamily: font.medium, fontSize: 12.5, color: colors.muted, marginTop: 2 }}>
                 {full ? 'No further places are available.' : `of ${s.capacity}`}
@@ -362,16 +418,45 @@ export default function SessionScreen() {
           </View>
         ) : null}
 
-        {!holding && open && !full ? (
+        {!holding && open && !full && kind !== 'extra_hours' ? (
           <View style={[c.card, { gap: 12 }]}>
             <Text style={{ fontFamily: font.extra, fontSize: 15, color: colors.ink }}>
-              {s.requires_eligibility ? 'Check you are on the list' : 'Hold your place'}
+              {kind === 'own_appointments' ? 'Your appointment' : picksTime ? 'Pick a time' : s.requires_eligibility ? 'Check you are on the list' : "Let them know you're coming"}
             </Text>
             <Text style={{ fontFamily: font.medium, fontSize: 12.5, lineHeight: 19, color: colors.muted }}>
-              {s.requires_eligibility
-                ? `Only people on ${s.business_name || 'the organisation'}'s list for this session can register. If you have an appointment, its time comes with you.`
-                : 'Hold a place now and check in when you arrive.'}
+              {kind === 'own_appointments'
+                ? `Enter your ${words.label.toLowerCase()} to get your check-in code and time. You can also just check in with your reference when you arrive.`
+                : s.requires_eligibility
+                  ? `Only people on ${s.business_name || 'the organisation'}'s list for this session can come. If you have an appointment, its time comes with you.`
+                  : picksTime
+                    ? `Each appointment is ${s.slot_minutes || timesQuery.data?.slot_minutes || 15} minutes. Pick a time, then check in when you arrive.`
+                    : 'Say you are coming now, and check in when you arrive.'}
             </Text>
+            {picksTime ? (
+              timesQuery.isLoading ? <ActivityIndicator color={colors.accent} /> : (
+                <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+                  {(timesQuery.data?.times || []).map((t) => {
+                    const on = time === t.time;
+                    const gone = t.left <= 0;
+                    return (
+                      <Press key={t.time} role="button" haptic disabled={gone}
+                        label={gone ? `${clockLabel(t.time)}, taken` : `${clockLabel(t.time)}${on ? ', chosen' : ''}`}
+                        onPress={() => setTime(t.time)}
+                        style={{
+                          minWidth: 82, paddingVertical: 10, paddingHorizontal: 12, borderRadius: radius.m, alignItems: 'center',
+                          borderWidth: 1, borderColor: on ? colors.accent : colors.border,
+                          backgroundColor: on ? colors.accent : gone ? 'transparent' : colors.fieldBg,
+                        }}>
+                        <Text style={{
+                          fontFamily: font.bold, fontSize: 13.5, color: on ? '#fff' : gone ? colors.faint : colors.ink,
+                          textDecorationLine: gone ? 'line-through' : 'none',
+                        }}>{clockLabel(t.time)}</Text>
+                      </Press>
+                    );
+                  })}
+                </View>
+              )
+            ) : null}
             {askReference ? (
               <Field label={words.label} value={reference} onChange={setReference} placeholder={words.hint} autoCapitalize="characters" />
             ) : null}
@@ -382,13 +467,13 @@ export default function SessionScreen() {
             <Field label="Phone (optional)" value={phone} onChange={setPhone} placeholder="876-000-0000" keyboardType="phone-pad" />
             {error ? <Problem text={error} /> : null}
             <Press role="button" haptic
-              label={canRegister ? 'Hold my place' : askReference ? `Enter your ${words.label.toLowerCase()} first` : 'Enter your name first'}
+              label={canRegister ? comingWords : picksTime && !time ? 'Pick a time first' : askReference ? `Enter your ${words.label.toLowerCase()} first` : 'Enter your name first'}
               disabled={!canRegister || busy === 'register'}
               onPress={register}
               style={[c.button, { marginTop: 4, backgroundColor: canRegister ? colors.dark : colors.fieldBg }]}>
               {busy === 'register' ? <ActivityIndicator color="#fff" /> : (
                 <>
-                  <Text style={[c.buttonText, { color: canRegister ? '#fff' : colors.faint }]}>Hold my place</Text>
+                  <Text style={[c.buttonText, { color: canRegister ? '#fff' : colors.faint }]}>{comingWords}</Text>
                   {canRegister ? <Icon name="arrowRight" size={17} color={colors.accent} /> : null}
                 </>
               )}
@@ -402,9 +487,11 @@ export default function SessionScreen() {
           <View style={[c.card, { gap: 12 }]}>
             <Text style={{ fontFamily: font.extra, fontSize: 15, color: colors.ink }}>Already have a code?</Text>
             <Text style={{ fontFamily: font.medium, fontSize: 12.5, lineHeight: 19, color: colors.muted }}>
-              If you were booked by phone or at the desk, type the code you were given to check yourself in.
+              {kind === 'own_appointments'
+                ? `Type the code you were given, or your ${words.label.toLowerCase()}, to check yourself in.`
+                : 'If you were booked by phone or at the desk, type the code you were given to check yourself in.'}
             </Text>
-            <Field label="Check-in code" value={code} onChange={setCode} placeholder="e.g. PBK-1030" autoCapitalize="characters" />
+            <Field label={kind === 'own_appointments' ? `Code or ${words.label.toLowerCase()}` : 'Check-in code'} value={code} onChange={setCode} placeholder="e.g. PBK-1030" autoCapitalize="characters" />
             {checkInError ? <Problem text={checkInError} /> : null}
             <Press role="button" haptic label="Check in" disabled={!code.trim() || busy === 'checkin'}
               onPress={() => checkIn(code)}
@@ -429,7 +516,7 @@ export default function SessionScreen() {
             <Icon name="back" size={19} color={colors.ink} />
           </TouchableOpacity>
           <Text style={{ fontFamily: font.extra, fontSize: 22, color: colors.ink, letterSpacing: -0.5 }}>
-            {holding ? 'Your booking' : 'Book and check in'}
+            {holding ? 'Your place' : kind === 'extra_hours' ? 'Extra opening hours' : "I'm coming"}
           </Text>
         </View>
         {body()}
@@ -438,7 +525,7 @@ export default function SessionScreen() {
           are always in reach however long the page is. */}
       {justBooked ? (
         <DoneBar
-          note="Your booking is on Home whenever you need the code."
+          note="Your place is on Home whenever you need the code."
           editLabel={cancelling ? 'Giving it back…' : 'Change Or Cancel'}
           onEdit={changeOrCancel}
         />

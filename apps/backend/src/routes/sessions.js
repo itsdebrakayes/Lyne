@@ -58,6 +58,7 @@ const {
 } = require('../middleware/tenantAccess');
 const { auditLog } = require('../middleware/auditLog');
 const { planSession, sittingHours } = require('../utils/sessionPlan');
+const { KINDS, rulesFor, slotTimes, setupProblem, capacityFor } = require('../utils/sessionKinds');
 const { SECTOR_JOIN, SECTOR_COLUMNS, withTerms } = require('../utils/sectorTerms');
 const { issueTicketSlot, beginSlotTransaction } = require('../utils/ticketSlot');
 const { projectedWaitMinutes } = require('../utils/etaMath');
@@ -122,6 +123,8 @@ function surnameKey(value) {
 
 const SESSION_SELECT = `
   ss.id, ss.business_id, ss.branch_id, ss.service_id, ss.queue_id,
+  ss.kind, ss.all_services, ss.slot_minutes, ss.per_slot,
+  DATE_FORMAT(ss.announce_from, '%Y-%m-%d') AS announce_from,
   ss.name, ss.description, ss.venue_name, ss.venue_address,
   -- A calendar date, formatted as one. Left as a DATE it comes back through the
   -- driver as a Date object pinned to local midnight, so a client in any other
@@ -135,6 +138,12 @@ const SESSION_SELECT = `
   b.name AS business_name, b.sector,
   br.name AS branch_name, br.address AS branch_address,
   sv.name AS service_name,
+  (SELECT GROUP_CONCAT(x.service_id ORDER BY s2.name SEPARATOR ',')
+     FROM scheduled_session_services x JOIN services s2 ON s2.id = x.service_id
+    WHERE x.session_id = ss.id) AS extra_service_ids,
+  (SELECT GROUP_CONCAT(s2.name ORDER BY s2.name SEPARATOR '\n')
+     FROM scheduled_session_services x JOIN services s2 ON s2.id = x.service_id
+    WHERE x.session_id = ss.id) AS extra_service_names,
   (SELECT COUNT(*) FROM session_registrations r
     WHERE r.session_id = ss.id AND r.status IN ('registered','checked_in')) AS registered_count,
   (SELECT COUNT(*) FROM session_registrations r
@@ -154,8 +163,19 @@ function shapeSession(row) {
   if (!row) return row;
   const capacity = Number(row.capacity) || 0;
   const registered = Number(row.registered_count) || 0;
+  const kind = KINDS.includes(row.kind) ? row.kind : 'places';
+  /* Which services it covers, the same shape for every kind: extra hours keeps
+     them in scheduled_session_services, the others in service_id. */
+  const many = rulesFor(kind).manyServices;
+  const { extra_service_ids: extraIds, extra_service_names: extraNames, ...rest } = row;
   return withTerms({
-    ...row,
+    ...rest,
+    kind,
+    all_services: Boolean(row.all_services),
+    slot_minutes: row.slot_minutes == null ? null : Number(row.slot_minutes),
+    per_slot: row.per_slot == null ? null : Number(row.per_slot),
+    service_ids: many ? String(extraIds || '').split(',').filter(Boolean) : [row.service_id].filter(Boolean),
+    service_names: many ? String(extraNames || '').split('\n').filter(Boolean) : [row.service_name].filter(Boolean),
     requires_eligibility: Boolean(row.requires_eligibility),
     capacity,
     registered_count: registered,
@@ -183,18 +203,36 @@ function shapeSession(row) {
  * ordinary sitting works.
  */
 function registrationWindow(session, now = new Date()) {
+  if (!rulesFor(session.kind).saysComing) {
+    return { open: false, reason: 'Nobody needs to say they are coming to this. Join the line when it opens.' };
+  }
   if (session.status !== 'open') {
     return { open: false, reason: session.status === 'closed'
-      ? 'Registration for this session has closed.'
-      : 'This session is not accepting registrations.' };
+      ? 'This session has closed: it is no longer taking names.'
+      : 'This session is not taking names.' };
   }
   if (session.registration_opens_at && now < new Date(session.registration_opens_at)) {
-    return { open: false, reason: 'Registration for this session has not opened yet.' };
+    return { open: false, reason: 'This session has not opened yet: you cannot say you are coming until it does.' };
   }
   if (session.registration_closes_at && now > new Date(session.registration_closes_at)) {
-    return { open: false, reason: 'Registration for this session has closed.' };
+    return { open: false, reason: 'This session has closed: it is no longer taking names.' };
   }
   return { open: true };
+}
+
+/** Every appointment time with the room it has left (kind `appointments`). */
+async function freeTimes(db, session) {
+  const [held] = await db.query(
+    `SELECT TIME_FORMAT(appointment_time, '%H:%i') AS t, COUNT(*) AS n FROM session_registrations
+      WHERE session_id = ? AND status IN ('registered','checked_in') AND appointment_time IS NOT NULL
+      GROUP BY appointment_time`,
+    [session.id]
+  );
+  const taken = new Map(held.map((h) => [h.t, Number(h.n)]));
+  const perSlot = Number(session.per_slot) || 0;
+  return slotTimes(session.starts_at, session.ends_at, session.slot_minutes).map((time) => ({
+    time, label: slotLabel(time), left: Math.max(0, perSlot - (taken.get(time) || 0)),
+  }));
 }
 
 /**
@@ -315,28 +353,39 @@ const registerSchema = eligibilitySchema.extend({
    list: a court case number, a loan approval. A session open to anyone
    (Saturday banking) has no reference to give, so a signed-in customer holds a
    place on their account alone, and a guest by name. */
+const HHMM = /^\d{2}:\d{2}(:\d{2})?$/;
+
+/* A time from the public is accepted only for a session whose kind is
+   `appointments`, only if it is one of the times Lyne made for it, and only
+   while that time has room. Anywhere else a person could jump the line by
+   typing 09:00; there the time has to come from the organisation, through the
+   list or the desk. */
 const publicRegisterSchema = registerSchema.extend({
   reference: z.string().trim().max(60).optional(),
+  time: z.string().regex(HHMM, 'Pick one of the times.').optional(),
   /** Asked to be texted when called. A phone number alone is not agreement. */
   sms_consent: z.boolean().optional(),
 });
 
-/* Only staff may set a time. A member of the public choosing their own slot
-   would let anyone jump the line by typing 09:00; the time has to come from the
-   organisation, through the list or the desk. */
-const HHMM = /^\d{2}:\d{2}(:\d{2})?$/;
 const staffRegisterSchema = registerSchema.extend({
   appointment_time: z.string().regex(HHMM, 'appointment_time must be HH:MM.').nullish(),
 });
 
+/* A code, or for appointments the organisation booked, the reference on its list. */
 const checkInSchema = z.object({
-  code: z.string().trim().min(4, 'Enter your access code.').max(12),
+  code: z.string().trim().min(4, 'Enter your access code.').max(60),
 });
 
 const createSessionSchema = z.object({
+  kind:          z.enum(KINDS).optional(),
   business_id:   z.string().max(64).optional(),
   branch_id:     z.string().max(64).nullish(),
   service_id:    z.string().max(64).nullish(),
+  service_ids:   z.array(z.string().max(64)).max(200).optional(),
+  all_services:  z.boolean().optional(),
+  slot_minutes:  z.number().int().min(5).max(240).nullish(),
+  per_slot:      z.number().int().min(1).max(500).nullish(),
+  announce_from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'announce_from must be YYYY-MM-DD.').nullish(),
   queue_id:      z.string().max(64).nullish(),
   name:          z.string().trim().min(1, 'Give the session a name.').max(140),
   description:   z.string().trim().max(400).nullish(),
@@ -345,7 +394,9 @@ const createSessionSchema = z.object({
   session_date:  z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'session_date must be YYYY-MM-DD.'),
   starts_at:     z.string().regex(/^\d{2}:\d{2}(:\d{2})?$/, 'starts_at must be HH:MM.'),
   ends_at:       z.string().regex(/^\d{2}:\d{2}(:\d{2})?$/).nullish(),
-  capacity:      z.number().int().min(1, 'Capacity must be at least 1.').max(100000),
+  /* Required for `places` only; made from the times for `appointments`, and
+     meaningless for the two kinds nobody takes a capped place in. */
+  capacity:      z.number().int().min(1, 'Capacity must be at least 1.').max(100000).optional(),
   requires_eligibility: z.boolean().optional(),
   second_factor: z.enum(['none', 'surname']).optional(),
   registration_opens_at:  z.string().max(40).nullish(),
@@ -380,7 +431,11 @@ const causeListSchema = z.object({
 router.get('/public', async (req, res) => {
   try {
     const { business_id, branch_id } = req.query;
-    const where = [`ss.status IN (${PUBLIC_STATUSES.map(() => '?').join(',')})`, 'ss.session_date >= CURDATE()'];
+    const where = [
+      `ss.status IN (${PUBLIC_STATUSES.map(() => '?').join(',')})`, 'ss.session_date >= CURDATE()',
+      // Extra hours are a notice, and a notice starts showing on the day chosen for it.
+      "(ss.kind <> 'extra_hours' OR ss.announce_from IS NULL OR ss.announce_from <= CURDATE())",
+    ];
     const params = [...PUBLIC_STATUSES];
     if (business_id) { where.push('ss.business_id = ?'); params.push(business_id); }
     if (branch_id)   { where.push('ss.branch_id = ?');   params.push(branch_id); }
@@ -418,6 +473,28 @@ router.get('/public/:id', async (req, res) => {
   } catch (err) {
     console.error('sessions/public/:id:', err);
     res.status(500).json({ error: 'Failed to load session.' });
+  }
+});
+
+// GET /api/sessions/public/:id/times — the free appointment times
+//
+// Only for a session whose kind is `appointments`. Each time says how many
+// people it can still take, so the app can grey out a full one rather than let
+// somebody pick it and be refused.
+router.get('/public/:id/times', async (req, res) => {
+  try {
+    const [rows] = await pool.query(
+      `SELECT ${SESSION_SELECT} ${SESSION_FROM}
+        WHERE ss.id = ? AND ss.status IN (${PUBLIC_STATUSES.map(() => '?').join(',')}) LIMIT 1`,
+      [req.params.id, ...PUBLIC_STATUSES]
+    );
+    if (!rows.length) return res.status(404).json({ error: 'Session not found.' });
+    const session = rows[0];
+    if (!rulesFor(session.kind).times) return res.status(404).json({ error: 'This session has no appointment times.' });
+    res.json({ slot_minutes: Number(session.slot_minutes), times: await freeTimes(pool, session) });
+  } catch (err) {
+    console.error('sessions/public/:id/times:', err);
+    res.status(500).json({ error: 'Failed to load the times.' });
   }
 });
 
@@ -544,17 +621,35 @@ router.post('/public/:id/register', optionalAuth, async (req, res) => {
       });
     }
 
+    const rules = rulesFor(session.kind);
     const [[held]] = await conn.query(
       `SELECT COUNT(*) AS cnt FROM session_registrations
         WHERE session_id = ? AND status IN ('registered','checked_in')`,
       [session.id]
     );
-    if (Number(held.cnt) >= Number(session.capacity)) {
+    if (rules.capped && Number(held.cnt) >= Number(session.capacity)) {
       await conn.rollback();
       return res.status(409).json({
         error: 'This session is full. No further places are available.',
         places_remaining: 0,
       });
+    }
+
+    /* The person's own pick, checked under the same row lock as the cap, so two
+       people cannot both take the last place at 10:30. */
+    let appointmentTime = eligibility.appointment_time || null;
+    if (rules.times) {
+      const picked = (parsed.data.time || '').slice(0, 5);
+      const slot = (await freeTimes(conn, session)).find((t) => t.time === picked);
+      if (!slot) {
+        await conn.rollback();
+        return res.status(400).json({ error: 'Pick one of the times.' });
+      }
+      if (slot.left <= 0) {
+        await conn.rollback();
+        return res.status(409).json({ error: `${slot.label} has just been taken. Pick another time.` });
+      }
+      appointmentTime = picked;
     }
 
     const registrationId = uuidv4();
@@ -578,7 +673,7 @@ router.post('/public/:id/register', optionalAuth, async (req, res) => {
       [
         registrationId, session.id, req.dbUser?.id || null,
         seal(name || null), seal(phone || null), seal(email || null),
-        reference || null, eligibility.appointment_time || null, eligibility.verified ? 1 : 0, code, movedFrom,
+        reference || null, appointmentTime, eligibility.verified ? 1 : 0, code, movedFrom,
         parsed.data.sms_consent && phone ? new Date() : null,
       ]
     );
@@ -590,7 +685,7 @@ router.post('/public/:id/register', optionalAuth, async (req, res) => {
       verified: eligibility.verified,
       checked_against_list: eligibility.gate === 'listed',
       division: eligibility.division,
-      appointment_time: slotLabel(eligibility.appointment_time),
+      appointment_time: slotLabel(appointmentTime),
       places_remaining: Math.max(0, Number(session.capacity) - Number(held.cnt) - 1),
       session: shapeSession(session),
     });
@@ -643,6 +738,38 @@ router.post('/public/:id/cancel', requireAuth, async (req, res) => {
 // SHARED — check-in, used by both the portal and the clerk's desk
 // ═════════════════════════════════════════════════════════════
 
+/**
+ * Appointments the organisation booked itself (kind `own_appointments`): the
+ * person is on the list with a time, and may never have opened Lyne. Their
+ * reference is enough at the door. The registration is made here, verified and
+ * carrying the list's time, or the one they already made is used.
+ */
+async function listRegistration(conn, session, typed) {
+  const key = referenceKey(typed);
+  if (!key) return null;
+  const [entries] = await conn.query(
+    'SELECT reference, surname, appointment_time FROM session_cause_list WHERE session_id = ? AND reference_key = ? LIMIT 1',
+    [session.id, key]
+  );
+  if (!entries.length) return null;
+  const [held] = await conn.query(
+    `SELECT * FROM session_registrations
+      WHERE session_id = ? AND UPPER(REGEXP_REPLACE(COALESCE(reference,''), '[^A-Za-z0-9]', '')) = ?
+        AND status IN ('registered','checked_in')
+      LIMIT 1 FOR UPDATE`,
+    [session.id, key]
+  );
+  if (held.length) return held[0];
+  const id = uuidv4();
+  await conn.query(
+    `INSERT INTO session_registrations (id, session_id, reference, appointment_time, verified, registration_code, guest_name)
+     VALUES (?, ?, ?, ?, 1, ?, ?)`,
+    [id, session.id, entries[0].reference, entries[0].appointment_time || null, createRegistrationCode(), seal(entries[0].surname || null)]
+  );
+  const [[row]] = await conn.query('SELECT * FROM session_registrations WHERE id = ? FOR UPDATE', [id]);
+  return row;
+}
+
 async function checkIn(req, res, channel) {
   const parsed = checkInSchema.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: validationMessage(parsed.error) });
@@ -682,11 +809,16 @@ async function checkIn(req, res, channel) {
         LIMIT 1 FOR UPDATE`,
       [session.id, compact]
     );
-    if (!regs.length) {
+    const registration = regs[0]
+      || (session.kind === 'own_appointments' ? await listRegistration(conn, session, typed) : null);
+    if (!registration) {
       await conn.rollback();
-      return res.status(404).json({ error: 'That access code was not recognised for this session.' });
+      return res.status(404).json({
+        error: session.kind === 'own_appointments'
+          ? 'That code or reference was not recognised for this session.'
+          : 'That access code was not recognised for this session.',
+      });
     }
-    const registration = regs[0];
 
     if (registration.status === 'cancelled') {
       await conn.rollback();
@@ -1046,27 +1178,63 @@ router.post('/', requireAuth, requireStaffRole(...STAFF_EDIT), requireBranchAcce
         return res.status(403).json({ error: 'Only an executive can create a session held away from a branch.' });
       }
 
+      const kind = data.kind || 'places';
+      const rules = rulesFor(kind);
+      const problem = setupProblem(data);
+      if (problem) return res.status(400).json({ error: problem });
+
+      /* Every service named must be this business's own. */
+      const named = [...new Set([data.service_id, ...(data.service_ids || [])].filter(Boolean))];
+      if (named.length) {
+        const [owned] = await pool.query(
+          'SELECT id FROM services WHERE business_id = ? AND id IN (?)', [businessId, named]
+        );
+        if (owned.length !== named.length) {
+          return res.status(400).json({ error: 'One of those services does not belong to this organisation.' });
+        }
+      }
+      const serviceId = rules.manyServices ? null : (data.service_id || (data.service_ids || [])[0] || null);
+
       const id = uuidv4();
-      await pool.query(
-        `INSERT INTO scheduled_sessions
-           (id, business_id, branch_id, service_id, queue_id, name, description,
-            venue_name, venue_address, session_date, starts_at, ends_at, capacity,
-            requires_eligibility, second_factor,
-            registration_opens_at, registration_closes_at, arrive_minutes_before,
-            appointment_early_minutes, appointment_late_minutes, status)
-         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-        [
-          id, businessId, branchId, data.service_id || null, data.queue_id || null,
-          data.name, data.description || null,
-          data.venue_name || null, data.venue_address || null,
-          data.session_date, data.starts_at, data.ends_at || null, data.capacity,
-          data.requires_eligibility ? 1 : 0, data.second_factor || 'none',
-          data.registration_opens_at || null, data.registration_closes_at || null,
-          data.arrive_minutes_before ?? null,
-          data.appointment_early_minutes ?? null, data.appointment_late_minutes ?? null,
-          data.status || 'draft',
-        ]
-      );
+      const conn = await pool.getConnection();
+      try {
+        await conn.beginTransaction();
+        await conn.query(
+          `INSERT INTO scheduled_sessions
+             (id, business_id, kind, branch_id, service_id, all_services, queue_id, name, description,
+              venue_name, venue_address, session_date, starts_at, ends_at, capacity, slot_minutes, per_slot,
+              requires_eligibility, second_factor,
+              registration_opens_at, registration_closes_at, announce_from, arrive_minutes_before,
+              appointment_early_minutes, appointment_late_minutes, status)
+           VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+          [
+            id, businessId, kind, branchId, serviceId, rules.manyServices && data.all_services ? 1 : 0,
+            data.queue_id || null, data.name, data.description || null,
+            data.venue_name || null, data.venue_address || null,
+            data.session_date, data.starts_at, data.ends_at || null, capacityFor({ ...data, kind }),
+            rules.times ? data.slot_minutes : null, rules.times ? data.per_slot : null,
+            // Appointments the organisation booked are, by definition, checked against its list.
+            rules.needsList || data.requires_eligibility ? 1 : 0, data.second_factor || 'none',
+            rules.saysComing ? data.registration_opens_at || null : null,
+            rules.saysComing ? data.registration_closes_at || null : null,
+            kind === 'extra_hours' ? data.announce_from || null : null,
+            data.arrive_minutes_before ?? null,
+            data.appointment_early_minutes ?? null, data.appointment_late_minutes ?? null,
+            data.status || 'draft',
+          ]
+        );
+        if (rules.manyServices && !data.all_services) {
+          for (const sid of named) {
+            await conn.query('INSERT INTO scheduled_session_services (session_id, service_id) VALUES (?, ?)', [id, sid]);
+          }
+        }
+        await conn.commit();
+      } catch (err) {
+        await conn.rollback();
+        throw err;
+      } finally {
+        conn.release();
+      }
 
       const [rows] = await pool.query(
         `SELECT ${SESSION_SELECT}, ${SECTOR_COLUMNS} ${SESSION_FROM} WHERE ss.id = ?`, [id]
@@ -1239,7 +1407,7 @@ router.put('/:id', requireAuth, requireStaffRole(...STAFF_EDIT),
         'branch_id', 'service_id', 'queue_id', 'name', 'description', 'venue_name', 'venue_address',
         'session_date', 'starts_at', 'ends_at', 'capacity', 'second_factor',
         'registration_opens_at', 'registration_closes_at', 'arrive_minutes_before', 'status',
-        'appointment_early_minutes', 'appointment_late_minutes',
+        'appointment_early_minutes', 'appointment_late_minutes', 'announce_from',
       ];
       const sets = [];
       const params = [];
@@ -1390,7 +1558,11 @@ router.post('/:id/registrations', requireAuth,
           WHERE session_id = ? AND status IN ('registered','checked_in')`,
         [session.id]
       );
-      if (Number(held.cnt) >= Number(session.capacity)) {
+      if (!rulesFor(session.kind).saysComing) {
+        await conn.rollback();
+        return res.status(409).json({ error: 'Nobody needs to be added to extra hours. Give them a ticket for the line instead.' });
+      }
+      if (rulesFor(session.kind).capped && Number(held.cnt) >= Number(session.capacity)) {
         await conn.rollback();
         return res.status(409).json({ error: 'This session is full. No further places are available.' });
       }
@@ -1483,6 +1655,18 @@ router.post('/check-in-by-code', requireAuth,
           LIMIT 1`,
         branchId ? [compact, businessId, branchId] : [compact, businessId]
       );
+      if (!rows.length && compact) {
+        const [listed] = await pool.query(
+          `SELECT ss.id FROM session_cause_list cl
+             JOIN scheduled_sessions ss ON ss.id = cl.session_id
+            WHERE cl.reference_key = ? AND ss.kind = 'own_appointments'
+              AND ss.session_date = CURDATE() AND ss.business_id = ?
+              ${branchId ? 'AND ss.branch_id = ?' : ''}
+            LIMIT 1`,
+          branchId ? [compact, businessId, branchId] : [compact, businessId]
+        );
+        rows.push(...listed);
+      }
       if (!rows.length) {
         return res.status(404).json({ error: 'That code is not booked for a session here today. Check the code, or ask a member of staff.' });
       }
@@ -1636,6 +1820,8 @@ router.post('/:id/close', requireAuth, requireStaffRole(...STAFF_VIEW),
  * where a mocked connection would obscure what is actually being asserted.
  */
 router.__internals = {
+  freeTimes,
+  listRegistration,
   referenceKey,
   surnameKey,
   createRegistrationCode,

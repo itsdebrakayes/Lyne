@@ -140,7 +140,7 @@ export const TOURS: Record<string, TourStep[]> = {
     { target: '.qx-acct', title: 'That Is It', body: 'Replay this any time from Help & Support.' },
   ],
   supervisor: [
-    { target: '.qs-pool, .qs-person', title: 'Your People', body: 'Green can be placed on a desk. Amber is on a break and cannot. Red needs you now — their counter has stalled with people waiting.' },
+    { target: '.qs-pool, .qs-person', title: 'Your People', body: 'Blue can be placed on a desk. Amber is on a break and cannot. Red needs you now — their counter has stalled with people waiting.' },
     { target: '.qs-desk, .qs-slot', title: 'The Desks', body: 'Tap someone, then tap a desk — or drag them onto it. Tapping an occupied desk takes that person off. Changes save as you make them.' },
     { target: '.qx-nav', title: 'The Full Board', body: 'Desk Assignment is the whole section at once, for planning a shift. This screen is the glance version.' },
     { target: '.qx-acct', title: 'That Is It', body: 'Replay this any time from Help & Support.' },

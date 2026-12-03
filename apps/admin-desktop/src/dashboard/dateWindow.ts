@@ -62,6 +62,11 @@ export function previousWindow(w: DateWindow): DateWindow {
   return makeWindow(shiftDays(w.from, -1), w.days);
 }
 
+/** The `n` back-to-back seven-day windows ending on `anchor`, oldest first. */
+export function weeksEnding(anchor: string, n: number): DateWindow[] {
+  return Array.from({ length: n }, (_, k) => makeWindow(shiftDays(anchor, -7 * (n - 1 - k)), 7));
+}
+
 /** Rows whose summary_date falls inside the window. Tolerates a datetime. */
 export function rowsIn<T extends { summary_date?: unknown }>(rows: T[], w: DateWindow): T[] {
   return (rows || []).filter((r) => {

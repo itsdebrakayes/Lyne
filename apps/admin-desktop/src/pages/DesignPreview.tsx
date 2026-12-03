@@ -9,7 +9,7 @@ import { useMemo, useState } from 'react';
 import {
   AlertTriangle, Building2, CalendarDays, CheckCircle2, Clock, FileText, Grid3x3,
   Headphones, LayoutGrid, MapPin, Settings, Target, TrendingUp, UserX, Users, Waypoints,
-  UserCheck, Activity, ClipboardList, Gauge, History, PhoneOff, SkipForward, Check, Hand, CalendarClock,
+  UserCheck, Activity, ClipboardList, Gauge, History, PhoneOff, SkipForward, Check, Hand, CalendarClock, UserSearch,
 } from 'lucide-react';
 import {
   Shell, Head, Pills, Select, Card, Stat, Chart, LegendToggle, Funnel, Split, Ring,
@@ -19,7 +19,8 @@ import {
 import { execTab, EXEC_TAB_HEAD, ExecDataProvider, EXEC_EMPTY, EXEC_FIXTURES } from '@/dashboard/qx/ExecTabsQX';
 import Spotlight, { TOURS } from '@/components/Spotlight';
 import { mgrTab, MGR_TAB_HEAD, MgrDataProvider, MGR_EMPTY, MGR_FIXTURES } from '@/dashboard/qx/MgrTabsQX';
-import { SessionsScreen, SessionsDataProvider, SESSIONS_EMPTY, SESSIONS_FIXTURES } from '@/components/dashboard/SessionsWorkspace';
+import { SessionsPreview, SESSIONS_EMPTY, SESSIONS_FIXTURES } from '@/components/dashboard/SessionsWorkspace';
+import { CasesPreview } from '@/components/dashboard/CustomerCasesPreview';
 import { supTab, SUP_TAB_HEAD, SupDataProvider, SupOverviewQX, SUP_EMPTY, SUP_FIXTURES } from '@/dashboard/qx/SupTabsQX';
 import { lineTab, LINE_TAB_HEAD, LineDataProvider, LineOverviewQX, LINE_EMPTY, LINE_FIXTURES } from '@/dashboard/qx/LineTabsQX';
 
@@ -66,8 +67,9 @@ const EXEC_HEAT = [
 const MGR_NAV: QxNav[] = [
   { key: 'overview', label: 'Overview', icon: LayoutGrid, group: 'Main' },
   { key: 'staff', label: 'Staff & Counters', icon: Users, group: 'Main', badge: 2 },
-  { key: 'services', label: 'Services', icon: Waypoints, group: 'Main' },
+  { key: 'services', label: 'Lines & Tickets', icon: Waypoints, group: 'Main' },
   { key: 'sessions', label: 'Sessions', icon: CalendarClock, group: 'Main' },
+  { key: 'cases', label: 'Customer Cases', icon: UserSearch, group: 'Main' },
   { key: 'busy', label: 'Busy Times', icon: Grid3x3, group: 'Analyse' },
   { key: 'targets', label: 'Targets', icon: Target, group: 'Analyse' },
   { key: 'reports', label: 'Reports', icon: FileText, group: 'Analyse' },
@@ -223,7 +225,10 @@ export default function DesignPreview() {
               ? <TabHead key={tab} {...MGR_TAB_HEAD[tab]} period="today" date="Mon 28 July 2026"
                   options={[['today', 'Today'], ['7', '7 Days'], ['30', '30 Days']]} />
             : (role === 'supervisor' || role === 'manager') && tab === 'sessions'
-              ? <TabHead key={tab} title="Sessions" sub="A capped day people register for in advance, then check in on arrival" date="Today" />
+              ? <TabHead key={tab} title="Sessions" sub="Extra opening hours, appointments, and days with limited places" date="Today" />
+            : role === 'manager' && tab === 'cases'
+              ? <TabHead key={tab} title="Customer Cases" sub="Customers who keep coming back without what they came for, and who is watching each one" period="30" date="Last 30 days"
+                  options={[['7', '7 Days'], ['30', '30 Days'], ['90', '90 Days']]} />
             : role === 'supervisor' && tab !== 'overview' && SUP_TAB_HEAD[tab]
               ? <TabHead key={tab} {...SUP_TAB_HEAD[tab]} period="today" date="Mon 28 July 2026"
                   options={[['today', 'Today'], ['7', '7 Days']]} />
@@ -242,16 +247,16 @@ export default function DesignPreview() {
           : role === 'manager'
             ? (tab === 'overview' ? <ManagerOverview onNav={setTab} />
               : tab === 'sessions'
-                ? <SessionsDataProvider value={empty ? SESSIONS_EMPTY : SESSIONS_FIXTURES}><SessionsScreen /></SessionsDataProvider>
+                ? <SessionsPreview value={empty ? SESSIONS_EMPTY : SESSIONS_FIXTURES} />
+              : tab === 'cases'
+                ? <CasesPreview empty={empty} />
               : <MgrDataProvider value={empty ? MGR_EMPTY : MGR_FIXTURES}>{mgrTab(tab, setTab)}</MgrDataProvider>)
           : role === 'supervisor'
             ? (tab === 'sessions'
               /* canEdit=false, exactly as the live supervisor dashboard passes
                  it: a supervisor checks people in but does not create or close
                  a day. Rendering it here is what keeps the two from drifting. */
-              ? <SessionsDataProvider value={{ ...(empty ? SESSIONS_EMPTY : SESSIONS_FIXTURES), canEdit: false }}>
-                  <SessionsScreen />
-                </SessionsDataProvider>
+              ? <SessionsPreview value={{ ...(empty ? SESSIONS_EMPTY : SESSIONS_FIXTURES), canEdit: false }} />
               : (
               /* Same component the live dashboard renders — the preview used to
                  show an older fixture board, which is exactly the drift this

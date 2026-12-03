@@ -1,4 +1,4 @@
-import { makeWindow, previousWindow, rowsIn, labelFor, shiftDays, windowDaysOf, canGoForward } from './dateWindow.ts';
+import { makeWindow, previousWindow, rowsIn, labelFor, shiftDays, windowDaysOf, canGoForward, weeksEnding } from './dateWindow.ts';
 let pass = 0, fail = 0;
 const is = (name, got, want) => {
   const ok = JSON.stringify(got) === JSON.stringify(want);
@@ -12,6 +12,13 @@ is('a single day window is that day', makeWindow('2026-08-31', 1), { from: '2026
 is('previous period is adjacent, never overlapping', previousWindow(makeWindow('2026-08-31', 7)), { from: '2026-08-18', to: '2026-08-24', days: 7 });
 is('shifting crosses a month end', shiftDays('2026-09-01', -1), '2026-08-31');
 is('shifting crosses a year end', shiftDays('2027-01-01', -1), '2026-12-31');
+
+// Weekly columns on Targets: eight whole weeks, oldest first, the last ending on the anchor.
+const weeks = weeksEnding('2026-08-31', 8);
+is('eight weeks', weeks.length, 8);
+is('the last week ends on the anchor', weeks[7], { from: '2026-08-25', to: '2026-08-31', days: 7 });
+is('weeks are back to back, never overlapping', weeks[6].to, shiftDays(weeks[7].from, -1));
+is('the first week starts 55 days back', weeks[0].from, '2026-07-07');
 
 // The bug this file exists for: gaps in the data must not widen the window.
 const rows = ['2026-08-08','2026-08-09','2026-08-20','2026-08-21','2026-08-22','2026-08-31']

@@ -421,12 +421,14 @@ export function Card({ title, cap, tools, span, className = '', children }: {
 }
 
 /* ─────────────────────── stat tile ─────────────────────── */
-export function Stat({ icon: Icon, tone = 'primary', label, value, unit, chip, foot, spark, span }: {
+export function Stat({ icon: Icon, tone = 'primary', label, value, unit, chip, foot, spark, meter, span }: {
   icon: ElementType; tone?: Tone; label: string; value: ReactNode; unit?: string;
-  chip?: { dir: 'good' | 'bad' | 'warn' | 'flat'; text: string };
+  chip?: { dir: 'good' | 'bad' | 'warn' | 'flat'; text: string; arrow?: 'up' | 'down' | 'none' };
   /** A plain sentence, not a stat — this is where the number earns its meaning. */
   foot?: ReactNode;
   spark?: { values: number[]; tone?: Tone };
+  /** A bar under the number with the target notched on it; both 0–100 on one scale. */
+  meter?: { pct: number; target: number; tone?: Tone };
   span?: number;
 }) {
   return (
@@ -434,9 +436,14 @@ export function Stat({ icon: Icon, tone = 'primary', label, value, unit, chip, f
       <div className="top">
         <span className={`ic t-${tone}`}><Icon /></span>
         <span className="lbl">{label}</span>
-        {chip ? <span style={{ marginLeft: 'auto' }}><Chip dir={chip.dir}>{chip.text}</Chip></span> : null}
+        {chip ? <span style={{ marginLeft: 'auto' }}><Chip dir={chip.dir} arrow={chip.arrow}>{chip.text}</Chip></span> : null}
       </div>
       <div className="val">{value}{unit ? <u> {unit}</u> : null}</div>
+      {meter ? (
+        <div className="qx-bar tgt" style={{ '--tgt': `${meter.target}%` } as CSSProperties}>
+          <i style={{ width: `${meter.pct}%`, background: toneVar(meter.tone || tone) }} />
+        </div>
+      ) : null}
       {foot ? <div className="foot">{foot}</div> : null}
       {spark ? <div className="spark"><Spark values={spark.values} tone={spark.tone || tone} /></div> : null}
     </div>

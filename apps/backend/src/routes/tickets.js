@@ -37,6 +37,7 @@ const { isTestVerificationCode } = require('../utils/testVerificationCode');
 
 const { estimateWaitMinutes } = require('../utils/waitEstimator');
 const { remoteJoinBlockedUntil, branchClosedMessage, REMOTE_JOIN_BUFFER } = require('../utils/joinWindow');
+const { extraHoursToday, extraHoursBranch } = require('../utils/sessionKinds');
 const { activeClosure, closureMessage } = require('../utils/branchClosures');
 const caseAlerts = require('../utils/caseAlerts');
 const { textWhenCalled, stopCode } = require('../utils/smsAlerts');
@@ -241,12 +242,20 @@ router.post('/', requireAuth, queueJoinLimiter, async (req, res) => {
       [queue.branch_id]
     );
     const closure = await activeClosure(conn, queue.branch_id);
-    const closedMessage = closure ? closureMessage(closure) : branchClosedMessage(branchRows[0]);
+    /* Extra hours (a session of that kind, migration 056) stand in for the
+       branch's own hours on a day or an evening it would otherwise be shut. A
+       closure (a hurricane, a holiday) still wins over both. */
+    let hours = branchRows[0];
+    if (!closure && branchClosedMessage(hours)) {
+      const extra = await extraHoursToday(conn, queue.branch_id, queue.service_id);
+      if (extra) hours = extraHoursBranch(hours, extra);
+    }
+    const closedMessage = closure ? closureMessage(closure) : branchClosedMessage(hours);
     if (closedMessage) {
       await conn.rollback();
       return res.status(409).json({ error: closedMessage });
     }
-    const remoteOpensAt = remoteJoinBlockedUntil(branchRows[0]);
+    const remoteOpensAt = remoteJoinBlockedUntil(hours);
     if (remoteOpensAt) {
       await conn.rollback();
       return res.status(409).json({
