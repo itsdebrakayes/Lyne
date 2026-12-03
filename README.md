@@ -466,7 +466,7 @@ The full first-time setup is `deploy/README.md`. For a routine release:
    mysql --host="$MYSQL_HOST" --port="$MYSQL_PORT" --user=doadmin -p \
      --ssl-ca=secrets/mysql-ca.crt --ssl-mode=VERIFY_CA lyne < database/migrations/0NN_name.sql
    ```
-4. **Deploy.** `bash deploy/deploy.sh`. This builds the admin app and images, starts the containers, waits for `/health`, checks the public URL, and records the commit as last-good. It first resets every tracked file to world-readable (the API container runs as a non-root user, and a checkout made under `umask 077` once took production down with `EACCES` on `index.js`).
+4. **Deploy.** `bash deploy/deploy.sh`. This builds the admin app (with Supabase's address and publishable key passed in from `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY` in `.env`, and stops if the bundle could not sign in) and the images, starts the containers, waits for `/health`, checks the public URL, and records the commit as last-good. It first resets every tracked file to world-readable (the API container runs as a non-root user, and a checkout made under `umask 077` once took production down with `EACCES` on `index.js`).
    If `deploy/Caddyfile` changed, `deploy.sh` validates the new file and restarts the proxy (a second or two); a file that does not validate stops the deploy with the old proxy still serving.
 5. **Verify.** Run `bash deploy/verify.sh`; it should report no failures. The firewall and SSH checks need root and show as "to look at". Check the job lines in `docker logs lyne_api`, and look at the app on a phone.
 
@@ -510,7 +510,7 @@ Everything is in `docs/launch/`. In short:
 
 ## 18. Desktop admin releases
 
-- Build installers from `apps/admin-desktop`: `npm run package:mac`, `npm run package:win`, or `npm run package:all`. Make sure `apps/admin-desktop/.env` is absent so the build points at `https://api.uselyne.com/api`. The Mac installer is universal (one file that runs natively on Apple-chip and Intel Macs); an Intel-only copy on an Apple-chip Mac runs through Rosetta and is visibly slow.
+- Build installers from `apps/admin-desktop`: `npm run package:mac`, `npm run package:win`, or `npm run package:all`. The build needs `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` for the production Supabase project (the server's `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY`), from `apps/admin-desktop/.env` or the shell. A localhost `VITE_API_URL` there is replaced with `https://api.uselyne.com/api`, and `check:bundle` refuses an installer that could not sign in or points anywhere else. The Mac installer is universal (one file that runs natively on Apple-chip and Intel Macs); an Intel-only copy on an Apple-chip Mac runs through Rosetta and is visibly slow.
 - The packaged app loads from its own `app://lyne-admin` origin. That origin must be in the server's `ALLOWED_ORIGINS`, otherwise every request is refused.
 - **Signing:** macOS needs the Apple Developer ID certificate and notarisation, or Gatekeeper refuses the app on first open. Windows needs an OV/EV code-signing certificate through a cloud HSM (SSL.com eSigner or DigiCert KeyLocker); this is not bought yet. Until then, `npm run build:win:unsigned` produces a working but unsigned installer. Details: `docs/launch/desktop-signing.md`.
 - Release links shown on the website come from `apps/website/src/lib/desktopRelease.ts`.
