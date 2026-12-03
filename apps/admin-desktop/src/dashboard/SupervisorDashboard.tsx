@@ -168,6 +168,7 @@ export default function SupervisorDashboard() {
   };
 
   const liveData = useMemo(() => buildSupData({
+    terms,
     periodLabel: win.days > 1 ? labelFor(win) : undefined,
     window: supWindow,
     /* Sections are not modelled on the staff record — a supervisor is attached
@@ -202,7 +203,7 @@ export default function SupervisorDashboard() {
       };
     })(),
   }), [assigned, d.admin, branchName, d.queues, countersQuery.data, shownStaff, d.productivity, d.demandHourly,
-       d.effectiveTarget, liveWait, last, supWindow, win, d.presence]);
+       d.effectiveTarget, liveWait, last, supWindow, win, d.presence, terms]);
 
   const uncovered = liveData.desks.find((x) => !x.staffId && x.waiting > 0) || null;
 
