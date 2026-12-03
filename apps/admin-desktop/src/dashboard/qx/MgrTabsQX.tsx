@@ -23,11 +23,12 @@ import { TargetHistory } from './TargetHistory';
 import { ClosuresPanel } from '../../components/dashboard/ClosuresPanel';
 import { LobbyScreensPanel } from '../../components/dashboard/LobbyScreensPanel';
 import { BranchTwoFactorPanel, MicrosoftAccountPanel } from '../../components/dashboard/TwoFactorPanel';
+import { SettingsMenu } from '../../components/dashboard/SettingsMenu';
 import { createContext, useContext, useMemo, useState } from 'react';
 import { deskIsLine, useSectorTerms, lower, type SectorTerms } from '@/hooks/useSectorTerms';
 import {
-  AlertTriangle, ArrowRight, Check, CheckCircle2, ChevronDown, Clock, Coffee, Download,
-  FileText, Headphones, Mail, MessageSquare, Plus, TrendingUp, UserX, Users, Waypoints, Zap, PlayCircle,
+  AlertTriangle, ArrowRight, Bell, Building2, CalendarOff, Check, CheckCircle2, ChevronDown, Clock, Coffee, Download,
+  FileText, Headphones, KeyRound, Mail, MessageSquare, MonitorPlay, Plus, ShieldCheck, TrendingUp, UserX, Users, Waypoints, Zap, PlayCircle,
 } from 'lucide-react';
 import {
   Card, Stat, Chart, Table, Row, InlineSearch, IconBtn, Status, Focus, Note, Heatmap,
@@ -795,108 +796,121 @@ export function MgrSettingsTab() {
   const helperOn = d.settings?.branch.line_helper_enabled !== false;
   const idleAfter = d.settings?.alerts.idle_after_minutes ?? null;
   const lineAlert = d.settings?.alerts.line_over_target ?? 'on';
+  const saveError = d.settingsSaveState === 'error' ? (
+    <div className="qx-note t-bad" style={{ marginTop: 10 }}>
+      <b>Not saved.</b> {d.settingsSaveError || 'Try again.'}
+    </div>
+  ) : null;
+
+  const place = terms.location.one;
+  const general = (
+    <Card span={12} title={`This ${place}`} cap={`Shown to ${lower(terms.visitor.many)} in the Lyne app and on the lobby kiosk`}>
+      <div style={{ display: 'flex', flexDirection: 'column' }}>
+        <div className="qx-setrow"><div><b>{place} Name</b><small>How {lower(terms.visitor.many)} see it when choosing where to go.</small></div><span className="qx-tag">{d.branchName}</span></div>
+        <div className="qx-setrow"><div><b>Opening Hours</b><small>Also decides when remote joining opens, five minutes before the doors.</small></div><span className="qx-tag">{d.openFrom} – {d.openTo}</span></div>
+        <div className="qx-setrow"><div><b>{terms.service.many} Offered</b><small>Configured centrally. Contact your {lower(terms.roles.executive)} to add or remove one.</small></div><span className="qx-tag">{d.services.length} {terms.service.many}</span></div>
+        <div className="qx-setrow"><div><b>{terms.counter.many}</b><small>Physical {lower(terms.window.many)} available at this {lower(place)}.</small></div><span className="qx-tag">{d.services.reduce((t, s) => t + s.counters, 0)} {terms.counter.many}</span></div>
+      </div>
+      <div style={{ marginTop: 13 }}>
+        <Note icon={AlertTriangle} title="These Are Set Centrally"
+          body={`${place} details drive what ${lower(terms.visitor.many)} see in the app, so they are changed by your ${lower(terms.roles.executive)} rather than on the floor. The other sections are yours to control.`} />
+      </div>
+    </Card>
+  );
+  const floor = (
+    <Card span={12} title="On The Floor" cap={`Settings you control for this ${lower(place)}`}>
+      {deskIsLine(terms) ? null : (
+        <div className="qx-setrow">
+          <div>
+            <b>Allow Overflow Onto Any {terms.window.one}</b>
+            <small>When a line is long, let a free clerk call from it even if it is not their usual {lower(terms.service.one)}. Applies to this {lower(place)} only.</small>
+          </div>
+          <Toggle on={overflowOn} label="Allow overflow"
+            disabled={saving || !d.onSaveBranchSettings}
+            onClick={() => d.onSaveBranchSettings?.({ allow_overflow: !overflowOn })} />
+        </div>
+      )}
+      {/* THE OFF SWITCH FOR LINE HELPER.
+          It ships on at every branch, which is the launch decision — so
+          this is how a branch turns it off, and it has to be a toggle on
+          the tab the manager already uses rather than a SQL statement
+          somebody runs against production. The moment an agency objects to
+          a ticket being held for somebody who is not in the building, the
+          person they tell can act on it. */}
+      <div className="qx-setrow">
+        <div>
+          <b>Let Lyne Hold A Place For {terms.visitor.many}</b>
+          <small>
+            Line Helper joins the line for a {lower(terms.visitor.one)} at a time they agree, and tells them
+            when to leave home. If they are called before they arrive, their place passes to
+            the next person — up to three turns, then the ticket ends. Switch this off and
+            this {lower(place)} stops offering it.
+          </small>
+        </div>
+        <Toggle on={helperOn} label="Line Helper"
+          disabled={saving || !d.onSaveBranchSettings}
+          onClick={() => d.onSaveBranchSettings?.({ line_helper_enabled: !helperOn })} />
+      </div>
+
+      {/* Each text costs money, so this is off until a manager turns it on, and
+          only people who said yes are ever texted. */}
+      <div className="qx-setrow">
+        <div>
+          <b>Text {terms.visitor.many} When Called</b>
+          <small>{d.settings?.branch.sms_available
+            ? `Sends one text to ${lower(terms.visitor.many)} who asked for it, from the kiosk or the app. Each text is charged.`
+            : 'Texting is not switched on for Lyne yet. Until then everyone is notified in the app.'}</small>
+        </div>
+        <Toggle on={Boolean(d.settings?.branch.text_when_called)} label="Text when called"
+          disabled={saving || !d.onSaveBranchSettings || !d.settings?.branch.sms_available}
+          onClick={() => d.onSaveBranchSettings?.({ text_when_called: !d.settings?.branch.text_when_called })} />
+      </div>
+      {/* Disabled, not fake: the kiosk has no printer driver. */}
+      <div className="qx-setrow">
+        <div>
+          <b>Lobby Kiosk Prints Tickets</b>
+          <small>Needs a receipt printer at the kiosk. Until then the clerk reads the number out.</small>
+        </div>
+        <Toggle on={false} label="Kiosk printing" disabled
+          title="No kiosk printer is connected yet"
+          onClick={() => undefined} />
+      </div>
+      {saveError}
+    </Card>
+  );
+  const alerts = (
+    <Card span={12} title="Alerts To Me" cap={`Yours alone — another ${lower(terms.roles.manager)} here can choose differently`}>
+      <div className="qx-setrow">
+        <div><b>Someone Idle While People Wait</b><small>A {lower(terms.counter.one)} that has called nobody for a sustained stretch.</small></div>
+        <Select label="Idle alert" value={idleAfter === null ? 'off' : String(idleAfter)}
+          onChange={(v) => d.onSaveAlertPrefs?.({ idle_after_minutes: v === 'off' ? null : Number(v) })}
+          options={[['10', 'After 10 min'], ['20', 'After 20 min'], ['off', 'Never']]} />
+      </div>
+      <div className="qx-setrow">
+        <div><b>A Line Goes Over Target</b><small>Alerts you when a {lower(terms.service.one)} passes the wait time this {lower(place)} is held to.</small></div>
+        {/* "Hourly Summary" was offered here and could never work — there is
+            no digest/batching anywhere in the system. On or off is the truth. */}
+        <Select label="Line alert" value={lineAlert}
+          onChange={(v) => d.onSaveAlertPrefs?.({ line_over_target: v === 'off' ? 'off' : 'on' })}
+          options={[['on', 'As It Happens'], ['off', 'Never']]} />
+      </div>
+      {saveError}
+    </Card>
+  );
 
   return (
-    <div className="qx-grid">
-      <ClosuresPanel span={12} />
-      <BranchTwoFactorPanel span={12} />
-      <MicrosoftAccountPanel span={12} />
-      <LobbyScreensPanel span={12} services={d.services.map((sv) => ({ id: sv.id, name: sv.name }))} />
-      <Card span={7} title={`This ${terms.location.one}`} cap={`Shown to ${lower(terms.visitor.many)} in the Lyne app and on the lobby kiosk`}>
-        <div style={{ display: 'flex', flexDirection: 'column' }}>
-          <div className="qx-setrow"><div><b>{terms.location.one} Name</b><small>How {lower(terms.visitor.many)} see it when choosing where to go.</small></div><span className="qx-tag">{d.branchName}</span></div>
-          <div className="qx-setrow"><div><b>Opening Hours</b><small>Also decides when remote joining opens, five minutes before the doors.</small></div><span className="qx-tag">{d.openFrom} – {d.openTo}</span></div>
-          <div className="qx-setrow"><div><b>{terms.service.many} Offered</b><small>Configured centrally. Contact your {lower(terms.roles.executive)} to add or remove one.</small></div><span className="qx-tag">{d.services.length} {terms.service.many}</span></div>
-          <div className="qx-setrow"><div><b>{terms.counter.many}</b><small>Physical {lower(terms.window.many)} available at this {lower(terms.location.one)}.</small></div><span className="qx-tag">{d.services.reduce((t, s) => t + s.counters, 0)} {terms.counter.many}</span></div>
-        </div>
-        <div style={{ marginTop: 13 }}>
-          <Note icon={AlertTriangle} title="These Are Set Centrally"
-            body={`${terms.location.one} details drive what ${lower(terms.visitor.many)} see in the app, so they are changed by your ${lower(terms.roles.executive)} rather than on the floor. Everything below is yours to control.`} />
-        </div>
-      </Card>
-
-      <div className="qx-stack s5">
-        <Card title="On The Floor" cap={`Settings you control for this ${lower(terms.location.one)}`}>
-          {deskIsLine(terms) ? null : (
-            <div className="qx-setrow">
-              <div>
-                <b>Allow Overflow Onto Any {terms.window.one}</b>
-                <small>When a line is long, let a free clerk call from it even if it is not their usual {lower(terms.service.one)}. Applies to this {lower(terms.location.one)} only.</small>
-              </div>
-              <Toggle on={overflowOn} label="Allow overflow"
-                disabled={saving || !d.onSaveBranchSettings}
-                onClick={() => d.onSaveBranchSettings?.({ allow_overflow: !overflowOn })} />
-            </div>
-          )}
-          {/* THE OFF SWITCH FOR LINE HELPER.
-              It ships on at every branch, which is the launch decision — so
-              this is how a branch turns it off, and it has to be a toggle on
-              the tab the manager already uses rather than a SQL statement
-              somebody runs against production. The moment an agency objects to
-              a ticket being held for somebody who is not in the building, the
-              person they tell can act on it. */}
-          <div className="qx-setrow">
-            <div>
-              <b>Let Lyne Hold A Place For {terms.visitor.many}</b>
-              <small>
-                Line Helper joins the line for a {lower(terms.visitor.one)} at a time they agree, and tells them
-                when to leave home. If they are called before they arrive, their place passes to
-                the next person — up to three turns, then the ticket ends. Switch this off and
-                this {lower(terms.location.one)} stops offering it.
-              </small>
-            </div>
-            <Toggle on={helperOn} label="Line Helper"
-              disabled={saving || !d.onSaveBranchSettings}
-              onClick={() => d.onSaveBranchSettings?.({ line_helper_enabled: !helperOn })} />
-          </div>
-
-          {/* Each text costs money, so this is off until a manager turns it on, and
-              only people who said yes are ever texted. */}
-          <div className="qx-setrow">
-            <div>
-              <b>Text {terms.visitor.many} When Called</b>
-              <small>{d.settings?.branch.sms_available
-                ? `Sends one text to ${lower(terms.visitor.many)} who asked for it, from the kiosk or the app. Each text is charged.`
-                : 'Texting is not switched on for Lyne yet. Until then everyone is notified in the app.'}</small>
-            </div>
-            <Toggle on={Boolean(d.settings?.branch.text_when_called)} label="Text when called"
-              disabled={saving || !d.onSaveBranchSettings || !d.settings?.branch.sms_available}
-              onClick={() => d.onSaveBranchSettings?.({ text_when_called: !d.settings?.branch.text_when_called })} />
-          </div>
-          {/* Disabled, not fake: the kiosk has no printer driver. */}
-          <div className="qx-setrow">
-            <div>
-              <b>Lobby Kiosk Prints Tickets</b>
-              <small>Needs a receipt printer at the kiosk. Until then the clerk reads the number out.</small>
-            </div>
-            <Toggle on={false} label="Kiosk printing" disabled
-              title="No kiosk printer is connected yet"
-              onClick={() => undefined} />
-          </div>
-        </Card>
-        <Card title="Alerts To Me" cap="Yours alone — another manager here can choose differently">
-          <div className="qx-setrow">
-            <div><b>Someone Idle While People Wait</b><small>A {lower(terms.counter.one)} that has called nobody for a sustained stretch.</small></div>
-            <Select label="Idle alert" value={idleAfter === null ? 'off' : String(idleAfter)}
-              onChange={(v) => d.onSaveAlertPrefs?.({ idle_after_minutes: v === 'off' ? null : Number(v) })}
-              options={[['10', 'After 10 min'], ['20', 'After 20 min'], ['off', 'Never']]} />
-          </div>
-          <div className="qx-setrow">
-            <div><b>A Line Goes Over Target</b><small>Alerts you when a {lower(terms.service.one)} passes the wait time this {lower(terms.location.one)} is held to.</small></div>
-            {/* "Hourly Summary" was offered here and could never work — there is
-                no digest/batching anywhere in the system. On or off is the truth. */}
-            <Select label="Line alert" value={lineAlert}
-              onChange={(v) => d.onSaveAlertPrefs?.({ line_over_target: v === 'off' ? 'off' : 'on' })}
-              options={[['on', 'As It Happens'], ['off', 'Never']]} />
-          </div>
-          {d.settingsSaveState === 'error' ? (
-            <div className="qx-note t-bad" style={{ marginTop: 10 }}>
-              <b>Not saved.</b> {d.settingsSaveError || 'Try again.'}
-            </div>
-          ) : null}
-        </Card>
-      </div>
-    </div>
+    <SettingsMenu
+      scope={{ name: d.branchName || place, sub: `${d.services.length} ${d.services.length === 1 ? terms.service.one : terms.service.many}` }}
+      sections={[
+        { key: 'general', group: `This ${place}`, label: 'General', icon: Building2, find: 'name opening hours address', body: general },
+        { key: 'floor', group: `This ${place}`, label: 'On The Floor', icon: Users, find: 'overflow line helper text sms kiosk printer', body: floor },
+        { key: 'closures', group: `This ${place}`, label: 'Closures And Outages', icon: CalendarOff, find: 'holiday close outage day off', body: <ClosuresPanel span={12} /> },
+        { key: 'screens', group: `This ${place}`, label: 'Lobby Screens', icon: MonitorPlay, find: 'tv now serving signage display kiosk', body: <LobbyScreensPanel span={12} services={d.services.map((sv) => ({ id: sv.id, name: sv.name }))} /> },
+        { key: 'twofactor', group: 'Security', label: 'Two-Factor Sign-In', icon: ShieldCheck, find: '2fa authenticator code password', body: <BranchTwoFactorPanel span={12} /> },
+        { key: 'microsoft', group: 'Security', label: 'Microsoft Account', icon: KeyRound, find: 'sign in single sign-on sso outlook', body: <MicrosoftAccountPanel span={12} /> },
+        { key: 'alerts', group: 'You', label: 'Alerts To Me', icon: Bell, find: 'notifications idle over target', body: alerts },
+      ]}
+    />
   );
 }
 

@@ -11,7 +11,7 @@ import DesignPreview from './pages/DesignPreview';
 import BoardPreview from './pages/BoardPreview';
 import RedesignPreview from './pages/redesign/RedesignPreview';
 import KioskApp from './kiosk/KioskApp';
-import SetupWizard from './pages/SetupWizard';
+import SetupWizard, { SETUP_LATER_KEY } from './pages/SetupWizard';
 import DesktopSetup from './pages/DesktopSetup';
 import { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
@@ -43,7 +43,7 @@ function RoleRouter() {
   if (!admin) return <Navigate to="/login" replace />;
   if (admin.role === 'executive') {
     if (branches.isLoading) return <LoadingScreen />;
-    if (branches.data && branches.data.length === 0) return <Navigate to="/setup" replace />;
+    if (branches.data && branches.data.length === 0 && !finishingLater()) return <Navigate to="/setup" replace />;
   }
   switch (admin.role) {
     case 'executive':  return <Navigate to="/executive"  replace />;
@@ -55,6 +55,12 @@ function RoleRouter() {
        left a black window. */
     default:           return <SignOutUnknownRole />;
   }
+}
+
+/* "Save & Finish Later" in setup: the executive chose the empty dashboard for
+   this sitting, and its Overview offers to finish. */
+function finishingLater() {
+  try { return sessionStorage.getItem(SETUP_LATER_KEY) === '1'; } catch { return false; }
 }
 
 function SignOutUnknownRole() {

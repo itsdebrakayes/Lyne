@@ -29,6 +29,7 @@ const {
 const { auditLog } = require('../middleware/auditLog');
 const { sendPushToUser } = require('../utils/pushSender');
 const caseAlerts = require('../utils/caseAlerts');
+const watchAlerts = require('../utils/watchAlerts');
 const {
   OUTCOMES, GROUPS, STANDARDS, REASONS_BY_OUTCOME, reasonFor, reasonLabel,
 } = require('../utils/hearingTerms');
@@ -245,6 +246,12 @@ router.post('/tickets/:id/outcome', requireAuth, requireStaffRole(...COURTROOM_C
       await conn.commit();
 
       if (outcome !== 'stood_down') caseAlerts.visitEnded(ticket.id);
+      if (outcome !== 'stood_down' && reference) {
+        watchAlerts.matterDealtWith({
+          businessId: ticket.business_id, referenceKey: referenceKey(reference), reference, room: ticket.service_name,
+          outcomeLabel: OUTCOMES[outcome].label, reasonLabel: label, nextLabel: nextDate ? dayLabel(nextDate) : null, by: req.dbStaff?.id || null,
+        });
+      }
       if (pendingPush) sendPushToUser(pendingPush.userId, pendingPush).catch(() => {});
       const [[updated]] = await pool.query('SELECT * FROM queue_tickets WHERE id = ?', [ticket.id]);
       const { verification_code: _code, ...staffSafe } = updated;
@@ -728,13 +735,23 @@ router.get('/history', requireAuth, requireStaffRole(...COURT_STAFF), async (req
   const businessId = scopedBusinessId(req, req.query.business_id);
   if (!businessId || !assertBusinessAccess(req, businessId)) return res.status(403).json({ error: 'You do not have access to this organisation.' });
   const serviceId = req.query.service_id ? String(req.query.service_id) : null;
+  const branchId = req.query.branch_id ? String(req.query.branch_id) : null;
   const days = Math.min(90, Math.max(1, Number(req.query.days) || 14));
+  const params = [businessId, days];
+  if (serviceId) params.push(serviceId);
+  if (branchId) params.push(branchId);
   try {
     const [rows] = await pool.query(
-      `SELECT o.id, DATE_FORMAT(ss.session_date, '%Y-%m-%d') AS date, ss.name AS room, ss.presiding,
+      `SELECT o.id, DATE_FORMAT(ss.session_date, '%Y-%m-%d') AS date, ss.name AS room, ss.service_id, ss.presiding,
               o.reference, o.reference_key, o.outcome, o.reason, DATE_FORMAT(o.next_date, '%Y-%m-%d') AS next_date,
               o.recorded_at, o.delivered_at, o.erased_at, rec.full_name AS recorded_by, caller.full_name AS called_by,
-              cl.matter_title, cl.hearing_type, cl.list_flags, t.ticket_number, t.joined_at, t.called_at
+              cl.matter_title, cl.hearing_type, cl.list_flags, t.ticket_number, t.joined_at, t.called_at,
+              (SELECT COUNT(*) FROM hearing_outcomes p
+                WHERE p.business_id = o.business_id AND p.reference_key = o.reference_key
+                  AND p.recorded_at < o.recorded_at AND p.outcome <> 'stood_down') AS earlier,
+              (SELECT COUNT(*) FROM hearing_outcomes p
+                WHERE p.business_id = o.business_id AND p.reference_key = o.reference_key
+                  AND p.recorded_at < o.recorded_at AND p.outcome = 'adjourned') AS earlier_adjourned
          FROM hearing_outcomes o
          JOIN scheduled_sessions ss ON ss.id = o.session_id
          JOIN queue_tickets t ON t.id = o.ticket_id
@@ -744,9 +761,10 @@ router.get('/history', requireAuth, requireStaffRole(...COURT_STAFF), async (req
         WHERE o.business_id = ? AND o.outcome <> 'stood_down'
           AND ss.session_date BETWEEN CURDATE() - INTERVAL ? DAY AND CURDATE()
           ${serviceId ? 'AND ss.service_id = ?' : ''}
+          ${branchId ? 'AND ss.branch_id = ?' : ''}
         ORDER BY ss.session_date DESC, o.recorded_at DESC
         LIMIT 500`,
-      serviceId ? [businessId, days, serviceId] : [businessId, days]
+      params
     );
     res.json(rows.map((r) => {
       const restricted = splitFlags(r.list_flags).includes('restricted');
@@ -754,6 +772,7 @@ router.get('/history', requireAuth, requireStaffRole(...COURT_STAFF), async (req
         id: r.id,
         date: r.date,
         room: r.room,
+        service_id: r.service_id || null,
         judge: r.presiding || null,
         clerk: r.recorded_by || r.called_by || null,
         called_by: r.called_by || null,
@@ -768,7 +787,11 @@ router.get('/history', requireAuth, requireStaffRole(...COURT_STAFF), async (req
         reason_label: reasonLabel(r.outcome, r.reason),
         next_date: r.next_date,
         waited_minutes: r.joined_at && r.called_at ? Math.max(0, Math.round((new Date(r.called_at) - new Date(r.joined_at)) / 60000)) : null,
+        called_at: r.called_at || null,
         recorded_at: r.recorded_at,
+        // Earlier hearings of the same matter, so a matter adjourned again and again shows it.
+        earlier: Number(r.earlier) || 0,
+        earlier_adjourned: Number(r.earlier_adjourned) || 0,
         // Where the court's own system stands with it (routes/courtRecord.js).
         record: r.erased_at ? 'erased' : r.delivered_at ? 'filed' : 'waiting',
       };

@@ -7,10 +7,9 @@
  */
 import { useState } from 'react';
 import {
-  ArrowRight, CalendarCheck, CheckCircle2, ChevronUp, Clock, Gavel, Lock, MessageCircle, RefreshCw, UserX, XCircle,
+  ArrowRight, BellRing, CalendarCheck, CheckCircle2, ChevronUp, Clock, Gavel, Eye, Lock, MessageCircle, RefreshCw, SlidersHorizontal, UserX, XCircle,
 } from 'lucide-react';
 import { Stat } from '@/design/ui';
-import { LyneMascot } from './LyneMascot';
 import { ROOMS } from './mockCourt';
 
 type Standing = 'exceeding' | 'met' | 'below';
@@ -101,7 +100,7 @@ export function TargetsMock({ onAsk }: { onAsk: () => void }) {
         </div>
         {[['1 · You Set The Targets', 'Or keep the Judiciary\'s own'], ['2 · Lyne Watches Every List', 'As matters are called and ended'], ['3 · The Right Person Hears First', 'Before the target slips']].map(([a, b], i) => (
           <div key={a} className="rd-bandstep">
-            <LyneMascot size={70} wave={i === 2} />
+            <span className="rd-bandic">{[<SlidersHorizontal key="s" />, <Eye key="e" />, <BellRing key="b" />][i]}</span>
             <b>{a}</b><small>{b}</small>
           </div>
         ))}

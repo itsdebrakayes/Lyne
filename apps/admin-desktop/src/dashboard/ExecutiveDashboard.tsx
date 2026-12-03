@@ -5,7 +5,7 @@
  */
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import api from '@/lib/apiClient';
-import { useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNotifications } from '@/hooks/useNotifications';
 import MessageComposer from '../components/MessageComposer';
 import { LayoutGrid, Building2, UserCheck, Waypoints, Grid3x3, Target, FileText, Settings, Headphones, TrendingUp, CalendarClock } from 'lucide-react';
@@ -14,12 +14,13 @@ import Spotlight, { TOURS } from '../components/Spotlight';
 import { useTour } from '../hooks/useTour';
 import { useDashboardData } from '../hooks/useDashboardData';
 import { type NavItem } from './kit';
-import { Shell as QxShell, Head as QxHead, Pills as QxPills, RefreshIcon as QxRefresh, Freshness, greetingFor } from '@/design/ui';
+import { Shell as QxShell, Head as QxHead, Pills as QxPills, RefreshIcon as QxRefresh, Focus, Freshness, greetingFor } from '@/design/ui';
 import { ExecutiveOverviewQX } from './qx/ExecutiveOverviewQX';
 import { ExecDataProvider, execTab, EXEC_TAB_HEAD } from './qx/ExecTabsQX';
 import { SessionsWorkspace } from '../components/dashboard/SessionsWorkspace';
 import { CourtsTab } from '../components/dashboard/CourtsWorkspace';
 import { CourtOverview } from '../components/dashboard/CourtOverview';
+import { AskLyne, AskLyneButton, AskLyneCard } from '../components/dashboard/AskLyne';
 import { courtHead, courtViewFor, isCourt, navFor } from '../components/dashboard/courtNav';
 import { buildExecData } from './qx/execLiveData';
 import { lower, useSectorTerms } from '../hooks/useSectorTerms';
@@ -85,6 +86,7 @@ export default function ExecutiveDashboard() {
   const [tab, setTab] = useState('overview');
   const [period, setPeriod] = useState('7');
   const [theme, setTheme] = useState<'light' | 'dark'>('light');
+  const [asking, setAsking] = useState(false);
   const org = d.admin?.staffRecord.business_name || 'Your Business';
   const preds = d.predictions as any[];
   const alerts = useMemo(() => deriveOpsAlerts(preds, d.productivity), [preds, d.productivity]);
@@ -305,6 +307,16 @@ export default function ExecutiveDashboard() {
     }
   }, [d.admin, qcExec]);
 
+  /* Same query as the first-run redirect in App.tsx: no location yet means
+     setup was left for later, so the Overview offers to finish it. */
+  const setupBranches = useQuery({
+    queryKey: ['setup-branches', d.businessId],
+    queryFn: () => api.get<unknown[]>(`/branches?business_id=${d.businessId}`),
+    enabled: Boolean(d.businessId),
+    staleTime: 60_000,
+  });
+  const setupUnfinished = setupBranches.data?.length === 0;
+
   const notify = useNotifications();
   const court = isCourt(terms);
   const courtView = courtViewFor('executive', terms, tab);
@@ -323,14 +335,14 @@ export default function ExecutiveDashboard() {
       account={{ name: d.admin?.name || terms.roles.executive, role: terms.roles.executive, email: d.admin?.staffRecord.email, onSignOut: logout }}
       search={SEARCHABLE[tab] ? { value: q, onChange: setQ, placeholder: SEARCHABLE[tab] } : undefined}
       context={<><MapPin size={13} /><span>{org}</span><b>· {branchCount} {terms.location.many}</b></>}
-      railCard={
+      railCard={court ? <AskLyneCard onAsk={() => setAsking(true)} /> : (
         <div className="qx-railcard">
           <small>Right Now</small>
-          <b>{fmtN(waitingNow)} {court ? `${terms.visitor.many} Waiting` : 'People Are In Line'}</b>
-          <p>{worst ? `${titleCase(worst.branch_name)} needs the most help right now.` : `All ${court ? lower(terms.location.many) : 'branches'} are running to target.`}</p>
+          <b>{fmtN(waitingNow)} People Are In Line</b>
+          <p>{worst ? `${titleCase(worst.branch_name)} needs the most help right now.` : 'All branches are running to target.'}</p>
           <button type="button" onClick={() => setTab('branches')}>See Which {terms.location.many}</button>
         </div>
-      }
+      )}
       theme={theme}
       onTheme={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
       head={
@@ -348,11 +360,19 @@ export default function ExecutiveDashboard() {
             {tab === 'sessions' || courtView || (court && isOverview)
               ? <span className="qx-datechip"><CalendarDays size={14} />{new Date().toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'long', year: 'numeric' })}</span>
               : <DateWindowChip window={win} onChange={setAnchor} />}
+            {court && tab !== 'settings' ? <AskLyneButton onAsk={() => setAsking(true)} /> : null}
             <button type="button" className="qx-btn ghost" onClick={() => d.refreshAll()}><QxRefresh size={14} />Update</button>
           </>}
         />
       }
     >
+      {isOverview && setupUnfinished ? (
+        <div className="qx-grid" style={{ marginBottom: 14 }}>
+          <Focus span={12} eyebrow="Setup" title={`Finish Setting Up ${org}`}
+            body={`There is no ${lower(terms.location.one)} yet, so these screens have nothing to show. What you typed in setup is kept on this computer.`}
+            action={{ label: 'Finish Setup', onClick: () => { window.location.hash = '#/setup'; } }} />
+        </div>
+      ) : null}
       {isOverview && court ? <CourtOverview role="executive" businessId={d.businessId} onNav={setTab} /> : null}
       {isOverview && !court && (
         <ExecutiveOverviewQX
@@ -370,6 +390,7 @@ export default function ExecutiveDashboard() {
       {/* Every non-overview tab is the approved design, rendering the SAME
           components as the DEV preview — only the data source differs. */}
       {tour.running ? <Spotlight steps={TOURS.executive} onDone={tour.finish} /> : null}
+      {asking ? <AskLyne businessId={d.businessId} scopeName={org} theme={theme} onClose={() => setAsking(false)} /> : null}
       {!isOverview && (
         <ExecDataProvider value={{ ...liveTabData, onSaveTargets: saveCompanyTargets,
           targetsSaveState: tgtState, targetsSaveError: tgtError,

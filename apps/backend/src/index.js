@@ -232,6 +232,7 @@ app.use('/api/pipeline',       require('./routes/pipeline'));
 app.use('/api/notifications',  require('./routes/notifications'));
 app.use('/api/closures',       require('./routes/closures'));
 app.use('/api/case-watch',     require('./routes/caseWatch'));
+app.use('/api/watch-lists',    require('./routes/watchLists'));
 app.use('/api/sms',            require('./routes/sms'));
 app.use('/api/history',        require('./routes/history'));
 app.use('/api/iap',            requirePayments, require('./routes/iap'));
@@ -444,6 +445,11 @@ app.listen(PORT, () => {
 
   expire('startup');
   setInterval(() => expire('interval'), 15 * 60 * 1000);
+
+  /* A watch list's morning note, once per list per sitting day after 8:00 AM
+     (utils/watchAlerts.js). The list remembers the day it was sent. */
+  const { runMorningNotes } = require('./utils/watchAlerts');
+  setInterval(() => runMorningNotes(), 10 * 60 * 1000);
 
   /* ── Line Helper ──
      A MINUTE tick, not fifteen. The whole promise of the feature is joining at

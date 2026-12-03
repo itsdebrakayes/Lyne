@@ -23,7 +23,7 @@ import { useMemo, useRef, useState, type ReactNode } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   AlertTriangle, ArrowRight, Bell, CalendarCheck, CalendarX, Check, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, Clock, Eye,
-  FileUp, Gavel, Link2, Lock, MapPin, Megaphone, Scale, ShieldCheck, SkipForward, Timer, Users, Video,
+  FileUp, Gavel, Lock, MapPin, Megaphone, Scale, ShieldCheck, SkipForward, Timer, Users, Video,
 } from 'lucide-react';
 import api from '@/lib/apiClient';
 import { titleCase } from '@/dashboard/insights';
@@ -31,6 +31,8 @@ import { Card, Heatmap, Note, Pills, Select, Stat, Status } from '@/design/ui';
 import { useSectorTerms } from '@/hooks/useSectorTerms';
 import { useNow } from '@/lib/timing';
 import { COURT_PERMS, type CourtsRole } from './courtNav';
+import { addDays, clock, dayName, errorText, mins, mondayOf, pad, timeOf, todayISO } from './courtFormat';
+import { CourtMatters } from './CourtMatters';
 import './courts.css';
 
 /* ══════════════════════ types ══════════════════════ */
@@ -106,39 +108,7 @@ export type CourtsView = 'week' | 'courtroom' | 'floor' | 'bench' | 'history' | 
 
 /* ══════════════════════ helpers ══════════════════════ */
 
-const pad = (n: number) => String(n).padStart(2, '0');
-const isoOf = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-const todayISO = () => isoOf(new Date());
-
-function mondayOf(iso: string) {
-  const [y, m, d] = iso.split('-').map(Number);
-  const date = new Date(y, m - 1, d);
-  const shift = (date.getDay() + 6) % 7;
-  date.setDate(date.getDate() - shift);
-  return isoOf(date);
-}
-function addDays(iso: string, n: number) {
-  const [y, m, d] = iso.split('-').map(Number);
-  const date = new Date(y, m - 1, d + n);
-  return isoOf(date);
-}
-function dayName(iso: string, style: 'long' | 'short' = 'long') {
-  const [y, m, d] = iso.split('-').map(Number);
-  return new Date(y, m - 1, d).toLocaleDateString('en-GB', { weekday: style, day: 'numeric', month: style === 'long' ? 'long' : 'short' });
-}
-function clock(t?: string | null) {
-  if (!t) return '';
-  const [h, m] = t.split(':').map(Number);
-  return `${((h + 11) % 12) + 1}:${pad(m)} ${h < 12 ? 'a.m.' : 'p.m.'}`;
-}
-/** "9:42 a.m." from a timestamp, in the court's style. */
-function timeOf(iso?: string | null) {
-  if (!iso) return '';
-  const d = new Date(iso);
-  return clock(`${pad(d.getHours())}:${pad(d.getMinutes())}`);
-}
 const VIA: Record<string, string> = { app: 'on their phone', web: 'online', kiosk: 'at the information desk', walk_in: 'at the registry' };
-const mins = (n: number | null | undefined) => (n === null || n === undefined ? '—' : n < 60 ? `${n} min` : `${Math.floor(n / 60)} h ${n % 60} min`);
 
 const FLAG_LABEL: Record<string, string> = {
   aged_70_plus: 'Aged 70+', minor: 'Minor', custody_plea: 'Custody Plea', in_custody: 'In Custody', restricted: 'Restricted',
@@ -191,9 +161,6 @@ function MatterTitle({ m }: { m: Matter }) {
   return <span className="ct-title">{m.title || 'Title Not On The List'}</span>;
 }
 
-function errorText(e: unknown) {
-  return e instanceof Error ? e.message : 'Something went wrong.';
-}
 
 /* ══════════════════════ shared data ══════════════════════ */
 
@@ -976,104 +943,6 @@ function BenchList({ businessId, branchId, canFlag, serviceId, sittingId }: {
   );
 }
 
-/* ══════════════════════ History ══════════════════════ */
-
-type HistoryRow = {
-  id: string; date: string; room: string; judge: string | null; clerk: string | null; reference: string | null; reference_key: string | null;
-  title: string | null; restricted: boolean; hearing_type: string | null; outcome: string; outcome_label: string;
-  reason_label: string | null; next_date: string | null; waited_minutes: number | null;
-  record: 'waiting' | 'filed' | 'erased';
-};
-
-type RecordFeed = {
-  waiting: number; oldest_waiting_at: string | null; last_delivered_at: string | null;
-  connected: boolean; connector_last_seen_at: string | null; keep_days: number;
-};
-
-const RECORD_WORD: Record<HistoryRow['record'], string> = {
-  waiting: 'Waiting to go to the court’s system',
-  filed: 'In the court’s system',
-  erased: 'In the court’s system',
-};
-
-/* The promise, said where the clerk can see it is being kept. */
-function RecordFeedNote({ f }: { f?: RecordFeed }) {
-  if (!f) return null;
-  const keep = f.keep_days === 0
-    ? 'the night that system confirms it has them'
-    : `${f.keep_days} ${f.keep_days === 1 ? 'day' : 'days'} after the hearing, once that system has confirmed it has them`;
-  const body = `Lyne passes every outcome to the court’s own case system, which stays the record. Lyne erases the case details ${keep}, never before.`;
-  if (!f.connected) {
-    return <Note icon={Link2} title="Not Yet Connected To The Court’s Case System" body={`${body} Until the connection is made, outcomes wait here${f.waiting ? ` (${f.waiting} now)` : ''}.`} />;
-  }
-  const stale = f.oldest_waiting_at && Date.now() - new Date(f.oldest_waiting_at).getTime() > 24 * 3_600_000;
-  return (
-    <Note icon={stale ? AlertTriangle : CheckCircle2} tone={stale ? 'warn' : undefined}
-      title={f.waiting ? `${f.waiting} ${f.waiting === 1 ? 'outcome' : 'outcomes'} waiting to go to the court’s system` : 'Every outcome is in the court’s system'}
-      body={stale ? `${body} The oldest has waited more than a day: check the connector on the registry computer.` : body} />
-  );
-}
-
-/* What a courtroom dealt with, one card per day, with the judge and the clerk
-   on every matter. */
-function CourtroomHistory({ businessId, serviceId }: { businessId: string; serviceId?: string | null }) {
-  const [days, setDays] = useState('14');
-  const feed = useQuery({
-    queryKey: ['court-record-feed', businessId],
-    queryFn: () => api.get<RecordFeed>(`/list-feed/records/status?business_id=${businessId}`),
-    enabled: Boolean(businessId),
-    refetchInterval: 60_000,
-  });
-  const history = useQuery({
-    queryKey: ['court-history', businessId, serviceId, days],
-    queryFn: () => api.get<HistoryRow[]>(`/hearings/history?business_id=${businessId}${serviceId ? `&service_id=${serviceId}` : ''}&days=${days}`),
-    enabled: Boolean(businessId),
-  });
-  const byDay = useMemo(() => {
-    const groups = new Map<string, HistoryRow[]>();
-    for (const r of history.data || []) groups.set(r.date, [...(groups.get(r.date) || []), r]);
-    return [...groups.entries()];
-  }, [history.data]);
-
-  return (
-    <div className="qx-grid">
-      <div className="s12 ct-roombar">
-        <Pills value={days} onChange={setDays} options={[['7', '7 Days'], ['14', '14 Days'], ['30', '30 Days']]} />
-        <span style={{ flex: 1 }} />
-        <span className="ct-where">{serviceId ? 'Your Courtroom' : 'Every Courtroom'}</span>
-      </div>
-      <div className="s12"><RecordFeedNote f={feed.data} /></div>
-      {history.isError ? <div className="s12"><Note icon={AlertTriangle} tone="bad" title="The History Did Not Load" body={errorText(history.error)} /></div> : null}
-      {!history.isLoading && !byDay.length ? <Card span={12} title="Nothing Yet"><div className="qx-empty">No matter has been dealt with in this period.</div></Card> : null}
-      {byDay.map(([day, rows]) => {
-        const judges = [...new Set(rows.map((r) => r.judge).filter(Boolean))];
-        return (
-          <Card key={day} span={12} title={dayName(day)}
-            cap={`${rows.length} ${rows.length === 1 ? 'matter' : 'matters'} dealt with${judges.length ? ` · Before ${judges.join(', ')}` : ''}`}>
-            {rows.map((r) => (
-              <div key={r.id} className="ct-hrow">
-                <span className="ct-ref">{r.reference || '—'}<small>{serviceId ? '' : r.room}</small></span>
-                <span className="ct-mtitle">
-                  {r.record === 'erased'
-                    ? <span className="ct-restricted"><Lock size={12} />Case details are with the court’s system only.</span>
-                    : r.restricted ? <span className="ct-restricted"><Lock size={12} />Restricted. Case number only.</span> : <span className="ct-title">{r.title || 'Title Not On The List'}</span>}
-                  <small>{[r.hearing_type, r.waited_minutes != null ? `waited ${mins(r.waited_minutes)}` : null, r.record !== 'waiting' || feed.data?.connected ? RECORD_WORD[r.record] : null].filter(Boolean).join(' · ')}</small>
-                </span>
-                <span className="ct-hout">
-                  <Status kind={r.outcome === 'adjourned' ? 'soon' : 'closed'}>{r.outcome_label}</Status>
-                  <small>{[r.reason_label ? titleCase(r.reason_label) : null, r.next_date ? `to ${dayName(r.next_date, 'short')}` : null].filter(Boolean).join(' · ')}</small>
-                </span>
-                <span className="ct-people"><Scale size={12} />{r.judge || '—'}</span>
-                <span className="ct-people"><Users size={12} />{r.clerk || '—'}</span>
-              </div>
-            ))}
-          </Card>
-        );
-      })}
-    </div>
-  );
-}
-
 /* ══════════════════════ Statistics ══════════════════════ */
 
 type Stats = {
@@ -1189,7 +1058,7 @@ export function CourtsTab({ role, view, businessId, branchId, serviceId }: {
         : view === 'courtroom' ? <Courtroom businessId={businessId} branchId={branchId} canCall={canCall} serviceId={serviceId} />
           : view === 'floor' ? <Floor businessId={businessId} branchId={branchId} canFlag={canFlag} />
             : view === 'bench' ? <BenchList businessId={businessId} branchId={branchId} canFlag={canFlag} serviceId={serviceId} />
-              : view === 'history' ? <CourtroomHistory businessId={businessId} serviceId={serviceId} />
+              : view === 'history' ? <CourtMatters businessId={businessId} branchId={branchId} serviceId={serviceId} canWatch={role !== 'line_staff'} />
                 : <Statistics businessId={businessId} branchId={branchId} />}
     </div>
   );

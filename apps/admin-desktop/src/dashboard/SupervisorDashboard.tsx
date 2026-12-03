@@ -26,6 +26,7 @@ import { SupDataProvider, supTab, SupCourtClerks, SupDesksTab, SupOverviewQX, SU
 import { SessionsWorkspace } from '../components/dashboard/SessionsWorkspace';
 import { CourtsTab } from '../components/dashboard/CourtsWorkspace';
 import { CourtOverview } from '../components/dashboard/CourtOverview';
+import { AskLyne, AskLyneButton, AskLyneCard } from '../components/dashboard/AskLyne';
 import { courtHead, courtViewFor, isCourt, navFor } from '../components/dashboard/courtNav';
 import { buildSupData } from './qx/supLiveData';
 
@@ -71,6 +72,7 @@ export default function SupervisorDashboard() {
     refetchInterval: 30_000,
   });
   const [theme, setTheme] = useState<'light' | 'dark'>('light');
+  const [asking, setAsking] = useState(false);
   const [period, setPeriod] = useState('today');
   /* Desk assignments are WRITTEN THROUGH to staff_assignments, not held in
      React. Local state meant a move survived changing tabs but vanished on
@@ -226,14 +228,7 @@ export default function SupervisorDashboard() {
       account={{ name: d.admin?.name || terms.roles.supervisor, role: terms.roles.supervisor, email: d.admin?.staffRecord.email, onSignOut: logout }}
       search={tab === 'staff' ? { value: q, onChange: setQ, placeholder: 'Search staff by name or code…' } : undefined}
       context={<><MapPin size={13} /><span>{scopeName}</span><b>· {liveData.desks.length} {court ? terms.counter.many : 'Desks'}</b></>}
-      railCard={court ? (
-        <div className="qx-railcard">
-          <small>Right Now</small>
-          <b>{fmtN(waitingNow)} {terms.visitor.many} Waiting</b>
-          <p>{uncovered ? `${uncovered.label} has no clerk, and people are waiting.` : 'Every courtroom with people waiting has a clerk.'}</p>
-          <button type="button" onClick={() => setTab('desks')}>Open Clerk Assignment</button>
-        </div>
-      ) : (
+      railCard={court ? <AskLyneCard onAsk={() => setAsking(true)} /> : (
         <div className="qx-railcard">
           <small>Right Now</small>
           <b>{fmtN(waitingNow)} People Are In Line</b>
@@ -265,12 +260,14 @@ export default function SupervisorDashboard() {
             {tab === 'busy'
               ? <DateWindowChip window={win} onChange={setAnchor} />
               : <span className="qx-datechip"><CalendarDays size={14} />{todayLabel}</span>}
+            {court && tab !== 'settings' ? <AskLyneButton onAsk={() => setAsking(true)} /> : null}
             <button type="button" className="qx-btn ghost" onClick={() => d.refreshAll()}><QxRefresh size={14} />Update</button>
           </>}
         />
       }
     >
       {tour.running ? <Spotlight steps={TOURS.supervisor} onDone={tour.finish} /> : null}
+      {asking ? <AskLyne businessId={d.businessId} branchId={d.branchId} scopeName={sectionName || branchName} theme={theme} onClose={() => setAsking(false)} /> : null}
       <SupDataProvider value={liveData}>
         {tab === 'overview' ? (court ? <CourtOverview role="supervisor" businessId={d.businessId} branchId={d.branchId} onNav={setTab} /> : <SupOverviewQX onNav={setTab} />)
           : courtView ? <CourtsTab role="supervisor" view={courtView} businessId={d.businessId} branchId={d.branchId} />

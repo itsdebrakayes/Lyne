@@ -15,28 +15,45 @@
  *    created three of five things would be worse than one that did nothing.
  *  • Services come pre-filled with what a Jamaican agency actually offers, so
  *    the common path is confirming rather than typing.
+ *  • "Save & Finish Later" keeps what was typed on this computer (nothing is
+ *    written to Lyne), and the Overview offers to finish until a location exists.
  */
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useMutation } from '@tanstack/react-query';
-import {
-  AlertTriangle, Building2, Check, ChevronLeft, ChevronRight, Clock,
-  Target as TargetIcon, Users, Waypoints,
-} from 'lucide-react';
+import { AlertTriangle, Check, ChevronLeft, ChevronRight, LogOut, Users } from 'lucide-react';
 import api from '@/lib/apiClient';
 import { useAdminAuth } from '@/hooks/useAdminAuth';
-import { Card, Note, Chip, Status, avatarStyle, initials } from '@/design/ui';
+import { lower, useSectorTerms, type SectorTerms } from '@/hooks/useSectorTerms';
+import { Card, Note, avatarStyle } from '@/design/ui';
 import '@/design/qx.css';
 import './setup-wizard.css';
 
-type Step = 'welcome' | 'branch' | 'services' | 'counters' | 'targets' | 'review';
+type Step = 'branch' | 'services' | 'counters' | 'targets' | 'review';
 
-const STEPS: Array<{ key: Step; label: string; icon: typeof Building2 }> = [
-  { key: 'branch', label: 'Your First Branch', icon: Building2 },
-  { key: 'services', label: 'Services', icon: Waypoints },
-  { key: 'counters', label: 'Windows', icon: Users },
-  { key: 'targets', label: 'Targets', icon: TargetIcon },
-  { key: 'review', label: 'Review', icon: Check },
-];
+/** The five steps: their names, the line under each, Lyne's tip, and whether
+ *  the defaults are good enough to skip it. Words follow the sector. */
+function stepsFor(t: SectorTerms): Array<{ key: Step; title: string; sub: string; say: string; optional?: boolean }> {
+  return [
+    { key: 'branch', title: `Your First ${t.location.one}`, sub: 'Name, parish and opening hours',
+      say: `About 5 minutes. Nothing is saved to Lyne until the last step, and Save & Finish Later keeps what you have typed on this computer.` },
+    { key: 'services', title: t.service.many, sub: `What ${lower(t.visitor.many)} come in for`,
+      say: `Each ${lower(t.service.one)} becomes its own line. The common ones are ticked; add anything missing.` },
+    { key: 'counters', title: t.window.many, sub: 'How many serve each line', optional: true,
+      say: `This is the physical count, not who is in today. A quiet ${lower(t.window.one)} costs nothing: the boards only flag one when people are waiting for it.` },
+    { key: 'targets', title: 'Targets', sub: 'What everyone works to', optional: true,
+      say: 'Every score and report is judged against these. Sensible starting points are filled in; change them any time under Targets.' },
+    { key: 'review', title: 'Review', sub: 'Check it over, then create',
+      say: 'Last step. Nothing goes live until you press Create And Finish.' },
+  ];
+}
+const MIN_LEFT = [5, 4, 2, 1, 1];
+
+/** Kept on this computer only, so a half-finished setup survives closing the app. */
+const DRAFT_KEY = (businessId?: string) => `lyne.setup.draft.${businessId || 'none'}`;
+export const SETUP_LATER_KEY = 'lyne.setup.later';
+function readDraft(businessId?: string) {
+  try { return JSON.parse(localStorage.getItem(DRAFT_KEY(businessId)) || 'null'); } catch { return null; }
+}
 
 /* What a Jamaican revenue or benefits office actually runs, so the common path
    is ticking boxes rather than typing from scratch. */
@@ -58,17 +75,25 @@ const PARISHES = [
 export default function SetupWizard({ onDone }: { onDone?: () => void }) {
   const { admin } = useAdminAuth();
   const businessId = admin?.staffRecord.business_id;
+  const terms = useSectorTerms();
+  const STEPS = stepsFor(terms);
+  const draft = useMemo(() => readDraft(businessId), [businessId]);
 
-  const [step, setStep] = useState<Step>('welcome');
-  const [branch, setBranch] = useState({
+  const [step, setStep] = useState<Step>(draft?.step || 'branch');
+  const [reached, setReached] = useState<number>(draft?.reached || 0);
+  const [branch, setBranch] = useState(draft?.branch || {
     name: '', parish: 'Kingston', address: '', phone: '',
     opening_time: '08:30', closing_time: '16:00',
   });
-  const [picked, setPicked] = useState<string[]>(SUGGESTED.slice(0, 4).map((s) => s.name));
+  const [picked, setPicked] = useState<string[]>(draft?.picked || SUGGESTED.slice(0, 4).map((s) => s.name));
   const [custom, setCustom] = useState('');
-  const [windows, setWindows] = useState<Record<string, number>>({});
-  const [targets, setTargets] = useState({ wait: 20, completion: 85, noShow: 10 });
+  const [windows, setWindows] = useState<Record<string, number>>(draft?.windows || {});
+  const [targets, setTargets] = useState<{ wait: number; completion: number; noShow: number }>(draft?.targets || { wait: 20, completion: 85, noShow: 10 });
   const [error, setError] = useState('');
+
+  useEffect(() => {
+    try { localStorage.setItem(DRAFT_KEY(businessId), JSON.stringify({ step, reached, branch, picked, windows, targets })); } catch { /* storage refused: the draft lives only in this window */ }
+  }, [businessId, step, reached, branch, picked, windows, targets]);
 
   const services = useMemo(
     () => SUGGESTED.filter((s) => picked.includes(s.name))
@@ -81,8 +106,7 @@ export default function SetupWizard({ onDone }: { onDone?: () => void }) {
 
   const idx = STEPS.findIndex((s) => s.key === step);
   const canNext =
-    step === 'welcome' ? true
-      : step === 'branch' ? branch.name.trim().length > 1
+    step === 'branch' ? branch.name.trim().length > 1
       : step === 'services' ? services.length > 0
       : true;
 
@@ -129,77 +153,67 @@ export default function SetupWizard({ onDone }: { onDone?: () => void }) {
 
       return { branchId, services: madeServices.length, counters: totalWindows };
     },
-    onSuccess: () => onDone?.(),
+    onSuccess: () => {
+      try { localStorage.removeItem(DRAFT_KEY(businessId)); sessionStorage.removeItem(SETUP_LATER_KEY); } catch { /* nothing kept to clear */ }
+      onDone?.();
+    },
     onError: (e: any) => setError(e?.message || 'Something went wrong. Nothing was saved.'),
   });
 
-  const go = (dir: 1 | -1) => {
+  const goTo = (i: number) => {
     setError('');
-    if (step === 'welcome') { setStep('branch'); return; }
-    const next = STEPS[idx + dir];
-    if (next) setStep(next.key);
-    else if (dir === -1) setStep('welcome');
+    setStep(STEPS[i].key);
+    setReached((r) => Math.max(r, i));
   };
+  const finishLater = () => {
+    try { sessionStorage.setItem(SETUP_LATER_KEY, '1'); } catch { /* the Overview still offers to finish */ }
+    window.location.hash = '#/executive';
+  };
+  const place = terms.location.one;
 
   return (
     <div className="qx sw-root">
       <div className="sw-shell">
         <aside className="sw-rail">
-          <div className="sw-brand"><img src="/lyne-symbol.svg" alt="" aria-hidden="true" className="qx-mark" /><div><b className="lyne-mark">Lyne</b><small>First-time setup</small></div></div>
+          <div className="sw-brand"><img src="/lyne-symbol-white.svg" alt="" aria-hidden="true" /><b className="lyne-mark">Lyne</b></div>
+          <h1>Let's get {admin?.staffRecord.business_name || 'your organisation'} ready</h1>
+          <p>Your account is ready, but nothing is set up yet, which is why every screen is empty. Five short steps set up enough to open a line tomorrow morning.</p>
           <ol className="sw-steps">
             {STEPS.map((s, i) => {
-              const Icon = s.icon;
-              const state = step === 'welcome' ? 'todo' : i < idx ? 'done' : i === idx ? 'on' : 'todo';
+              const state = i === idx ? 'on' : i < reached || i < idx ? 'done' : 'todo';
               return (
                 <li key={s.key} className={state}>
-                  <i>{state === 'done' ? <Check size={13} /> : <Icon size={14} />}</i>
-                  <span>{s.label}</span>
+                  <button type="button" disabled={i > reached || create.isPending} onClick={() => goTo(i)} aria-current={i === idx ? 'step' : undefined}>
+                    <span className="sw-num">{state === 'done' ? <Check size={14} /> : i + 1}</span>
+                    <span><b>{s.title}</b><small>{s.sub}</small></span>
+                  </button>
                 </li>
               );
             })}
           </ol>
-          <div className="sw-railfoot">
-            <Note icon={Clock} title="About Five Minutes"
-              body="You can change any of this later in Settings. Nothing is saved until the last step." />
-          </div>
+          <div className="sw-tip"><b>{STEPS[idx].title}</b><p>{STEPS[idx].say}</p></div>
         </aside>
 
         <main className="sw-main">
-          {step === 'welcome' ? (
-            <div className="sw-welcome">
-              <div className="sw-eyebrow">Welcome</div>
-              <h1>Let's Get {admin?.staffRecord.business_name || 'Your Organisation'} Running</h1>
-              <p>
-                Your account is ready, but there is nothing in the system yet — no branch, no
-                services, no windows. That is why every screen looks empty. This sets up enough
-                to open a queue tomorrow morning, and takes about five minutes.
-              </p>
-              <div className="sw-cards">
-                <div><b>1</b><span>Add your first branch and its opening hours</span></div>
-                <div><b>2</b><span>Choose the services it offers</span></div>
-                <div><b>3</b><span>Say how many windows serve each one</span></div>
-                <div><b>4</b><span>Set the targets everyone works to</span></div>
-              </div>
-              <button type="button" className="sw-btn primary" onClick={() => setStep('branch')}>
-                Start Setup<ChevronRight size={18} />
-              </button>
-            </div>
-          ) : (
-            <>
-              <header className="sw-head">
-                <div className="sw-eyebrow">Step {idx + 1} of {STEPS.length}</div>
-                <h2>{STEPS[idx].label}</h2>
-              </header>
+          <div className="sw-top">
+            <span className="sw-stepchip">Step {idx + 1} of {STEPS.length}</span>
+            <span className="sw-left">· about {MIN_LEFT[idx]} min left</span>
+            <span className="sw-grow" />
+            <button type="button" className="sw-link" onClick={finishLater} disabled={create.isPending}><LogOut size={14} />Save & Finish Later</button>
+          </div>
+          <header className="sw-head">
+            <h2>{STEPS[idx].title}</h2>
+          </header>
 
               <div className="sw-body">
                 {step === 'branch' ? (
-                  <Card title="Where People Will Queue" cap="You can add more branches later; this is the first one.">
+                  <Card title="Where People Will Queue" cap={`You can add more ${lower(terms.location.many)} later; this is the first one.`}>
                     <div className="sw-form">
                       <label className="sw-field wide">
-                        <span>Branch Name</span>
+                        <span>{place} Name</span>
                         <input value={branch.name} placeholder="e.g. Kingston — Half Way Tree"
                           onChange={(e) => setBranch({ ...branch, name: e.target.value })} />
-                        <small>How customers see it when choosing where to go.</small>
+                        <small>How {lower(terms.visitor.many)} see it when choosing where to go.</small>
                       </label>
                       <label className="sw-field">
                         <span>Parish</span>
@@ -234,7 +248,7 @@ export default function SetupWizard({ onDone }: { onDone?: () => void }) {
 
                 {step === 'services' ? (
                   <Card title="What People Come In For"
-                    cap="Each one becomes its own line. Tick what this branch handles; add anything missing.">
+                    cap={`Each one becomes its own line. Tick what this ${lower(place)} handles; add anything missing.`}>
                     <div className="sw-picks">
                       {SUGGESTED.map((s) => {
                         const on = picked.includes(s.name);
@@ -257,7 +271,7 @@ export default function SetupWizard({ onDone }: { onDone?: () => void }) {
                       ))}
                     </div>
                     <div className="sw-add">
-                      <input value={custom} placeholder="Add another service…"
+                      <input value={custom} placeholder={`Add another ${lower(terms.service.one)}…`}
                         onChange={(e) => setCustom(e.target.value)}
                         onKeyDown={(e) => {
                           if (e.key === 'Enter' && custom.trim()) {
@@ -273,25 +287,25 @@ export default function SetupWizard({ onDone }: { onDone?: () => void }) {
                 ) : null}
 
                 {step === 'counters' ? (
-                  <Card title="How Many Windows Serve Each Line"
+                  <Card title={`How Many ${terms.window.many} Serve Each Line`}
                     cap="This is the physical desk count, not who is rostered on. Staff get assigned day to day.">
                     <div className="sw-counters">
                       {services.map((s) => (
                         <div className="sw-counter" key={s.name}>
                           <span className="qx-av" style={avatarStyle(s.name)}>{s.prefix}</span>
-                          <div className="t"><b>{s.name}</b><small>{windowsFor(s.name)} window{windowsFor(s.name) === 1 ? '' : 's'}</small></div>
+                          <div className="t"><b>{s.name}</b><small>{windowsFor(s.name)} {lower(windowsFor(s.name) === 1 ? terms.window.one : terms.window.many)}</small></div>
                           <div className="n">
-                            <button type="button" aria-label={`Fewer windows for ${s.name}`}
+                            <button type="button" aria-label={`Fewer ${lower(terms.window.many)} for ${s.name}`}
                               onClick={() => setWindows((w) => ({ ...w, [s.name]: Math.max(1, windowsFor(s.name) - 1) }))}>−</button>
                             <b>{windowsFor(s.name)}</b>
-                            <button type="button" aria-label={`More windows for ${s.name}`}
+                            <button type="button" aria-label={`More ${lower(terms.window.many)} for ${s.name}`}
                               onClick={() => setWindows((w) => ({ ...w, [s.name]: Math.min(20, windowsFor(s.name) + 1) }))}>+</button>
                           </div>
                         </div>
                       ))}
                     </div>
-                    <Note icon={Users} title={`${totalWindows} Windows In Total`}
-                      body="A window can sit empty on a quiet service without costing anything — the boards only flag one when people are actually waiting for it." />
+                    <Note icon={Users} title={`${totalWindows} ${terms.window.many} In Total`}
+                      body={`A ${lower(terms.window.one)} can sit empty on a quiet ${lower(terms.service.one)} without costing anything: the boards only flag one when people are actually waiting for it.`} />
                   </Card>
                 ) : null}
 
@@ -322,9 +336,9 @@ export default function SetupWizard({ onDone }: { onDone?: () => void }) {
                 {step === 'review' ? (
                   <Card title="Ready To Create" cap="Nothing has been saved yet. Check it over, then create.">
                     <div className="sw-review">
-                      <div><span>Branch</span><b>{branch.name || '—'}</b><small>{branch.parish} · {branch.opening_time}–{branch.closing_time}</small></div>
-                      <div><span>Services</span><b>{services.length}</b><small>{services.map((s) => s.name).join(', ') || '—'}</small></div>
-                      <div><span>Windows</span><b>{totalWindows}</b><small>Across every service</small></div>
+                      <div><span>{place}</span><b>{branch.name || '—'}</b><small>{branch.parish} · {branch.opening_time}–{branch.closing_time}</small></div>
+                      <div><span>{terms.service.many}</span><b>{services.length}</b><small>{services.map((s) => s.name).join(', ') || '—'}</small></div>
+                      <div><span>{terms.window.many}</span><b>{totalWindows}</b><small>Across every {lower(terms.service.one)}</small></div>
                       <div><span>Targets</span><b>{targets.wait} min</b><small>{targets.completion}% completed · {targets.noShow}% no-show</small></div>
                     </div>
                     {error ? (
@@ -337,22 +351,22 @@ export default function SetupWizard({ onDone }: { onDone?: () => void }) {
               </div>
 
               <footer className="sw-foot">
-                <button type="button" className="sw-btn ghost" onClick={() => go(-1)} disabled={create.isPending}>
+                <button type="button" className="sw-btn ghost" onClick={() => goTo(Math.max(0, idx - 1))} disabled={create.isPending || idx === 0}>
                   <ChevronLeft size={17} />Back
                 </button>
+                <span className="sw-grow" />
+                {STEPS[idx].optional ? <button type="button" className="sw-link" onClick={() => goTo(idx + 1)}>Skip This Step</button> : null}
                 {step === 'review' ? (
                   <button type="button" className="sw-btn primary" disabled={create.isPending}
                     onClick={() => { setError(''); create.mutate(); }}>
                     {create.isPending ? 'Creating…' : 'Create And Finish'}<Check size={18} />
                   </button>
                 ) : (
-                  <button type="button" className="sw-btn primary" disabled={!canNext} onClick={() => go(1)}>
+                  <button type="button" className="sw-btn primary" disabled={!canNext} onClick={() => goTo(idx + 1)}>
                     Continue<ChevronRight size={18} />
                   </button>
                 )}
               </footer>
-            </>
-          )}
         </main>
       </div>
     </div>

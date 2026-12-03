@@ -31,6 +31,7 @@ import { ManagerReadinessWorkspace, type ReadinessService } from '../components/
 import { SessionsWorkspace } from '../components/dashboard/SessionsWorkspace';
 import { CourtsTab } from '../components/dashboard/CourtsWorkspace';
 import { CourtOverview } from '../components/dashboard/CourtOverview';
+import { AskLyne, AskLyneButton, AskLyneCard } from '../components/dashboard/AskLyne';
 import { courtFaq, courtHead, courtViewFor, isCourt, navFor } from '../components/dashboard/courtNav';
 import { CustomerCasesWorkspace } from '../components/dashboard/CustomerCasesWorkspace';
 import { CustomerDirectory } from '../components/dashboard/CustomerDirectory';
@@ -101,6 +102,7 @@ export default function ManagerDashboard() {
   // Contextual search — only on tabs with a list to filter.
   const [q, setQ] = useState('');
   const [theme, setTheme] = useState<'light' | 'dark'>('light');
+  const [asking, setAsking] = useState(false);
   /* The pills were decorative: `period` was written by the control and read by
      nothing, and the chip beside it printed a hardcoded today that never
      changed. Every headline number came from `last` — one single day — so there
@@ -349,14 +351,7 @@ export default function ManagerDashboard() {
       account={{ name: d.admin?.name || terms.roles.manager, role: terms.roles.manager, email: d.admin?.staffRecord.email, onSignOut: logout }}
       search={SEARCHABLE[tab] ? { value: q, onChange: setQ, placeholder: SEARCHABLE[tab] } : undefined}
       context={<><MapPin size={13} /><span>{branchName}</span><b>· {liveData.services.length} {terms.service.many}</b></>}
-      railCard={court ? (
-        <div className="qx-railcard">
-          <small>Right Now</small>
-          <b>{fmtN(waitingNow)} {terms.visitor.many} Waiting</b>
-          <p>{worstLine && worstLine.waiting ? `${worstLine.name} has the longest wait.` : 'Nobody is waiting to be called.'}</p>
-          <button type="button" onClick={() => setTab('courtrooms')}>Open {terms.service.many}</button>
-        </div>
-      ) : (
+      railCard={court ? <AskLyneCard onAsk={() => setAsking(true)} /> : (
         <div className="qx-railcard">
           <small>Right Now</small>
           <b>{fmtN(waitingNow)} People Are In Line</b>
@@ -387,12 +382,14 @@ export default function ManagerDashboard() {
             {ownPeriod
               ? <span className="qx-datechip"><CalendarDays size={14} />{todayLabel}</span>
               : <DateWindowChip window={tab === 'cases' ? caseWin : win} onChange={setAnchor} />}
+            {court && tab !== 'settings' ? <AskLyneButton onAsk={() => setAsking(true)} /> : null}
             <button type="button" className="qx-btn ghost" onClick={() => d.refreshAll()}><QxRefresh size={14} />Update</button>
           </>}
         />
       }
     >
       {tour.running ? <Spotlight steps={TOURS.manager} onDone={tour.finish} /> : null}
+      {asking ? <AskLyne businessId={d.businessId} branchId={d.branchId} scopeName={branchName} theme={theme} onClose={() => setAsking(false)} /> : null}
       <MgrDataProvider value={{ ...liveData, report: { period: reportPeriod, setPeriod: setReportPeriod, evidence: reportEvidence.data, failed: reportEvidence.isError },
         onAskSupervisor: askSupervisor, askState, askError,
         onSaveBranchTargets: saveBranchTargets, targetsSaveState: tgtState, targetsSaveError: tgtError,
