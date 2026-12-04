@@ -186,11 +186,12 @@ export default function ManagerDashboard() {
   // threshold up genuinely quietens the feed rather than only being remembered.
   const alerts = useMemo(() => deriveOpsAlerts(preds, d.productivity, {
     terms,
+    branchId: d.branchId,
     prefs: {
       idleAfterMinutes: d.branchSettings?.alerts.idle_after_minutes,
       lineOverTarget: d.branchSettings?.alerts.line_over_target,
     },
-  }), [preds, d.productivity, d.branchSettings, terms]);
+  }), [preds, d.productivity, d.branchSettings, d.branchId, terms]);
 
   /* Served per hour today against the same hours yesterday. Today runs from the
      first hour anybody was served to the latest; yesterday is cut to those same
@@ -331,7 +332,7 @@ export default function ManagerDashboard() {
 
   const worstLine = [...liveData.services].sort((a, b) => b.wait - a.wait)[0];
 
-  const notify = useNotifications();
+  const notify = useNotifications({ alerts, onNav: setTab, userKey: d.admin?.staffRecord.id });
   const court = isCourt(terms);
   const floor = useCourtFloor(d.businessId, d.branchId, court);
   const courtView = courtViewFor('manager', terms, tab);

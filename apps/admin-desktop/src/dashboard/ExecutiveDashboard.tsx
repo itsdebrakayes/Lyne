@@ -113,7 +113,7 @@ export default function ExecutiveDashboard() {
   const org = d.admin?.staffRecord.business_name || 'Your Business';
   const preds = d.predictions as any[];
   const terms = useSectorTerms();
-  const alerts = useMemo(() => deriveOpsAlerts(preds, d.productivity, { terms }), [preds, d.productivity, terms]);
+  const alerts = useMemo(() => deriveOpsAlerts(preds, d.productivity, { terms, anomalyTab: 'trends' }), [preds, d.productivity, terms]);
 
   const summary = useMemo(() => dailyRollup(d.summary), [d.summary]);
   // The period pills drive the reporting window for real — every headline number
@@ -340,7 +340,7 @@ export default function ExecutiveDashboard() {
   });
   const setupUnfinished = setupBranches.data?.length === 0;
 
-  const notify = useNotifications();
+  const notify = useNotifications({ alerts, onNav: setTab, userKey: d.admin?.staffRecord.id });
   const court = isCourt(terms);
   const courtView = courtViewFor('executive', terms, tab);
   const head = courtHead('executive', terms, tab, org);

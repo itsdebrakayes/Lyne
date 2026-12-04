@@ -235,6 +235,8 @@ export type QxNotify = {
   loading?: boolean;
   onRead?: (id: string) => void;
   onReadAll?: () => void;
+  /** What lands here, in this organisation's words, said when nothing has. */
+  emptyHint?: string;
 };
 
 function NotifyBell({ count, notify }: { count: number; notify?: QxNotify }) {
@@ -281,7 +283,7 @@ function NotifyBell({ count, notify }: { count: number; notify?: QxNotify }) {
                  empty bell reads as calm rather than broken. */
               <div className="qx-notifyempty">
                 <b>You are all caught up</b>
-                <span>Alerts about lines going over target, counters stalling, and requests from your team land here.</span>
+                <span>{notify?.emptyHint ?? 'Alerts about lines going over target, counters stalling, and requests from your team land here.'}</span>
               </div>
             ) : items.map((n) => (
               <button key={n.id} type="button"

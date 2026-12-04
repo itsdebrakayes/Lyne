@@ -36,11 +36,10 @@ const SUP_FAQ = [
   { q: 'Can I Leave A Desk Uncovered?', a: 'Yes, and sometimes you should. An empty desk on a quiet service costs nothing, so the board only flags one when people are actually waiting for it.' },
   { q: 'Who Sees What I Change Here?', a: 'Desk assignments are visible to your branch manager and appear on the customer-facing screens straight away. Nothing here changes anyone’s roster or pay.' },
 ];
-/* insightData / deriveOpsAlerts / buildHeatmap were imported for a
-   performance score, an alerts list and a heatmap that this screen computed
-   and never rendered. The supervisor's heatmap comes from demandHourly via
-   buildSupData, and manager_performance is never written by the live pipeline. */
-import { num, fmtN, dailyRollup } from './insights';
+/* The supervisor's heatmap comes from demandHourly via buildSupData, and
+   manager_performance is never written by the live pipeline, so neither is
+   read here. */
+import { num, fmtN, dailyRollup, deriveOpsAlerts } from './insights';
 
 const NAV: NavItem[] = [
   { key: 'overview', label: 'Section Board', icon: LayoutGrid },
@@ -216,7 +215,12 @@ export default function SupervisorDashboard() {
 
   const uncovered = liveData.desks.find((x) => !x.staffId && x.waiting > 0) || null;
 
-  const notify = useNotifications();
+  /* The floor's own alerts: an idle desk with people waiting, a slow one, and
+     this branch's anomalies. The organisation's targets belong to whoever
+     sets them, so they ring for the manager and the executive instead. */
+  const alerts = useMemo(() => deriveOpsAlerts(preds, d.productivity, { terms, branchId: d.branchId, targets: false }),
+    [preds, d.productivity, d.branchId, terms]);
+  const notify = useNotifications({ alerts, onNav: setTab, userKey: d.admin?.staffRecord.id });
   const court = isCourt(terms);
   const floor = useCourtFloor(d.businessId, d.branchId, court);
   const courtView = courtViewFor('supervisor', terms, tab);
