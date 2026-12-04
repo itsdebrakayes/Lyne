@@ -39,6 +39,10 @@ const GOVERNMENT_DEFAULTS = Object.freeze({
   served: 'Served',
   staff: { one: 'Staff', many: 'Staff' },
   org: 'Company',
+  manager: { one: 'Manager', many: 'Managers' },
+  arrive: { now: 'Join The Line', past: 'Joined The Line', ing: 'Joining The Line' },
+  noShow: { one: 'No-Show', many: 'No-Shows', rate: 'No-Show Rate' },
+  visit: { one: 'Visit', many: 'Visits' },
 });
 
 /**
@@ -70,6 +74,11 @@ const SESSION_WORDS = Object.freeze({
  * courtroom, the people at it are its clerks, a matter is dealt with, not
  * served, and what sets every court's targets is the Judiciary.
  * `org` names the whole organisation where a screen says "the company target".
+ * `manager` is the person over one location, as the executive's screens list
+ * them; `arrive` is how someone gets into the line (a court user checks in);
+ * `noShow` names the measure of people who never answered (its `one` reads
+ * before "Control", `many` labels the figure, `rate` labels the target);
+ * `visit` is one person's time in the line, from arriving to being seen.
  */
 const DESK_WORDS = Object.freeze({
   judiciary: {
@@ -78,6 +87,10 @@ const DESK_WORDS = Object.freeze({
     served: 'Dealt With',
     staff: { one: 'Clerk', many: 'Clerks' },
     org: 'Judiciary',
+    manager: { one: 'Court Administrator', many: 'Court Administrators' },
+    arrive: { now: 'Check In', past: 'Checked In', ing: 'Checking In' },
+    noShow: { one: 'Attendance', many: 'Did Not Attend', rate: 'Did Not Attend' },
+    visit: { one: 'Appearance', many: 'Appearances' },
   },
 });
 
@@ -135,6 +148,10 @@ function shapeTerms(row) {
     served: DESK_WORDS[row.sector]?.served || GOVERNMENT_DEFAULTS.served,
     staff: DESK_WORDS[row.sector]?.staff || GOVERNMENT_DEFAULTS.staff,
     org: DESK_WORDS[row.sector]?.org || GOVERNMENT_DEFAULTS.org,
+    manager: DESK_WORDS[row.sector]?.manager || GOVERNMENT_DEFAULTS.manager,
+    arrive: DESK_WORDS[row.sector]?.arrive || GOVERNMENT_DEFAULTS.arrive,
+    noShow: DESK_WORDS[row.sector]?.noShow || GOVERNMENT_DEFAULTS.noShow,
+    visit: DESK_WORDS[row.sector]?.visit || GOVERNMENT_DEFAULTS.visit,
   };
 }
 

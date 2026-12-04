@@ -27,7 +27,7 @@ import {
 } from '@/design/ui';
 import { Seg, Bars, EmptyTab } from './ExecTabsQX';
 import { replayTour } from '../../hooks/useTour';
-import { deskIsLine, lower, useSectorTerms } from '@/hooks/useSectorTerms';
+import { deskIsLine, deskWord, lower, useSectorTerms } from '@/hooks/useSectorTerms';
 import { CourtClerks, type Clerk } from '../../components/dashboard/CourtClerks';
 import { CourtOverview } from '../../components/dashboard/CourtOverview';
 import { isCourt, navLabel } from '../../components/dashboard/courtNav';
@@ -409,6 +409,8 @@ export function SupStaffTab() {
 export function SupBusyTab({ onNav }: { onNav: (k: string) => void }) {
   const w = useSectorTerms();
   const d = useSup();
+  const desk = deskWord(w);
+  const label = d.periodLabel ?? 'Today';
   const perHour = d.hours.map((_, i) => d.deskHeat.reduce((t, r) => t + (r[i] ?? 0), 0));
   const open = perHour.filter((v) => v > 0);
   const peak = open.length ? perHour.indexOf(Math.max(...open)) : -1;
@@ -416,16 +418,16 @@ export function SupBusyTab({ onNav }: { onNav: (k: string) => void }) {
 
   if (!d.deskHeat.length || !d.hours.length || peak < 0) {
     return <EmptyTab title={`No Pattern For This ${w.section.one} Yet`}
-      body="A few days of visits are needed before an hourly pattern is worth reading. Once there is enough, this shows when to have every desk covered and when a break costs nothing." />;
+      body={`A few days of ${lower(w.visit.many)} are needed before an hourly pattern is worth reading. Once there is enough, this shows when to have every ${lower(desk.one)} covered and when a break costs nothing.`} />;
   }
 
   return (
     <div className="qx-grid">
       <Stat span={4} icon={Clock} tone="bad" label="Busiest Hour" value={d.hours[peak]}
-        chip={{ dir: 'bad', text: 'Peak' }} foot={`${perHour[peak]} people join this ${lower(w.section.one)} in that hour`} />
+        chip={{ dir: 'bad', text: 'Peak' }} foot={`${perHour[peak]} ${lower(w.arrive.past)} during that hour · ${label}`} />
       <Stat span={4} icon={Coffee} label="Best Hour For Breaks" value={d.hours[quiet]}
         foot="Quietest hour — send people then and it costs nothing" />
-      <Stat span={4} icon={Users} label={`Desks In This ${w.section.one}`} value={d.desks.length}
+      <Stat span={4} icon={Users} label={`${desk.many} In This ${w.section.one}`} value={d.desks.length}
         foot={`${d.desks.filter((x) => x.staffId).length} covered right now`} />
 
       {/* The period window, and the only place on this dashboard where the
@@ -438,21 +440,21 @@ export function SupBusyTab({ onNav }: { onNav: (k: string) => void }) {
         <>
           <Stat span={4} icon={CheckCircle2} label={`${w.served} · ${d.window.label}`}
             value={d.window.completed}
-            foot={d.window.days > 1 ? `Across ${d.window.days} days` : 'Finished at a desk today'} />
-          <Stat span={4} icon={Users} label={`Joined The Line · ${d.window.label}`}
+            foot={d.window.days > 1 ? `Across ${d.window.days} days` : `Finished at a ${lower(desk.one)} today`} />
+          <Stat span={4} icon={Users} label={`${w.arrive.past} · ${d.window.label}`}
             value={d.window.visitors}
             foot={d.window.visitors > d.window.completed
-              ? `${d.window.visitors - d.window.completed} did not finish at a desk`
-              : `Everyone who joined was ${lower(w.served)}`} />
+              ? `${d.window.visitors - d.window.completed} did not finish at a ${lower(desk.one)}`
+              : `Everyone who ${lower(w.arrive.past)} was ${lower(w.served)}`} />
           <Stat span={4} icon={Clock}
             tone={d.window.visitors > 0 && d.window.noShows / d.window.visitors > 0.1 ? 'bad' : 'primary'}
-            label={`No-Shows · ${d.window.label}`}
+            label={`${w.noShow.many} · ${d.window.label}`}
             value={d.window.noShows}
             chip={d.window.visitors > 0
               ? { dir: d.window.noShows / d.window.visitors > 0.1 ? 'bad' : 'good',
                   text: `${Math.round((d.window.noShows / d.window.visitors) * 100)}%` }
               : undefined}
-            foot="Called but not at the desk" />
+            foot={`Called but not at the ${lower(desk.one)}`} />
         </>
       ) : (
         /* Absent is not the same as zero, and it is not the same as nothing
@@ -464,12 +466,12 @@ export function SupBusyTab({ onNav }: { onNav: (k: string) => void }) {
         <Card span={12} title="No Completed Days In This Window">
           <Note icon={CalendarClock}
             title="Nothing finished in this range yet"
-            body={`A day is totalled after it ends, so today's figures appear once the day is rolled up. The ${w.section.one} Board is live and unaffected — choose 7 Days or 30 Days to see finished days.`} />
+            body={`A day is totalled after it ends, so today's figures appear once the day is rolled up. The ${navLabel('supervisor', w, 'overview', `${w.section.one} Board`)} is live and unaffected — choose 7 Days or 30 Days to see finished days.`} />
         </Card>
       )}
 
       <Card span={12} title={`When This ${w.section.one} Is Busy`}
-        cap="Visits per hour by desk. Cover the darkest cells; the pale ones are safe for breaks.">
+        cap={`${w.visit.many} per hour · ${label}. Cover the darkest cells; the pale ones are safe for breaks.`}>
         {/* Rows are SECTIONS, not desks. A section is the service (TRN); a desk
             is one counter inside it (TRN-1). Demand belongs to the service —
             listing TRN-1..TRN-4 separately said nothing a supervisor can act on. */}
@@ -477,19 +479,19 @@ export function SupBusyTab({ onNav }: { onNav: (k: string) => void }) {
           data={heatData(d.deskHeat)} display={d.deskHeat} unit="" />
       </Card>
 
-      <Card span={8} title="Through The Shift" cap={`Everyone joining this ${lower(w.section.one)}'s line, by hour`}>
+      <Card span={8} title="Through The Shift" cap={`People who ${lower(w.arrive.past)}, by hour, in this ${lower(w.section.one)} · ${label}`}>
         <div className="qx-chartfill">
-          <Chart values={perHour} labels={d.hours} label="Average Day" unit="joins" h={230} />
+          <Chart values={perHour} labels={d.hours} label={label} unit={lower(w.visit.many)} h={230} />
         </div>
       </Card>
 
       <div className="qx-stack s4">
         <Focus eyebrow="Do This Next"
-          title={`Have Every Desk Covered By ${d.hours[peak]}`}
+          title={`Have Every ${desk.one} Covered By ${d.hours[peak]}`}
           body={`${d.hours[peak]} is when this ${lower(w.section.one)} is busiest. ${d.hours[quiet]} is the lightest hour, which is when breaks should go so nobody is away at the peak.`}
           stats={[{ label: 'Peak Hour', value: d.hours[peak], dir: 'bad' }, { label: 'Send Breaks', value: d.hours[quiet], dir: 'good' }]}
           action={{ label: `Open ${navLabel('supervisor', w, 'desks', 'Desk Assignment')}`, onClick: () => onNav('desks') }} />
-        <Card title={`Busiest ${w.service.many}`} cap="Visits per day across the shift">
+        <Card title={`Busiest ${w.service.many}`} cap={`${w.visit.many} · ${label}`}>
           <Bars items={d.sectionNames.map((n, i) => ({ name: n, value: d.deskHeat[i]?.reduce((t, v) => t + v, 0) || 0 }))} />
         </Card>
       </div>
@@ -503,10 +505,11 @@ export function SupTargetsTab() {
   const d = useSup();
   if (!d.targets.length) {
     return <EmptyTab title={`No Targets For This ${w.section.one} Yet`}
-      body={`Targets are set by your ${lower(w.roles.manager)} and executive. Once they are in place this shows what this ${lower(w.section.one)} is held to and how far off it is.`} />;
+      body={`Targets are set by your ${lower(w.roles.manager)} and ${lower(w.roles.executive)}. Once they are in place this shows what this ${lower(w.section.one)} is held to and how far off it is.`} />;
   }
   const isMet = (t: SupTargetRow) => (t.goodWhen === 'down' ? t.now <= t.target : t.now >= t.target);
   const met = d.targets.filter(isMet).length;
+  const desk = deskWord(w);
 
   return (
     <div className="qx-grid">
@@ -564,10 +567,10 @@ export function SupTargetsTab() {
         </Card>
         <Note icon={met === d.targets.length ? CheckCircle2 : AlertTriangle}
           tone={met === d.targets.length ? undefined : 'warn'}
-          title={met === d.targets.length ? 'Every Target Met' : 'Desk Cover Is The Usual Cause'}
+          title={met === d.targets.length ? 'Every Target Met' : `${desk.one} Cover Is The Usual Cause`}
           body={met === d.targets.length
-            ? 'This section is inside every number it is held to.'
-            : `Wait time in a ${lower(w.section.one)} almost always traces back to a desk sitting empty at the peak hour rather than to how fast anyone is working.`} />
+            ? `This ${lower(w.section.one)} is inside every number it is held to.`
+            : `Wait time in a ${lower(w.section.one)} almost always traces back to a ${lower(desk.one)} sitting empty at the peak hour rather than to how fast anyone is working.`} />
       </div>
     </div>
   );
@@ -587,7 +590,7 @@ export function SupSupportTab() {
   return (
     <div className="qx-grid">
       <Card span={8} title={<>Common Questions<span className="qx-count">{shown.length}</span></>}
-        cap="The things supervisors ask most"
+        cap={`The things ${lower(w.roles.supervisor)}s ask most`}
         tools={<InlineSearch value={q} onChange={setQ} placeholder="Search Help…" />}>
         {!d.faq.length ? <div className="qx-empty">Help topics are on their way.</div> : null}
         {d.faq.length && !shown.length ? <div className="qx-empty">Nothing matches “{q}”.</div> : null}
@@ -602,9 +605,9 @@ export function SupSupportTab() {
       </Card>
 
       <div className="qx-stack s4">
-        <Card title="Ask Your Manager" cap={`For anything set above this ${lower(w.section.one)}`}>
+        <Card title={`Ask Your ${w.manager.one}`} cap={`For anything set above this ${lower(w.section.one)}`}>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 9 }}>
-            <button type="button" className="qx-btn"><MessageSquare size={14} />Message Your Manager</button>
+            <button type="button" className="qx-btn"><MessageSquare size={14} />{`Message Your ${w.manager.one}`}</button>
             {/* A real mailto, where this was a <button> with no onClick — four dead
                 controls sat on this panel. The phone row is gone rather than
                 relabelled: "(876) 555-0142" is a fabricated number (555 is a
@@ -622,8 +625,8 @@ export function SupSupportTab() {
         <Card title={`This ${w.section.one}`} cap="Useful when reporting a problem">
           <div className="qx-setrow"><div><b>{w.section.one}</b></div><span className="qx-tag">{d.sectionName}</span></div>
           <div className="qx-setrow"><div><b>{w.location.one}</b></div><span className="qx-tag">{d.branchName}</span></div>
-          <div className="qx-setrow"><div><b>Supervisor</b></div><span className="qx-tag">{d.supervisorName}</span></div>
-          <div className="qx-setrow"><div><b>Desks</b></div><span className="qx-tag">{d.desks.length}</span></div>
+          <div className="qx-setrow"><div><b>{w.roles.supervisor}</b></div><span className="qx-tag">{d.supervisorName}</span></div>
+          <div className="qx-setrow"><div><b>{deskWord(w).many}</b></div><span className="qx-tag">{d.desks.length}</span></div>
         </Card>
       </div>
     </div>

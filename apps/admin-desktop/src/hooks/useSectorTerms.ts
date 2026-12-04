@@ -58,6 +58,15 @@ export interface SectorTerms {
   staff: SectorWordPair;
   /** The whole organisation, where a screen says "the company target": "Judiciary" in a court. */
   org: string;
+  /** The person over one location, as the executive lists them: a court's "Court Administrator". */
+  manager: SectorWordPair;
+  /** How someone gets into the line, in the forms a sentence needs: a court user checks in. */
+  arrive: { now: string; past: string; ing: string };
+  /** People who never answered. `one` reads before "Control", `many` labels the figure,
+   *  `rate` labels the target: "Did Not Attend" in a court. */
+  noShow: { one: string; many: string; rate: string };
+  /** One person's time in the line, from arriving to being seen: a court's "Appearance". */
+  visit: SectorWordPair;
 }
 
 /** Must stay character-for-character identical to GOVERNMENT_DEFAULTS on the
@@ -78,12 +87,20 @@ export const GOVERNMENT_TERMS: SectorTerms = Object.freeze({
   served: 'Served',
   staff: { one: 'Staff', many: 'Staff' },
   org: 'Company',
+  manager: { one: 'Manager', many: 'Managers' },
+  arrive: { now: 'Join The Line', past: 'Joined The Line', ing: 'Joining The Line' },
+  noShow: { one: 'No-Show', many: 'No-Shows', rate: 'No-Show Rate' },
+  visit: { one: 'Visit', many: 'Visits' },
 });
 
 /** True where each line is served at the one desk that bears its name: a
  *  court's courtroom. Such a line has no other desk to overflow onto, and its
  *  desk and its line are one thing, not two columns. */
 export const deskIsLine = (t: SectorTerms): boolean => t.counter.one === t.service.one;
+
+/** One desk as the supervisor's screens name it: "Desk", or the courtroom
+ *  where the desk and the line are one thing. */
+export const deskWord = (t: SectorTerms): SectorWordPair => (deskIsLine(t) ? t.counter : { one: 'Desk', many: 'Desks' });
 
 /** Mid-sentence form. "What members need", not "What Members need". */
 export const lower = (word: string): string => (word || '').toLowerCase();
@@ -94,7 +111,8 @@ export function useSectorTerms(): SectorTerms {
   // A partial object is as dangerous as a missing one — a half-filled row would
   // put "undefined" on screen. Require the one field every profile must have.
   if (!terms || !terms.visitor?.many) return GOVERNMENT_TERMS;
-  if (terms.roles?.manager && terms.session?.many && terms.counter?.many && terms.window?.many && terms.served && terms.staff?.many && terms.org) return terms;
+  if (terms.roles?.manager && terms.session?.many && terms.counter?.many && terms.window?.many && terms.served && terms.staff?.many && terms.org
+    && terms.manager?.many && terms.arrive?.past && terms.noShow?.rate && terms.visit?.many) return terms;
   return {
     ...terms,
     roles: terms.roles?.manager ? terms.roles : GOVERNMENT_TERMS.roles,
@@ -104,5 +122,9 @@ export function useSectorTerms(): SectorTerms {
     served: terms.served || GOVERNMENT_TERMS.served,
     staff: terms.staff?.many ? terms.staff : GOVERNMENT_TERMS.staff,
     org: terms.org || GOVERNMENT_TERMS.org,
+    manager: terms.manager?.many ? terms.manager : GOVERNMENT_TERMS.manager,
+    arrive: terms.arrive?.past ? terms.arrive : GOVERNMENT_TERMS.arrive,
+    noShow: terms.noShow?.rate ? terms.noShow : GOVERNMENT_TERMS.noShow,
+    visit: terms.visit?.many ? terms.visit : GOVERNMENT_TERMS.visit,
   };
 }

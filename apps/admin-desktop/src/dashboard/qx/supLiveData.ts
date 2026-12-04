@@ -10,7 +10,7 @@
 import type { SupTabData, SupWindow, SupDesk, SupStaff, SupTargetRow } from './SupTabsQX';
 import { num, titleCase } from '../insights';
 import { presenceOf, type Presence } from './presence';
-import { GOVERNMENT_TERMS, lower, type SectorTerms } from '@/hooks/useSectorTerms';
+import { GOVERNMENT_TERMS, deskWord, lower, type SectorTerms } from '@/hooks/useSectorTerms';
 
 /** "8:04 AM" from a timestamp, or a dash when there is genuinely nothing. */
 const onSinceLabel = (signedIn?: unknown, firstActivity?: unknown) => {
@@ -156,10 +156,11 @@ export function buildSupData(i: SupLiveInput): SupTabData {
 
   const words = i.terms ?? GOVERNMENT_TERMS;
   const section = lower(words.section.one);
+  const desk = deskWord(words);
   const targets: SupTargetRow[] = [
-    { key: 'wait', label: 'Average Wait', unit: 'min', now: i.avgWait, target: num(i.target?.target_wait_minutes) || 20, goodWhen: 'down', help: `From joining this ${section}’s line to being called.` },
-    { key: 'cover', label: 'Desks Covered', unit: '%', now: i.coverPct, target: 80, goodWhen: 'up', help: `Share of this ${section}’s desks staffed during opening hours.` },
-    { key: 'svc', label: 'Time At The Desk', unit: 'min', now: i.avgService, target: num(i.target?.target_service_minutes) || 20, goodWhen: 'down', help: `How long a visit takes once the ${lower(words.visitor.one)} is called.` },
+    { key: 'wait', label: 'Average Wait', unit: 'min', now: i.avgWait, target: num(i.target?.target_wait_minutes) || 20, goodWhen: 'down', help: `From ${lower(words.arrive.ing)} to being called, in this ${section}.` },
+    { key: 'cover', label: `${desk.many} Covered`, unit: '%', now: i.coverPct, target: 80, goodWhen: 'up', help: `Share of this ${section}’s ${lower(desk.many)} staffed during opening hours.` },
+    { key: 'svc', label: `Time At The ${desk.one}`, unit: 'min', now: i.avgService, target: num(i.target?.target_service_minutes) || 20, goodWhen: 'down', help: `How long each ${lower(words.visit.one)} takes once the ${lower(words.visitor.one)} is called.` },
   ];
 
   return {

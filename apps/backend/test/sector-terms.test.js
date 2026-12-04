@@ -97,6 +97,14 @@ test('a court\'s desk is its courtroom, its staff are clerks and its matters are
   assert.equal(shapeTerms(null).served, 'Served');
   assert.deepEqual(shapeTerms(null).staff, { one: 'Staff', many: 'Staff' });
   assert.equal(shapeTerms(universityRow()).org, 'Company');
+  assert.deepEqual(shapeTerms(court).manager, { one: 'Court Administrator', many: 'Court Administrators' });
+  assert.equal(shapeTerms(court).arrive.past, 'Checked In');
+  assert.equal(shapeTerms(court).noShow.rate, 'Did Not Attend');
+  assert.deepEqual(shapeTerms(court).visit, { one: 'Appearance', many: 'Appearances' });
+  assert.deepEqual(shapeTerms(universityRow()).manager, { one: 'Manager', many: 'Managers' });
+  assert.deepEqual(shapeTerms(null).arrive, { now: 'Join The Line', past: 'Joined The Line', ing: 'Joining The Line' });
+  assert.deepEqual(shapeTerms(null).noShow, { one: 'No-Show', many: 'No-Shows', rate: 'No-Show Rate' });
+  assert.deepEqual(shapeTerms(universityRow()).visit, { one: 'Visit', many: 'Visits' });
 });
 
 test('a court sits, everyone else holds sessions', () => {

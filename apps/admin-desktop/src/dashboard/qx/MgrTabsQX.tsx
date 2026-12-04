@@ -518,15 +518,15 @@ export function MgrBusyTab({ onNav }: { onNav: (k: string) => void }) {
     ? operating.reduce((a, b) => (b.v < a.v ? b : a)).i : -1;
 
   if (!d.svcHeat.length || !d.hours.length || peak < 0) {
-    return <EmptyTab title={`No Visits · ${label}`}
-      body={`Nobody joined a line at ${here} in this period. Choose a longer period, or step back to an earlier one with the arrows on the date.`} />;
+    return <EmptyTab title={`No ${t.visit.many} · ${label}`}
+      body={`Nobody ${lower(t.arrive.past)} at ${here} in this period. Choose a longer period, or step back to an earlier one with the arrows on the date.`} />;
   }
 
   return (
     <div className="qx-grid">
       <Stat span={3} icon={TrendingUp} tone="bad" label="Busiest Hour" value={d.hours[peak]}
         chip={{ dir: 'bad', text: 'Peak' }}
-        foot={`${fmtN(perHour[peak])} joined in that hour · ${label}`} />
+        foot={`${fmtN(perHour[peak])} ${lower(t.arrive.past)} during that hour · ${label}`} />
       <Stat span={3} icon={Coffee} label="Best Hour For Breaks" value={d.hours[quiet]}
         foot="Quietest open hour — schedule cover changes here" />
       {/* The KPI value was the three-letter code with the real name demoted to
@@ -534,25 +534,25 @@ export function MgrBusyTab({ onNav }: { onNav: (k: string) => void }) {
           the number that earns the ranking underneath. */}
       <Stat span={3} icon={Waypoints} tone="bad" label={`Heaviest ${t.service.one}`}
         value={heaviest ? heaviest.name : '—'}
-        foot={heaviest ? `${fmtN(heaviest.visits)} visits · ${label}` : `No ${lower(t.service.many)} yet`} />
+        foot={heaviest ? `${fmtN(heaviest.visits)} ${lower(t.visit.many)} · ${label}` : `No ${lower(t.service.many)} yet`} />
       <Stat span={3} icon={Clock} label="Open" value={`${d.openFrom} – ${d.openTo}`}
         foot="Remote joining opens five minutes before the doors" />
 
       <Card span={12} title="When The Pressure Lands Here"
-        cap={`Visits per hour by ${lower(t.service.one)} · ${label}. Staff the darkest cells; the pale ones are safe for breaks and training.`}>
+        cap={`${t.visit.many} per hour by ${lower(t.service.one)} · ${label}. Staff the darkest cells; the pale ones are safe for breaks and training.`}>
         <Heatmap rowLabels={d.heatRows ?? []} colLabels={d.hours}
           data={heatData(d.svcHeat)} display={d.svcHeat} unit="" />
       </Card>
 
-      <Card span={multiDay ? 8 : 12} title="Through The Day" cap={`Everyone joining a line at ${here}, by hour · ${label}`}>
+      <Card span={multiDay ? 8 : 12} title="Through The Day" cap={`People who ${lower(t.arrive.past)} at ${here}, by hour · ${label}`}>
         <div className="qx-chartfill">
-          <Chart values={perHour} labels={d.hours} label={label} unit="joins" h={230} />
+          <Chart values={perHour} labels={d.hours} label={label} unit={lower(t.visit.many)} h={230} />
         </div>
       </Card>
 
       <div className={multiDay ? 'qx-stack s4' : 'qx-stack s12'}>
         {multiDay ? (
-          <Card title="Which Day Is Heaviest" cap={`Visits per weekday · ${label}`}>
+          <Card title="Which Day Is Heaviest" cap={`${t.visit.many} per weekday · ${label}`}>
             <Bars items={d.dow.labels.map((l, i) => ({ name: l, value: d.dow.values[i] }))} />
           </Card>
         ) : null}

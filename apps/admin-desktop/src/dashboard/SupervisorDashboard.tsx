@@ -8,7 +8,7 @@ import { useSectorTerms } from '../hooks/useSectorTerms';
 import { useEffect, useMemo, useState } from 'react';
 import { useNotifications } from '@/hooks/useNotifications';
 import MessageComposer from '../components/MessageComposer';
-import { useMutation, useQuery } from '@tanstack/react-query';
+import { keepPreviousData, useMutation, useQuery } from '@tanstack/react-query';
 import api from '@/lib/apiClient';
 import { LayoutGrid, Users, Grid3x3, Target, Headphones, Hand, CalendarClock, UserSearch } from 'lucide-react';
 import { CustomerCasesWorkspace } from '../components/dashboard/CustomerCasesWorkspace';
@@ -26,7 +26,7 @@ import { SupDataProvider, supTab, SupCourtClerks, SupCourtOverview, SupDesksTab,
 import { SessionsWorkspace } from '../components/dashboard/SessionsWorkspace';
 import { CourtsTab } from '../components/dashboard/CourtsWorkspace';
 import { AskLyne, AskLyneButton, AskLyneCard } from '../components/dashboard/AskLyne';
-import { courtHead, courtViewFor, isCourt, navFor } from '../components/dashboard/courtNav';
+import { courtHead, courtSupervisorFaq, courtViewFor, isCourt, navFor } from '../components/dashboard/courtNav';
 import { buildSupData } from './qx/supLiveData';
 
 const SUP_FAQ = [
@@ -126,6 +126,13 @@ export default function SupervisorDashboard() {
   const [anchor, setAnchor] = useState(today());
   const win = useMemo(() => makeWindow(anchor, windowDaysOf(period)), [anchor, period]);
   const windowRows = useMemo(() => rowsIn(summary, win), [summary, win]);
+  /* Busy Times counts the chosen period, as the manager's does, so the hour it
+     names and the number beside it describe the dates on the chip. */
+  const periodHourly = useQuery({
+    queryKey: ['sup-period-hour', d.analyticsQuery, win.from, win.to],
+    queryFn: () => api.get<any[]>(`/analytics/demand?${d.analyticsQuery}&from=${win.from}&to=${win.to}&rows=service&by=hour`),
+    enabled: Boolean(d.analyticsQuery), placeholderData: keepPreviousData,
+  });
   const sumIn = (k: string) => windowRows.reduce((t, s: any) => t + num(s[k]), 0);
   /* These three were the period pills' entire purpose and were read by nothing.
      They now travel to Busy Times as `window` — the one tab on this dashboard
@@ -170,7 +177,7 @@ export default function SupervisorDashboard() {
 
   const liveData = useMemo(() => buildSupData({
     terms,
-    periodLabel: win.days > 1 ? labelFor(win) : undefined,
+    periodLabel: labelFor(win),
     window: supWindow,
     /* Sections are not modelled on the staff record — a supervisor is attached
        to a branch. Labelled by branch rather than inventing a section name. */
@@ -179,7 +186,7 @@ export default function SupervisorDashboard() {
     queues: d.queues as any[], counters: countersQuery.data || [], presence: d.presence,
     desksLoaded: !countersQuery.isLoading,
     staff: shownStaff, productivity: d.productivity,
-    demandHourly: d.demandHourly as any[], target: d.effectiveTarget,
+    demandHourly: periodHourly.data ?? [], target: d.effectiveTarget,
     avgWait: liveWait,
     coverPct: 0,
     avgService: Math.round(num(last.avg_service_time_minutes)),
@@ -187,7 +194,7 @@ export default function SupervisorDashboard() {
     // rows the queues report. Left as dashes rather than invented when absent.
     shiftFrom: (d.queues as any[])[0]?.opening_time || '—',
     shiftTo: (d.queues as any[])[0]?.closing_time || '—',
-    faq: SUP_FAQ,
+    faq: isCourt(terms) ? courtSupervisorFaq(terms) : SUP_FAQ,
     assigned, onAssign,
     /* Trend behind each headline stat. Six points of today's own history from
        the demand grid — no separate endpoint reports these per section yet. */

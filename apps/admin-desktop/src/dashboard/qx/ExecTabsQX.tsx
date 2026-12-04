@@ -18,7 +18,9 @@
  * Title Case for every title, label and control. Sentence case only for prose.
  */
 import { createContext, useContext, useMemo, useState } from 'react';
-import { lower, useSectorTerms } from '@/hooks/useSectorTerms';
+import { useQueries } from '@tanstack/react-query';
+import api from '@/lib/apiClient';
+import { deskIsLine, lower, useSectorTerms, type SectorTerms } from '@/hooks/useSectorTerms';
 import { replayTour } from '../../hooks/useTour';
 import SupportAsk from '../../components/SupportAsk';
 import { buildCompanyReport } from '../reportDoc';
@@ -33,7 +35,7 @@ import { SettingsMenu } from '../../components/dashboard/SettingsMenu';
 import { TargetHistory } from './TargetHistory';
 import {
   Activity, AlertTriangle, Award, Building2, CalendarOff, Check, CheckCircle2, ChevronDown, ChevronLeft,
-  ChevronRight, Clock, Download, Eye, FileSpreadsheet, FileText, Headphones, KeyRound, Mail, MessageSquare, MonitorPlay, Plus,
+  ChevronRight, Clock, Download, Eye, FileSpreadsheet, FileText, Headphones, KeyRound, Mail, MessageSquare, MonitorPlay,
   ScrollText, ShieldCheck, TrendingUp, Users, Waypoints, Zap, PlayCircle,
 } from 'lucide-react';
 import {
@@ -206,7 +208,7 @@ export function ExecTrends({ onNav }: { onNav: (k: string) => void }) {
         cap={`${d.rangeA} measured against ${d.rangeB} — the same number of days immediately before, so it is like for like`}
         tools={<>
           <Seg value={metric} onChange={setMetric} options={[
-            ['served', servedLabel], ['wait', 'Average Wait'], ['done', 'Completed'], ['noshow', 'No-Shows'],
+            ['served', servedLabel], ['wait', 'Average Wait'], ['done', 'Completed'], ['noshow', w.noShow.many],
           ]} />
           <LegendToggle series="a" on={showA} onClick={() => setShowA((v) => !v)}>{d.rangeA}</LegendToggle>
           <LegendToggle series="b" on={showB} onClick={() => setShowB((v) => !v)}>{d.rangeB}</LegendToggle>
@@ -428,16 +430,16 @@ export function ExecBranches({ onNav }: { onNav: (k: string) => void }) {
 
       <Card span={7} title={<>{`All ${w.location.many}`}<span className="qx-count">{rows.length}</span></>}
         cap={`Worst first. Select a ${lower(w.location.one)} to see what is actually wrong with it.`}
-        tools={<InlineSearch value={q} onChange={setQ} placeholder={`Search ${w.location.one}, Parish Or Manager…`} />}>
-        <Selection count={picked.length} noun="branch" onClear={() => setPicked([])}>
+        tools={<InlineSearch value={q} onChange={setQ} placeholder={`Search ${w.location.one}, Parish Or ${w.manager.one}…`} />}>
+        <Selection count={picked.length} noun={lower(w.location.one)} plural={lower(w.location.many)} onClear={() => setPicked([])}>
           <button type="button" className="qx-btn" onClick={() => onNav('reports')}>
             <FileText size={14} />Report On These
           </button>
           <button type="button" className="qx-btn ghost" onClick={() => onNav('managers')}>
-            Compare Managers
+            {`Compare ${w.manager.many}`}
           </button>
         </Selection>
-        <Table grid={BR_GRID} columns={[`${w.location.one}`, 'Manager', 'Waiting', 'Est. Wait', 'Health']}
+        <Table grid={BR_GRID} columns={[`${w.location.one}`, w.manager.one, 'Waiting', 'Est. Wait', 'Health']}
           items={rows} empty={`No ${lower(w.location.many)} match “${q}”.`}
           select={{ idOf: (b) => b.id, selected: picked, onChange: setPicked }}
           renderRow={(r) => (
@@ -464,7 +466,7 @@ export function ExecBranches({ onNav }: { onNav: (k: string) => void }) {
             <span className="qx-av" style={avatarStyle(b.name)}>{b.code}</span>
             <div style={{ minWidth: 0, flex: 1 }}>
               <h4>{b.name}</h4>
-              <small>{b.parish} · {b.mgr} · {b.open} of {b.windows} windows open</small>
+              <small>{b.parish} · {b.mgr} · {b.open} of {b.windows} {lower(w.window.many)} open</small>
             </div>
             <Ring value={b.score} max={100} size={84} warn={b.score < 75} />
           </div>
@@ -472,14 +474,14 @@ export function ExecBranches({ onNav }: { onNav: (k: string) => void }) {
             <div><b>{b.served.toLocaleString()}</b><small>{`${w.served}`}</small></div>
             <div><b>{b.wait}<u>min</u></b><small>Avg Wait</small></div>
             <div><b>{b.done}<u>%</u></b><small>Completed</small></div>
-            <div><b>{b.noshow}<u>%</u></b><small>No-Shows</small></div>
+            <div><b>{b.noshow}<u>%</u></b><small>{w.noShow.many}</small></div>
           </div>
           {b.problem
             ? <div style={{ marginTop: 13 }}><Note icon={AlertTriangle} tone="bad" title="What Is Going Wrong" body={b.problem} /></div>
             : <div style={{ marginTop: 13 }}><Note icon={CheckCircle2} title="Nothing Needs Your Attention Here"
-                body={`${b.name} is inside the ${lower(w.org)} targets: ${b.wait} minutes average wait, ${b.done}% of visits completed.`} /></div>}
+                body={`${b.name} is inside the ${lower(w.org)} targets: ${b.wait} minutes average wait, ${b.done}% of ${lower(w.visit.many)} completed.`} /></div>}
           <div style={{ marginTop: 13 }}>
-            <button type="button" className="qx-btn" onClick={() => onNav('managers')}>Open Manager Review</button>
+            <button type="button" className="qx-btn" onClick={() => onNav('managers')}>{`Open ${w.manager.one} Review`}</button>
           </div>
         </Card>
 
@@ -557,38 +559,46 @@ const FX_MANAGERS: Mgr[] = [
   { id: 'm2', name: 'Kemar Lewis', branch: 'Ocho Rios', score: 58, was: 72, tenure: '1 year', parts: { wait: 44, done: 79, noshow: 61, staffing: 52 }, note: 'Counters are averaging 39 minutes a customer against a company usual of 21. Needs a pace review before anything else.' },
 ];
 const MGR_MATRIX_GRID = 'minmax(0,2.2fr) 132px 128px 122px 138px 84px';
-const PART_LABEL: Array<[keyof Mgr['parts'], string]> = [
-  ['wait', 'Wait Time Control'], ['done', 'Completed Visits'], ['noshow', 'No-Show Control'], ['staffing', 'Staffing Discipline'],
+const partLabels = (w: SectorTerms): Array<[keyof Mgr['parts'], string]> => [
+  ['wait', 'Wait Time Control'], ['done', `Completed ${w.visit.many}`], ['noshow', `${w.noShow.one} Control`], ['staffing', 'Staffing Discipline'],
 ];
 
 export function ExecManagers() {
   const w = useSectorTerms();
   const d = useExecData();
   const [q, setQ] = useState('');
-  const [sel, setSel] = useState('m2');
+  const [sel, setSel] = useState('');
+  const PART_LABEL = partLabels(w);
   const rows = useMemo(() => {
     const n = q.trim().toLowerCase();
     const list = n ? d.managers.filter((m) => `${m.name} ${m.branch}`.toLowerCase().includes(n)) : d.managers;
     return [...list].sort((a, b) => a.score - b.score);
-  }, [q]);
+  }, [q, d.managers]);
   const m = d.managers.find((x) => x.id === sel) || d.managers[0];
   const avg = d.managers.length
     ? Math.round(d.managers.reduce((t, x) => t + x.score, 0) / d.managers.length)
     : 0;
+  const byScore = [...d.managers].sort((a, b) => b.score - a.score);
+  const top = byScore[0];
+  const low = byScore[byScore.length - 1];
+  const colAvg = PART_LABEL.map(([k, label]) => ({
+    k, label, v: d.managers.length ? Math.round(d.managers.reduce((t, x) => t + x.parts[k], 0) / d.managers.length) : 0,
+  }));
+  const weakest = [...colAvg].sort((a, b) => a.v - b.v)[0];
 
   /* Manager scoring depends on a model insight the live pipeline does not
      currently write, so this is genuinely empty rather than broken. Saying so
      beats a blank screen, and beats inventing scores for named staff. */
   if (!m) {
-    return <EmptyTab title="Manager Scores Are Not Available Yet"
-      body={`Manager performance is produced by the prediction models, and that measure is not being generated at the moment. ${w.location.one}-level figures are unaffected — ${w.location.many}, ${w.service.many} and Busy Times all show live data.`} />;
+    return <EmptyTab title={`${w.manager.one} Scores Are Not Available Yet`}
+      body={`${w.manager.one} performance is produced by the prediction models, and that measure is not being generated at the moment. ${w.location.one}-level figures are unaffected — ${w.location.many}, ${w.service.many} and Busy Times all show live data.`} />;
   }
 
   return (
     <div className="qx-grid">
-      <Card span={7} title={<>Managers<span className="qx-count">{rows.length}</span></>}
-        cap="Lowest score first. Select a manager to see how the score was built."
-        tools={<InlineSearch value={q} onChange={setQ} placeholder={`Search Manager Or ${w.location.one}…`} />}>
+      <Card span={7} title={<>{w.manager.many}<span className="qx-count">{rows.length}</span></>}
+        cap={`Lowest score first. Select a ${lower(w.manager.one)} to see how the score was built.`}
+        tools={<InlineSearch value={q} onChange={setQ} placeholder={`Search ${w.manager.one} Or ${w.location.one}…`} />}>
         <div style={{ display: 'flex', flexDirection: 'column' }}>
           {rows.map((r) => (
             <button key={r.id} type="button" onClick={() => setSel(r.id)}
@@ -616,7 +626,7 @@ export function ExecManagers() {
             <span className="qx-av" style={avatarStyle(m.name)}>{initials(m.name)}</span>
             <div style={{ minWidth: 0, flex: 1 }}>
               <h4>{m.name}</h4>
-              <small>{m.branch} · Manager for {m.tenure}</small>
+              <small>{m.branch} · {m.tenure}</small>
             </div>
             <Ring value={m.score} max={100} size={84} warn={m.score < 75} />
           </div>
@@ -637,22 +647,24 @@ export function ExecManagers() {
           </div>
         </Card>
 
-        <Card title={`${w.org} Average`} cap={`Across ${d.managers.length} managers`}>
+        <Card title={`${w.org} Average`} cap={`Across ${d.managers.length} ${lower(d.managers.length === 1 ? w.manager.one : w.manager.many)}`}>
           <div style={{ display: 'grid', placeItems: 'center', paddingBottom: 10 }}>
             <Ring value={avg} max={100} warn={avg < 60} />
           </div>
-          <Note icon={TrendingUp} title="Up 4 Points This Period"
-            body="Montego Bay and Mandeville are pulling the average up; Ocho Rios is pulling it down hardest." />
+          {top && low && top.id !== low.id ? (
+            <Note icon={TrendingUp} title={`${top.name} Scores Highest`}
+              body={`${top.name} (${top.branch}) is on ${top.score}; ${low.name} (${low.branch}) is lowest on ${low.score}.`} />
+          ) : null}
         </Card>
       </div>
 
       {/* The list gives one score; this gives the four behind it for everyone at
           once, so a company-wide weakness (staffing discipline) is visible as a
           column, not something you have to click five times to notice. */}
-      <Card span={12} title="Every Manager, Every Measure"
+      <Card span={12} title={`Every ${w.manager.one}, Every Measure`}
         cap={`Anything under 60 is flagged. A whole column in red is a ${lower(w.org)} problem, not a person problem.`}>
         <Table grid={MGR_MATRIX_GRID}
-          columns={['Manager', 'Wait Time Control', 'Completed Visits', 'No-Show Control', 'Staffing Discipline', 'Overall']}
+          columns={[w.manager.one, ...PART_LABEL.map(([, label]) => label), 'Overall']}
           items={[...d.managers].sort((a, b) => a.score - b.score)}
           renderRow={(r) => (
             <Row key={r.id} grid={MGR_MATRIX_GRID} onClick={() => setSel(r.id)}>
@@ -670,15 +682,14 @@ export function ExecManagers() {
           )} />
         <div className="qx-tfoot" style={{ gridTemplateColumns: MGR_MATRIX_GRID }}>
           <span>{`${w.org} Average`}</span>
-          {PART_LABEL.map(([k]) => {
-            const v = Math.round(d.managers.reduce((t, x) => t + x.parts[k], 0) / d.managers.length);
-            return <b key={k} style={{ color: v < 60 ? 'var(--c-bad)' : undefined }}>{v}</b>;
-          })}
+          {colAvg.map(({ k, v }) => <b key={k} style={{ color: v < 60 ? 'var(--c-bad)' : undefined }}>{v}</b>)}
           <b style={{ textAlign: 'right' }}>{avg}</b>
         </div>
-        <div className="qx-tfootnote" style={{ marginTop: 8 }}>
-          Staffing discipline is the weakest measure in the company — every manager scores lower on it than on anything else.
-        </div>
+        {weakest ? (
+          <div className="qx-tfootnote" style={{ marginTop: 8 }}>
+            {`${weakest.label} is the weakest measure across the ${lower(w.org)}, averaging ${weakest.v}.`}
+          </div>
+        ) : null}
       </Card>
     </div>
   );
@@ -854,6 +865,11 @@ const FX_LINE_HEAT = [
    question ("Half Way Tree is buried on Mondays"). It was only ever the labels
    that were wrong. The manager and supervisor Busy Times tabs are genuinely
    hourly — they read demandHourly — which is where the naming came from. */
+const WEEKDAY: Record<string, string> = {
+  Mon: 'Monday', Tue: 'Tuesday', Wed: 'Wednesday', Thu: 'Thursday', Fri: 'Friday', Sat: 'Saturday', Sun: 'Sunday',
+};
+const weekday = (short: string) => WEEKDAY[short] ?? short;
+
 export function ExecBusy() {
   const w = useSectorTerms();
   const d = useExecData();
@@ -881,7 +897,7 @@ export function ExecBusy() {
     return {
       name: rows[i],
       peak: Math.max(...(data[i] || [0])),
-      multiple: runnerUp ? totals[i] / runnerUp : 0,
+      multiple: runnerUp ? totals[i] / runnerUp : null,
     };
   })();
 
@@ -893,31 +909,33 @@ export function ExecBusy() {
   return (
     <div className="qx-grid">
       <Stat span={3} icon={TrendingUp} tone="bad" label="Busiest Day" value={days[peakIdx]}
-        chip={{ dir: 'bad', text: 'Peak' }} foot={`${perDay[peakIdx]} people join on that day ${lower(w.org)}-wide`} />
+        chip={{ dir: 'bad', text: 'Peak' }} foot={`${perDay[peakIdx]} people ${lower(w.arrive.now)} on an average ${weekday(days[peakIdx])}, ${lower(w.org)}-wide`} />
       <Stat span={3} icon={Clock} label="Quietest Open Day" value={days[quietIdx]}
-        foot="Safest day for breaks, training and stock-taking" />
+        foot="Safest day for breaks, training and back-office work" />
       {busiestRow ? (
         <Stat span={3} icon={Building2} tone="bad"
           label={view === 'branch' ? `Most Pressured ${w.location.one}` : `Most Pressured ${w.service.one}`}
           value={busiestRow.name}
           chip={{ dir: 'bad', text: `${busiestRow.peak} At Peak` }}
-          foot={busiestRow.multiple >= 1.25
-            ? `About ${busiestRow.multiple.toFixed(1)}× the next busiest`
-            : 'Narrowly ahead of the next busiest'} />
+          foot={busiestRow.multiple === null
+            ? `The only ${lower(view === 'branch' ? w.location.one : w.service.one)} with demand in this period`
+            : busiestRow.multiple >= 1.25
+              ? `About ${busiestRow.multiple.toFixed(1)}× the next busiest`
+              : 'Narrowly ahead of the next busiest'} />
       ) : null}
       <Stat span={3} icon={Activity} label="Days With Demand" value={open.length}
         foot={`Of ${days.length} in the week — the rest are closed or empty`} />
 
       <Card span={12} title="When The Pressure Lands"
-        cap="Visits per day of the week. Staff the darkest cells; the pale ones are safe for breaks and training."
+        cap={`${w.visit.many} on an average day of each weekday. Staff the darkest cells; the pale ones are safe for breaks and training.`}
         tools={<Seg value={view} onChange={setView} options={[['branch', `By ${w.location.one}`], ['service', `By ${w.service.one}`]]} />}>
         <Heatmap rowLabels={rows} colLabels={days} data={heatData(data)} display={data} unit=""
           closedCols={perDay.map((v, i) => (v > 0 ? -1 : i)).filter((i) => i >= 0)} />
       </Card>
 
-      <Card span={8} title={`${w.org} Load Through The Week`} cap="Everyone who joins a line, by day">
+      <Card span={8} title={`${w.org} Load Through The Week`} cap={`People who ${lower(w.arrive.past)} on an average day, by weekday`}>
         <div className="qx-chartfill">
-          <Chart values={perDay} labels={days} label="Visits" unit="joins" h={230} />
+          <Chart values={perDay} labels={days} label={w.visit.many} unit={lower(w.visit.many)} h={230} />
         </div>
       </Card>
 
@@ -926,8 +944,8 @@ export function ExecBusy() {
             at 11am shown to every organisation, on a grid with no hours in it. */}
         {busiestRow ? (
           <Focus eyebrow="Do This Next"
-            title={`Put Your Floaters On ${busiestRow.name} On ${days[peakIdx]}s`}
-            body={`${days[peakIdx]} is the ${lower(w.org)}'s busiest day and ${busiestRow.name} carries the most of it. ${days[quietIdx]} is the quietest open day: move training and leave there, and the same people are free when the pressure lands.`}
+            title={`Put Spare ${w.staff.many} On ${busiestRow.name} On ${weekday(days[peakIdx])}s`}
+            body={`${weekday(days[peakIdx])} is the ${lower(w.org)}'s busiest day and ${busiestRow.name} carries the most of it. ${weekday(days[quietIdx])} is the quietest open day: move training and leave there, and the same people are free when the pressure lands.`}
             stats={[{ label: 'Busiest Day', value: days[peakIdx], dir: 'bad' }, { label: 'Quietest', value: days[quietIdx], dir: 'good' }]} />
         ) : null}
         <Card title="Reading This Grid" cap="What the colours mean in practice">
@@ -935,7 +953,7 @@ export function ExecBusy() {
             body="These are the days people are most likely to give up and leave. Keep leave, training and meetings out of them." />
           <div style={{ height: 10 }} />
           <Note icon={CheckCircle2} title="Pale Cells Are Free Capacity"
-            body={`The palest open day is ${days[quietIdx]}: the right day for training, back-office work and catching up.`} />
+            body={`The palest open day is ${weekday(days[quietIdx])}: the right day for training, back-office work and catching up.`} />
         </Card>
       </div>
     </div>
@@ -958,13 +976,64 @@ const FX_TARGETS: TargetRow[] = [
 
 
 /** "Last changed 4 July by Debra Samuels." — or nothing if we do not know. */
-export function lastChanged(who?: string | null, when?: string | null) {
-  if (!who && !when) return 'Set for the whole company.';
+export function lastChanged(who?: string | null, when?: string | null, org = 'Company') {
+  if (!who && !when) return `Set for the whole ${lower(org)}.`;
   const date = when ? new Date(when) : null;
   const day = date && !Number.isNaN(date.getTime())
     ? date.toLocaleDateString(undefined, { day: 'numeric', month: 'long' })
     : null;
   return `Last changed${day ? ` ${day}` : ''}${who ? ` by ${who}` : ''}.`;
+}
+
+type LocationTarget = {
+  branch_id: string; is_default: boolean; note: string | null;
+  target_wait_minutes: number | null; target_completion_rate: number | null; target_no_show_rate: number | null;
+  company?: { target_wait_minutes: number | null; target_completion_rate: number | null; target_no_show_rate: number | null };
+};
+
+/** Each location's own targets, where its manager has set any, read from
+ *  /targets/branch: the same figures that location's screens measure against. */
+function LocationOverrides() {
+  const w = useSectorTerms();
+  const d = useExecData();
+  const results = useQueries({
+    queries: d.branches.map((b) => ({
+      queryKey: ['branch-targets', b.id],
+      queryFn: () => api.get<LocationTarget>(`/targets/branch?branch_id=${b.id}`),
+      staleTime: 60_000,
+    })),
+  });
+  const metrics: Array<[keyof Omit<LocationTarget, 'branch_id' | 'is_default' | 'note' | 'company'>, string, string]> = [
+    ['target_wait_minutes', 'Average Wait', ' min'],
+    ['target_completion_rate', `Completed ${w.visit.many}`, '%'],
+    ['target_no_show_rate', w.noShow.rate, '%'],
+  ];
+  const own = d.branches.flatMap((b, i) => {
+    const t = results[i]?.data;
+    if (!t || t.is_default) return [];
+    return metrics
+      .filter(([k]) => t[k] != null && t[k] !== t.company?.[k])
+      .map(([k, label, unit]) => ({ key: `${b.id}-${k}`, name: b.name, label, value: `${t[k]}${unit}`, note: t.note }));
+  });
+  const loading = results.some((r) => r.isLoading);
+
+  return (
+    <Card title={`${w.location.one} Overrides`} cap={`A ${lower(w.location.one)} can be held to a different target than the ${lower(w.org)} one. Its ${lower(w.manager.one)} sets it on their own Targets tab.`}>
+      {own.length ? (
+        <div style={{ display: 'flex', flexDirection: 'column' }}>
+          {own.map((o) => (
+            <div className="qx-setrow" key={o.key}>
+              <div><b>{o.name}</b><small>{o.note ? `${o.label} · ${o.note}` : o.label}</small></div>
+              <span className="qx-tag">{o.value}</span>
+            </div>
+          ))}
+        </div>
+      ) : loading ? null : (
+        <Note icon={CheckCircle2} title={`Every ${w.location.one} Works To The ${w.org} Targets`}
+          body={`No ${lower(w.location.one)} has set its own target, so the figures on the left apply everywhere.`} />
+      )}
+    </Card>
+  );
 }
 
 export function ExecTargets() {
@@ -981,12 +1050,12 @@ export function ExecTargets() {
 
   if (!d.targets.length) {
     return <EmptyTab title="No Targets Set Yet"
-      body={`Targets are the numbers every ${lower(w.location.one)}, manager and report is judged against. Once your organisation has visit data they can be set here, and everything else in the system measures against them.`} />;
+      body={`Targets are the numbers every ${lower(w.location.one)}, ${lower(w.manager.one)} and report is judged against. Once your organisation has visit data they can be set here, and everything else in the system measures against them.`} />;
   }
 
   return (
     <div className="qx-grid">
-      <Card span={7} title={`${w.org} Targets`} cap={`You set these. Every ${lower(w.location.one)}, manager and report in the system is judged against them.`}>
+      <Card span={7} title={`${w.org} Targets`} cap={`You set these. Every ${lower(w.location.one)}, ${lower(w.manager.one)} and report in the system is judged against them.`}>
         <div style={{ display: 'flex', flexDirection: 'column' }}>
           {d.targets.map((t) => {
             const ok = t.goodWhen === 'down' ? t.now <= vals[t.key] : t.now >= vals[t.key];
@@ -1023,7 +1092,7 @@ export function ExecTargets() {
             <label>
               <span>Reason For The Change<small>Required · kept in the change history</small></span>
               <input value={reason} maxLength={255} onChange={(e) => setReason(e.target.value)}
-                placeholder="e.g. Readiness lists are live, so fewer visits should end incomplete" />
+                placeholder={`e.g. Readiness lists are live, so fewer ${lower(w.visit.many)} should end incomplete`} />
             </label>
           </div>
         ) : null}
@@ -1042,7 +1111,7 @@ export function ExecTargets() {
               ? (d.targetsSaveError || 'Could not save. Nothing was changed.')
               : dirty ? 'Unsaved changes — nothing is applied until you save.'
               : d.targetsSaveState === 'saved' ? `Saved. Every ${lower(w.location.one)} is measured against this from now on.`
-              : lastChanged(d.targetsSetBy, d.targetsSetAt)}
+              : lastChanged(d.targetsSetBy, d.targetsSetAt, w.org)}
           </span>
         </div>
       </Card>
@@ -1067,22 +1136,7 @@ export function ExecTargets() {
             })}
           </div>
         </Card>
-        <Card title={`${w.location.one} Overrides`} cap={`A ${lower(w.location.one)} can be held to a stricter target than the ${lower(w.org)} one`}>
-          <div style={{ display: 'flex', flexDirection: 'column' }}>
-            {[
-              { b: 'Montego Bay', m: 'Average Wait', v: '15 min', why: `Consistently beats the ${lower(w.org)} target` },
-              { b: 'Half Way Tree', m: 'Average Wait', v: '30 min', why: `Temporary allowance while ${lower(w.window.many)} are added` },
-            ].map((o) => (
-              <div className="qx-setrow" key={o.b}>
-                <div><b>{o.b}</b><small>{o.m} · {o.why}</small></div>
-                <span className="qx-tag">{o.v}</span>
-              </div>
-            ))}
-          </div>
-          <div style={{ marginTop: 12 }}>
-            <button type="button" className="qx-btn ghost"><Plus size={14} />Add An Override</button>
-          </div>
-        </Card>
+        <LocationOverrides />
       </div>
 
       {/* A client will be asked "who changed that, from what, and why".
@@ -1103,23 +1157,26 @@ export function ExecTargets() {
  * of grey placeholder bars tells you nothing about what you are about to send
  * out under your own name.
  */
-const REPORT_TYPES: Array<[string, string, string]> = [
-  ['performance', 'Performance Summary', 'Every measure against target, by branch, with written commentary'],
-  ['quarter', 'Quarterly Review', 'The full board pack — trends, branches, services, staffing and recommendations'],
-  ['branch', 'Branch Comparison', 'Branches ranked side by side on every measure'],
-  ['service', 'Service Line Review', 'Demand, capacity and counter time by service'],
+/** "Service Line", or just "Courtroom" where each line is its own room. */
+const lineWord = (w: SectorTerms) => (deskIsLine(w) ? w.service.one : `${w.service.one} Line`);
+
+const reportTypes = (w: SectorTerms): Array<[string, string, string]> => [
+  ['performance', 'Performance Summary', `Every measure against target, by ${lower(w.location.one)}, with written commentary`],
+  ['quarter', 'Quarterly Review', `The full board pack — trends, ${lower(w.location.many)}, ${lower(w.service.many)}, staffing and recommendations`],
+  ['branch', `${w.location.one} Comparison`, `${w.location.many} ranked side by side on every measure`],
+  ['service', `${lineWord(w)} Review`, `Demand, capacity and ${lower(w.counter.one)} time by ${lower(w.service.one)}`],
 ];
 
 type Section = { key: string; title: string; blurb: string; pages: number; locked?: boolean };
-const SECTIONS: Section[] = [
+const reportSections = (w: SectorTerms): Section[] => [
   { key: 'cover', title: 'Cover And Contents', blurb: 'Title page, period, who prepared it, and the table of contents', pages: 2, locked: true },
   { key: 'summary', title: 'Executive Summary', blurb: 'The findings in plain English, for someone who reads only this', pages: 2, locked: true },
-  { key: 'targets', title: 'Performance Against Targets', blurb: 'Each company target, where the company landed, and the gap', pages: 2 },
-  { key: 'branches', title: 'Branch By Branch', blurb: 'A full page for every branch included, plus a ranking page', pages: 1 },
-  { key: 'services', title: 'Service Line Analysis', blurb: 'Demand against capacity, counter minutes, where lines are mis-staffed', pages: 2 },
-  { key: 'busy', title: 'Demand Patterns', blurb: 'When the pressure lands, by hour, weekday and branch', pages: 2 },
-  { key: 'managers', title: 'Manager Performance', blurb: 'Scores with the four measures behind them, and movement', pages: 2 },
-  { key: 'channels', title: 'How People Join', blurb: 'App against kiosk adoption and what it saves at the counter', pages: 1 },
+  { key: 'targets', title: 'Performance Against Targets', blurb: `Each ${lower(w.org)} target, where the ${lower(w.org)} landed, and the gap`, pages: 2 },
+  { key: 'branches', title: `${w.location.one} By ${w.location.one}`, blurb: `A full page for every ${lower(w.location.one)} included, plus a ranking page`, pages: 1 },
+  { key: 'services', title: `${lineWord(w)} Analysis`, blurb: `Demand against capacity, ${lower(w.counter.one)} minutes, where lines are mis-staffed`, pages: 2 },
+  { key: 'busy', title: 'Demand Patterns', blurb: `When the pressure lands, by hour, weekday and ${lower(w.location.one)}`, pages: 2 },
+  { key: 'managers', title: `${w.manager.one} Performance`, blurb: 'Scores with the four measures behind them, and movement', pages: 2 },
+  { key: 'channels', title: `How People ${w.arrive.now}`, blurb: `App against kiosk adoption and what it saves at the ${lower(w.counter.one)}`, pages: 1 },
   { key: 'anomalies', title: 'Incidents And Anomalies', blurb: 'Anything the system flagged as outside its normal range', pages: 1 },
   { key: 'actions', title: 'Recommendations', blurb: 'What to do next, ranked by the waiting time it buys back', pages: 2 },
   { key: 'method', title: 'Methodology And Data Notes', blurb: 'How every figure was counted, and what is excluded', pages: 1 },
@@ -1127,6 +1184,9 @@ const SECTIONS: Section[] = [
 ];
 
 type Page = { kind: string; section: string; title: string; branch?: Branch };
+
+/** "Fourth Quarter 2026": the quarter a date falls in. */
+const quarterLabel = (d: Date) => `${['First', 'Second', 'Third', 'Fourth'][Math.floor(d.getMonth() / 3)]} Quarter ${d.getFullYear()}`;
 
 const FX_RECENT = [
   { name: 'Quarterly Review — Q2 2026', when: '1 Jul 2026', by: 'Debra Samuels', size: '4.1 MB', pages: 24 },
@@ -1141,6 +1201,8 @@ export function ExecReports() {
   const [type, setType] = useState('quarter');
   const [period, setPeriod] = useState('q');
   const [branches, setBranches] = useState<string[]>(['all']);
+  const REPORT_TYPES = reportTypes(w);
+  const SECTIONS = reportSections(w);
   const [on, setOn] = useState<string[]>(() => SECTIONS.map((s) => s.key));
 
   const toggle = (id: string) => setBranches((p) => {
@@ -1153,7 +1215,7 @@ export function ExecReports() {
 
   const included = branches.includes('all') ? d.branches : d.branches.filter((b) => branches.includes(b.id));
   const typeLabel = REPORT_TYPES.find((t) => t[0] === type)?.[1] || '';
-  const periodLabel = ({ '30': 'Last 30 Days', '90': 'Last 90 Days', q: 'Second Quarter 2026', y: 'Year To Date' } as Record<string, string>)[period] || '';
+  const periodLabel = ({ '30': 'Last 30 Days', '90': 'Last 90 Days', q: quarterLabel(new Date()), y: 'Year To Date' } as Record<string, string>)[period] || '';
 
   /* Flatten the chosen sections into actual pages. */
   const pages = useMemo<Page[]>(() => {
@@ -1174,18 +1236,18 @@ export function ExecReports() {
       included.forEach((b) => out.push({ kind: 'branch', section: 'branches', title: b.name, branch: b }));
     }
     if (has('services')) {
-      out.push({ kind: 'services', section: 'services', title: `${w.service.one} Line Analysis` });
-      out.push({ kind: 'services2', section: 'services', title: `${w.service.one} Line Analysis` });
+      out.push({ kind: 'services', section: 'services', title: `${lineWord(w)} Analysis` });
+      out.push({ kind: 'services2', section: 'services', title: `${lineWord(w)} Analysis` });
     }
     if (has('busy')) {
       out.push({ kind: 'busy', section: 'busy', title: 'Demand Patterns' });
       out.push({ kind: 'busy2', section: 'busy', title: 'Demand Patterns' });
     }
     if (has('managers')) {
-      out.push({ kind: 'managers', section: 'managers', title: 'Manager Performance' });
-      out.push({ kind: 'managers2', section: 'managers', title: 'Manager Performance' });
+      out.push({ kind: 'managers', section: 'managers', title: `${w.manager.one} Performance` });
+      out.push({ kind: 'managers2', section: 'managers', title: `${w.manager.one} Performance` });
     }
-    if (has('channels')) out.push({ kind: 'channels', section: 'channels', title: 'How People Join' });
+    if (has('channels')) out.push({ kind: 'channels', section: 'channels', title: `How People ${w.arrive.now}` });
     if (has('anomalies')) out.push({ kind: 'anomalies', section: 'anomalies', title: 'Incidents And Anomalies' });
     if (has('actions')) {
       out.push({ kind: 'actions', section: 'actions', title: 'Recommendations' });
@@ -1197,8 +1259,7 @@ export function ExecReports() {
       out.push({ kind: 'appendix2', section: 'appendix', title: 'Appendix — Full Data Tables' });
     }
     return out;
-  }, [on, included]);
-
+  }, [on, included, w]);
 
   const html = useMemo(() => buildCompanyReport(d, {
     typeLabel, periodLabel, sections: on,
@@ -1338,7 +1399,7 @@ export function ExecSettings() {
       <Card span={5} title="At A Glance" cap="What this organisation is made of">
         <div className="qx-kv">
           <div><b>{d.branches.length}</b><small>{`${w.location.many}`}</small></div>
-          <div><b>{d.managers.length}</b><small>{`${w.roles.manager}s`}</small></div>
+          <div><b>{d.managers.length}</b><small>{w.manager.many}</small></div>
           <div><b>{d.lines.length}</b><small>{`${w.service.many}`}</small></div>
         </div>
         <div style={{ marginTop: 13 }}>
@@ -1377,6 +1438,7 @@ const FX_FAQ: Array<{ q: string; a: string }> = [
 ];
 
 export function ExecSupport() {
+  const w = useSectorTerms();
   const d = useExecData();
   const [ask, setAsk] = useState(false);
   // `d.faq[0].q` threw outright when the list was empty, which is the same
@@ -1436,16 +1498,13 @@ export function ExecSupport() {
         <Card title="System Status" cap="Live">
           <div style={{ display: 'flex', flexDirection: 'column' }}>
             {[
-              ['Dashboard', 'open'], ['Lyne Mobile App', 'open'], ['Branch Kiosks', 'open'], ['Prediction Models', 'open'],
+              ['Dashboard', 'open'], ['Lyne Mobile App', 'open'], [`${w.location.one} Kiosks`, 'open'], ['Prediction Models', 'open'],
             ].map(([name, state]) => (
               <div className="qx-setrow" key={name}>
                 <div><b>{name}</b></div>
                 <Status kind={state as 'open'}>Operational</Status>
               </div>
             ))}
-          </div>
-          <div style={{ marginTop: 11, fontSize: 11.5, color: 'var(--c-faint)', fontWeight: 600 }}>
-            Predictions last refreshed 34 minutes ago.
           </div>
         </Card>
       </div>

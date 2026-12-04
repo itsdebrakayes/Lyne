@@ -23,24 +23,29 @@ import { CourtOverview } from '../components/dashboard/CourtOverview';
 import { AskLyne, AskLyneButton, AskLyneCard } from '../components/dashboard/AskLyne';
 import { courtHead, courtViewFor, isCourt, navFor } from '../components/dashboard/courtNav';
 import { buildExecData } from './qx/execLiveData';
-import { lower, useSectorTerms } from '../hooks/useSectorTerms';
+import { lower, useSectorTerms, type SectorTerms } from '../hooks/useSectorTerms';
 
 /* Kept verbatim from the Help & Support tab this replaced — these answers were
    written against how the system actually behaves and should not be re-guessed. */
-const EXEC_FAQ = [
-  { q: 'How Do I Set Company Targets?',
-    a: 'Open Targets and set your average wait in minutes, the share of visits you expect to be completed, and the no-show rate you will tolerate, then save. Every branch, manager and supervisor screen is measured against those numbers straight away.' },
-  { q: 'What Does The Branch Health Score Mean?',
-    a: 'It is a single score out of 100 blending how the branch’s wait time compares to your target, how many visits it completes, how well it controls no-shows, and its staffing discipline. Roughly: 80+ is good, 60–79 is fair, under 60 needs attention. Open a manager to see which of the four is dragging the score down.' },
-  { q: 'How Do I Support An Underperforming Branch?',
-    a: 'Start with Do This Next on the Overview — it ranks issues by how much they cost you against your targets. Then open Managers for that branch’s score breakdown, and Busy Times to see which hours it is under pressure. The usual fix is moving cover to the peak hours shown there.' },
-  { q: 'Where Do These Numbers Come From?',
-    a: 'Every figure is counted from real tickets — someone joined a line, was called, and was either served or did not answer. Nothing is estimated except items explicitly labelled as a forecast, which come from the prediction models.' },
-  { q: 'Why Does A Branch Show Fewer People Than I Counted?',
-    a: 'The system only knows about people who joined a line, through the Lyne app or a branch kiosk. Someone who walked up to a counter without taking a ticket was never in the queue, so they are not in the count.' },
-  { q: 'How Often Do The Numbers Update?',
-    a: 'They recalculate automatically in the background on a schedule, and the timestamp beside Update always tells you how fresh they are. If you need them recalculated immediately — before a meeting, say — press Update.' },
-];
+/** The Division's / executive's Help questions, in this organisation's words. */
+const execFaq = (t: SectorTerms) => {
+  const place = lower(t.location.one);
+  const mgr = lower(t.manager.one);
+  return [
+    { q: `How Do I Set ${t.org} Targets?`,
+      a: `Open Targets and set the average wait in minutes, the share of ${lower(t.visit.many)} you expect to be completed, and the share who never answer the call that you will tolerate, then save. Every ${place}, ${mgr} and ${lower(t.roles.supervisor)} screen is measured against those numbers straight away.` },
+    { q: `What Does The ${t.location.one} Health Score Mean?`,
+      a: `It is a single score out of 100 blending how the ${place}’s wait time compares to your target, how many ${lower(t.visit.many)} it completes, how few people miss their call, and its staffing discipline. Roughly: 80+ is good, 60–79 is fair, under 60 needs attention. Open a ${mgr} to see which of the four is dragging the score down.` },
+    { q: `How Do I Support An Underperforming ${t.location.one}?`,
+      a: `Start with the Overview, which puts what most needs attention first. Then open ${t.manager.many} for that ${place}’s score breakdown, and Busy Times to see which days it is under pressure. The usual fix is moving cover to the peak days shown there.` },
+    { q: 'Where Do These Numbers Come From?',
+      a: `Every figure is counted from real tickets — someone ${lower(t.arrive.past)}, was called, and was either ${lower(t.served)} or did not answer. Nothing is estimated except items explicitly labelled as a forecast, which come from the prediction models.` },
+    { q: `Why Does A ${t.location.one} Show Fewer People Than I Counted?`,
+      a: `The system only knows about people who ${lower(t.arrive.past)}, through the Lyne app or a ${place} kiosk. Someone who walked up to a ${lower(t.counter.one)} without taking a ticket was never in the queue, so they are not in the count.` },
+    { q: 'How Often Do The Numbers Update?',
+      a: 'They recalculate automatically in the background on a schedule, and the timestamp beside Update always tells you how fresh they are. If you need them recalculated immediately — before a meeting, say — press Update.' },
+  ];
+};
 import { CalendarDays, MapPin } from 'lucide-react';
 import { num, fmtN, titleCase, managerScores, dailyRollup, clockLabel, deriveOpsAlerts } from './insights';
 import { labelFor, makeWindow, previousWindow, rowsIn, today, windowDaysOf } from './dateWindow';
@@ -63,19 +68,37 @@ const NAV: NavItem[] = [
 
 const DOW = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
+/** Weekday of a calendar date. The date part is read as a date, not as an
+ *  instant, so a midnight-UTC timestamp cannot become the day before in Jamaica. */
+const weekdayOf = (v: unknown) => {
+  const [y, m, d] = String(v).slice(0, 10).split('-').map(Number);
+  return new Date(y, (m || 1) - 1, d || 1).getDay();
+};
+
+/** Visits by location and weekday. `levels` (0–3) shade the Overview's grid;
+ *  `perDay` is the people on an average one of that weekday in the period,
+ *  which is what Busy Times counts and prints. */
 function branchHeatmap(trends: any[]) {
   const byBranch = new Map<string, Map<number, number>>();
+  const dates = new Map<number, Set<string>>();
   trends.forEach((t) => {
     const name = t.branch_name || 'Branch';
-    const dow = new Date(String(t.visit_date)).getDay();
+    const dow = weekdayOf(t.visit_date);
     if (!byBranch.has(name)) byBranch.set(name, new Map());
     const m = byBranch.get(name)!;
     m.set(dow, (m.get(dow) || 0) + num(t.total_visits));
+    if (!dates.has(dow)) dates.set(dow, new Set());
+    dates.get(dow)!.add(String(t.visit_date).slice(0, 10));
   });
   const max = Math.max(1, ...[...byBranch.values()].flatMap((m) => [...m.values()]));
   const order = [1, 2, 3, 4, 5, 6, 0];
   const lvl = (v: number) => (v <= 0 ? 0 : v / max > 0.66 ? 3 : v / max > 0.33 ? 2 : 1);
-  const rows = [...byBranch.entries()].map(([label, m]) => ({ label: titleCase(label), levels: order.map((d) => lvl(m.get(d) || 0)) }));
+  const avg = (m: Map<number, number>, d: number) => Math.round((m.get(d) || 0) / Math.max(1, dates.get(d)?.size ?? 0));
+  const rows = [...byBranch.entries()].map(([label, m]) => ({
+    label: titleCase(label),
+    levels: order.map((d) => lvl(m.get(d) || 0)),
+    perDay: order.map((d) => avg(m, d)),
+  }));
   return { cols: order.length, colLabels: order.map((d) => DOW[d]), rows };
 }
 
@@ -277,11 +300,11 @@ export default function ExecutiveDashboard() {
     summary, windowRows, prevRows,
     rawSummary: d.summary as any[], week, served, completed, noShows, avgWait,
     target, managers, branchTrends: d.branchTrends as any[], branchWeek, services: d.services as any[],
-    channels: d.channels, preds, heat, org, adminName: d.admin?.name, visitorPlural: terms.visitor.many,
-    faq: EXEC_FAQ,
+    channels: d.channels, preds, heat, org, adminName: d.admin?.name, terms,
+    faq: execFaq(terms),
     queues: d.queues as any[], branchManagers: d.branchManagers as any[],
   }), [summary, windowRows, prevRows, d.summary, week, served, completed, noShows, avgWait, target, managers,
-       d.branchTrends, branchWeek, d.services, d.channels, preds, heat, org, d.admin, terms.visitor.many,
+       d.branchTrends, branchWeek, d.services, d.channels, preds, heat, org, d.admin, terms,
        d.queues, d.branchManagers]);
 
   const qcExec = useQueryClient();
