@@ -49,6 +49,7 @@ test('the reminder text fits one segment, names Lyne, says how to stop and carri
     assert.equal(fitsOneSegment(text), true, text);
     assert.match(text, /^Lyne: /);
     assert.match(text, /Stop texts/);
+    assert.doesNotMatch(text, /\.\./, 'a time ending in "a.m." closes the sentence once');
   }
   assert.doesNotMatch(reminderNote({ ...member, reference: null }), /case number/);
 });
