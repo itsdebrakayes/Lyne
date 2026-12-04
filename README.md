@@ -424,7 +424,7 @@ For a court demo, load **Pearson Specter**, an invented traffic court (Justice R
 cd apps/backend && ALLOW_DEMO_JUDICIARY_SEED=true MYSQL_HOST=127.0.0.1 MYSQL_PORT=3308 node scripts/seed-demo-judiciary.js --create-logins
 ```
 
-The seed needs migrations 055–062 on the demo database. Re-run it on the morning of the demo so "today" is today. It also leaves the court user the reminder their phone got at 4 p.m. the day before, written by the reminder job's own words.
+The seed needs migrations 055–062 on the demo database. Re-run it on the morning of the demo so "today" is today. Today's day is laid out between the court opening (the sitting's `starts_at`, 9:30) and the moment the seed runs, so nobody has checked in before the doors opened: run at 10:30 it is an hour of a court, with waits that keep growing from there; run in the afternoon it is the full day. It also leaves the court user the reminder their phone got at 4 p.m. the day before, written by the reminder job's own words.
 
 Each surface in development:
 

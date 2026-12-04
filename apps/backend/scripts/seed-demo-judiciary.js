@@ -250,7 +250,7 @@ function simulate(today, { firstMonday, lastFriday }) {
     if (day >= today) continue;
     for (const e of entries) {
       e.attended = chance(0.68);
-      e.arrive = int(8 * 60 + 20, 11 * 60 + 30);
+      e.arrive = int(9 * 60 + 30, 12 * 60);
       e.room = pick(ROOMS);
       if (!e.attended) {
         if (chance(0.5)) relist(due, e.matter, addDays(day, int(14, 35)), lastFriday);
@@ -479,10 +479,36 @@ async function main() {
       WHERE business_id = ? AND session_date < CURDATE()`,
     [BIZ]
   );
+  /* Today is written in minutes before now, for a court that has sat about
+     four hours: the dealt-with were heard one after another in each courtroom,
+     after waits of 30 to 80 minutes. Seeded earlier in the court's day, all of
+     it is pressed into the time since the court opened (today's `starts_at`),
+     so nobody checks in before the doors open and every wait keeps its share. */
+  const calledAgo = (i) => 195 - Math.floor(i / ROOMS.length) * 17;
+  const roomOf = (key) => ROOMS.find((r) => r.key === key);
+  const todayArrival = ({ e, i }) => {
+    const [kind, a] = e.plan.split(':');
+    if (kind === 'wait' || kind === 'stood') return Number(a);
+    if (kind === 'called') return 152;
+    if (kind === 'serving') return 160 - ROOMS.indexOf(roomOf(a)) * 2;
+    return calledAgo(i) + 30 + (i % 5) * 12;
+  };
+  const SAT_FOR = 200;
+  const todayEntries = schedule.find((b) => b.day === today).entries;
+  const longest = Math.max(SAT_FOR, ...todayEntries.map((e, i) => (e.plan && e.plan !== 'none' ? todayArrival({ e, i }) : 0)));
+  const [[opened]] = await pool.query(
+    'SELECT TIMESTAMPDIFF(MINUTE, TIMESTAMP(session_date, starts_at), NOW()) AS since FROM scheduled_sessions WHERE id = ?',
+    [idOf(today)]
+  );
+  const since = opened?.since ?? longest;
+  if (since < 30) console.warn(`The court opened ${since} minutes ago: today's check-ins are spread over the last 30 minutes, some before it opened.`);
+  const squeeze = Math.min(1, Math.max(30, since - 2) / longest);
+  const ago = (minutes) => Math.max(1, Math.round(minutes * squeeze));
+  console.log(`Today: the court opened ${since} minutes ago; the day's times are ${Math.round(squeeze * 100)}% of a four-hour sitting.`);
   await pool.query(
-    `UPDATE scheduled_sessions SET status = 'in_progress', started_at = DATE_SUB(NOW(), INTERVAL 200 MINUTE)
+    `UPDATE scheduled_sessions SET status = 'in_progress', started_at = DATE_SUB(NOW(), INTERVAL ? MINUTE)
       WHERE business_id = ? AND session_date = CURDATE()`,
-    [BIZ]
+    [ago(SAT_FOR), BIZ]
   );
   /* Who came, how long they waited, and what happened. */
   let customerId = null;
@@ -524,17 +550,6 @@ async function main() {
     }
     const queueId = queueIds.get(block.day);
 
-    /* Minutes ago, today: the dealt-with were heard one after another in each
-       courtroom from the morning, after waits of 30 to 80 minutes. */
-    const calledAgo = (i) => 195 - Math.floor(i / ROOMS.length) * 17;
-    const roomOf = (key) => ROOMS.find((r) => r.key === key);
-    const todayArrival = ({ e, i }) => {
-      const [kind, a] = e.plan.split(':');
-      if (kind === 'wait' || kind === 'stood') return Number(a);
-      if (kind === 'called') return 152;
-      if (kind === 'serving') return 160 - ROOMS.indexOf(roomOf(a)) * 2;
-      return calledAgo(i) + 30 + (i % 5) * 12;
-    };
     // Arrival order decides the place in line, as it does on the day.
     const arrivals = block.entries
       .map((e, i) => ({ e, i }))
@@ -556,16 +571,16 @@ async function main() {
       let room = null;
       if (block.day === today) {
         const [kind, a, b] = e.plan.split(':');
-        const ago = todayArrival({ e, i });
+        const joinedAgo = ago(todayArrival({ e, i }));
         const dealt = ['disposed', 'adjourned', 'continued'].includes(kind);
         if (dealt || kind === 'serving' || kind === 'called') room = roomOf(a);
         if (kind === 'stood') room = ROOMS[i % ROOMS.length];
         status = dealt ? 'served' : kind === 'called' ? 'called' : kind === 'serving' ? 'in_service' : 'waiting';
         at = {
-          joined: `DATE_SUB(NOW(), INTERVAL ${ago} MINUTE)`,
-          called: dealt ? `DATE_SUB(NOW(), INTERVAL ${calledAgo(i)} MINUTE)` : ['called', 'serving'].includes(kind) ? `DATE_SUB(NOW(), INTERVAL ${kind === 'called' ? 2 : 9} MINUTE)` : 'NULL',
-          serving: dealt ? `DATE_SUB(NOW(), INTERVAL ${calledAgo(i) - 1} MINUTE)` : kind === 'serving' ? 'DATE_SUB(NOW(), INTERVAL 8 MINUTE)' : 'NULL',
-          done: dealt ? `DATE_SUB(NOW(), INTERVAL ${calledAgo(i) - 9} MINUTE)` : 'NULL',
+          joined: `DATE_SUB(NOW(), INTERVAL ${joinedAgo} MINUTE)`,
+          called: dealt ? `DATE_SUB(NOW(), INTERVAL ${ago(calledAgo(i))} MINUTE)` : ['called', 'serving'].includes(kind) ? `DATE_SUB(NOW(), INTERVAL ${kind === 'called' ? 2 : 9} MINUTE)` : 'NULL',
+          serving: dealt ? `DATE_SUB(NOW(), INTERVAL ${ago(calledAgo(i) - 1)} MINUTE)` : kind === 'serving' ? 'DATE_SUB(NOW(), INTERVAL 8 MINUTE)' : 'NULL',
+          done: dealt ? `DATE_SUB(NOW(), INTERVAL ${ago(calledAgo(i) - 9)} MINUTE)` : 'NULL',
         };
         e.todayKind = kind;
         e.flag = kind === 'wait' ? b || null : null;
@@ -612,7 +627,7 @@ async function main() {
       if (block.day === today ? e.todayKind === 'stood' : e.stoodDown) {
         await pool.query(
           `INSERT INTO hearing_outcomes (id, business_id, ticket_id, registration_id, session_id, reference, reference_key, outcome, reason, recorded_by, recorded_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, 'stood_down', ?, ?, ${block.day === today ? 'DATE_SUB(NOW(), INTERVAL 25 MINUTE)' : at.called})`,
+           VALUES (?, ?, ?, ?, ?, ?, ?, 'stood_down', ?, ?, ${block.day === today ? `DATE_SUB(NOW(), INTERVAL ${ago(25)} MINUTE)` : at.called})`,
           [uuidFor('stood', ticketId), BIZ, ticketId, regId, sessionId, e.matter.ref, refKey, pick(['waiting_attorney', 'waiting_party', 'court_busy']), clerkFor(room)]
         );
         outcomes += 1;
@@ -639,7 +654,7 @@ async function main() {
              next_date, next_session_id, recorded_by, recorded_at)
            VALUES (?, ?, NULL, NULL, ?, ?, ?, 'adjourned', 'dna_warrant', ?, ?, ?, DATE_SUB(NOW(), INTERVAL ? MINUTE))`,
           [uuidFor('warrant', sessionId, e.matter.ref), BIZ, sessionId, e.matter.ref, e.matter.ref.toUpperCase().replace(/[^A-Z0-9]/g, ''),
-            nextDate, idOf(nextDate) || null, clerkFor(ROOMS[(k * 3) % ROOMS.length]), 150 - k * 45]
+            nextDate, idOf(nextDate) || null, clerkFor(ROOMS[(k * 3) % ROOMS.length]), ago(150 - k * 45)]
         );
         outcomes += 1;
       }
