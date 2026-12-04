@@ -157,9 +157,8 @@ async function liveSummaryRows({ businessId, branchId, serviceIds, from, to }) {
   return rows;
 }
 
-const ymdOf = (v) => (v instanceof Date
-  ? `${v.getFullYear()}-${String(v.getMonth() + 1).padStart(2, '0')}-${String(v.getDate()).padStart(2, '0')}`
-  : String(v).slice(0, 10));
+/* A DATE arrives as "YYYY-MM-DD" (db/pool.js); from and to may carry a time. */
+const ymdOf = (v) => String(v ?? '').slice(0, 10);
 
 // Daily summary
 router.get('/summary', requireAuth, requireStaffRole('supervisor', 'manager', 'executive'), requireBusinessAccess(), requireBranchAccess, async (req, res) => {
@@ -796,7 +795,7 @@ router.get('/channels', requireAuth, requireStaffRole('supervisor', 'manager', '
       params
     );
     const trendRows = trend.map((r) => ({
-      week_start: String(r.week_start).slice(0, 10),
+      week_start: r.week_start,
       total: Number(r.total),
       app_pct: r.total ? Math.round((Number(r.app) / Number(r.total)) * 1000) / 10 : 0,
     }));
@@ -1077,10 +1076,10 @@ router.get('/export-csv', requireAuth, requireStaffRole('supervisor', 'manager',
     const headers = Object.keys(rows[0]);
     /* csvRow quotes line breaks as well as commas, and stops a cell that starts
        with = + - @ from running as a formula in a spreadsheet (utils/csv.js).
-       Dates keep the text form this export has always used. */
+       visit_date is the day as "YYYY-MM-DD", which pandas reads as a date. */
     const csvLines = [
       csvRow(headers),
-      ...rows.map(r => csvRow(headers.map(h => (r[h] instanceof Date ? String(r[h]) : r[h]))))
+      ...rows.map(r => csvRow(headers.map(h => r[h])))
     ];
     res.setHeader('Content-Type', 'text/csv');
     res.setHeader('Content-Disposition', `attachment; filename="queue_history_${business_id}.csv"`);

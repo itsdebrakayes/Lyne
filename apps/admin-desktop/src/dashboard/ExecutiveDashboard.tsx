@@ -47,7 +47,7 @@ const execFaq = (t: SectorTerms) => {
   ];
 };
 import { CalendarDays, MapPin } from 'lucide-react';
-import { num, fmtN, titleCase, managerScores, dailyRollup, clockLabel, deriveOpsAlerts } from './insights';
+import { num, fmtN, titleCase, managerScores, dailyRollup, deriveOpsAlerts } from './insights';
 import { labelFor, makeWindow, previousWindow, rowsIn, today, windowDaysOf } from './dateWindow';
 import { DateWindowChip } from './DateWindowChip';
 import { Empty } from './ManagerDashboard';
@@ -192,85 +192,6 @@ export default function ExecutiveDashboard() {
   // ── Trends tab: "at a glance" on Overview, full depth on its own tab ──
   const [showA, setShowA] = useState(true);
   const [showB, setShowB] = useState(true);
-  const [range, setRange] = useState('week');
-  const [monthOffset, setMonthOffset] = useState(0);
-  const RANGES: [string, string][] = [['day', 'Day'], ['week', 'Week'], ['month', 'Month'], ['90', '90 Days']];
-
-  const months = useMemo(() => {
-    const set = new Set(summary.map((s: any) => String(s.summary_date).slice(0, 7)));
-    return [...set].sort();
-  }, [summary]);
-  const activeMonth = months[months.length - 1 - monthOffset] || months[months.length - 1] || '';
-  const monthName = activeMonth
-    ? new Date(`${activeMonth}-01T00:00:00`).toLocaleDateString([], { month: 'long', year: 'numeric' })
-    : '—';
-
-  const drill = useMemo(() => {
-    if (range === 'day') {
-      const byHour = new Map<number, number>();
-      (d.demandHourly as any[]).forEach((c) => byHour.set(num(c.bucket), (byHour.get(num(c.bucket)) || 0) + num(c.visit_count)));
-      const hours = [...byHour.keys()].sort((a, b) => a - b);
-      return {
-        values: hours.map((h) => byHour.get(h) || 0), labels: hours.map((h) => clockLabel(h)),
-        caption: 'Arrivals by hour of day, totalled across every branch — this is where your day peaks.', unit: 'customers',
-      };
-    }
-    if (range === 'month') {
-      const rows = summary.filter((s: any) => String(s.summary_date).slice(0, 7) === activeMonth);
-      return {
-        values: rows.map((s: any) => num(s.total_visitors)),
-        labels: rows.map((s: any) => new Date(s.summary_date).toLocaleDateString([], { day: 'numeric' })),
-        caption: `Customers served each day in ${monthName}.`, unit: 'served',
-      };
-    }
-    const rows = summary.slice(-7);
-    return {
-      values: rows.map((s: any) => num(s.total_visitors)),
-      labels: rows.map((s: any) => new Date(s.summary_date).toLocaleDateString([], { weekday: 'short' })),
-      caption: 'Customers served each day over the last 7 days.', unit: 'served',
-    };
-  }, [range, summary, d.demandHourly, activeMonth, monthName]);
-  const drillAvg = Math.round(drill.values.reduce((a, b) => a + b, 0) / Math.max(1, drill.values.length));
-  const drillPeak = drill.values.length ? drill.values.indexOf(Math.max(...drill.values)) : -1;
-
-  // The 90-day period broken into months, each with its own graph + reading.
-  const [trendReport, setTrendReport] = useState(false);
-  const reportMonths = useMemo(() => {
-    const byMonth = new Map<string, any[]>();
-    summary.slice(-90).forEach((s: any) => {
-      const k = String(s.summary_date).slice(0, 7);
-      if (!byMonth.has(k)) byMonth.set(k, []);
-      byMonth.get(k)!.push(s);
-    });
-    return [...byMonth.entries()].sort(([a], [b]) => a.localeCompare(b));
-  }, [summary]);
-
-  // 90 days is deliberately a REPORT, not a graph — 90 points at this traffic
-  // is unreadable, so it's summarised week by week instead.
-  const ninety = useMemo(() => {
-    const rows = summary.slice(-90);
-    const sum = (k: string) => rows.reduce((t: number, s: any) => t + num(s[k]), 0);
-    const weeks: any[] = [];
-    for (let i = 0; i < rows.length; i += 7) {
-      const g = rows.slice(i, i + 7);
-      if (!g.length) continue;
-      weeks.push({
-        from: g[0].summary_date, to: g[g.length - 1].summary_date,
-        served: g.reduce((t: number, s: any) => t + num(s.total_visitors), 0),
-        done: g.reduce((t: number, s: any) => t + num(s.completed_count), 0),
-        ns: g.reduce((t: number, s: any) => t + num(s.no_show_count), 0),
-        wait: g.reduce((t: number, s: any) => t + num(s.avg_wait_time_minutes), 0) / g.length,
-      });
-    }
-    const best = rows.reduce((b: any, s: any) => (!b || num(s.total_visitors) > num(b.total_visitors) ? s : b), null);
-    const quiet = rows.reduce((b: any, s: any) => (!b || num(s.total_visitors) < num(b.total_visitors) ? s : b), null);
-    return {
-      days: rows.length, served: sum('total_visitors'), done: sum('completed_count'), ns: sum('no_show_count'),
-      wait: sum('avg_wait_time_minutes') / Math.max(1, rows.length),
-      best, quiet, weeks: weeks.reverse(),
-    };
-  }, [summary]);
-
   const titles: Record<string, [string, string]> = {
     overview: ['The Business, In Five Seconds', `${branchCount} Branches, This Week, Against The Company Targets.`],
     trends: ['Trends', 'How The Business Is Moving Over Time — Pick A Period.'],

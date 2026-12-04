@@ -39,6 +39,14 @@ test('the pool never pins a fixed UTC offset', () => {
   assert.notEqual(String(timezone).toUpperCase(), 'Z');
 });
 
+test('a DATE leaves the pool as "YYYY-MM-DD", and only a DATE', () => {
+  // As a JS Date at local midnight, JSON sent "2026-12-03" as
+  // "2026-12-02T22:00:00.000Z" from any zone east of UTC, a day early.
+  // DATETIME and TIMESTAMP are instants and must stay Dates for the timezone
+  // above to apply. test/db/date-columns.db.test.js checks the driver itself.
+  assert.deepEqual(pool.pool.config.connectionConfig.dateStrings, ['DATE']);
+});
+
 // The pool is created lazily, but requiring it registers a connection pool that
 // would otherwise hold the test runner open.
 test.after(() => pool.end());

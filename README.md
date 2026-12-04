@@ -274,6 +274,8 @@ Mobile build-time variables (`EXPO_PUBLIC_API_URL`, `EXPO_PUBLIC_SITE_URL`, `EXP
 
 ## 8. Database
 
+**Dates and times.** The API and MySQL keep one wall clock: both take `APP_TZ` (America/Jamaica), and the pool reads and writes instants in the process zone (`timezone: 'local'` in `apps/backend/src/db/pool.js`). A DATE column is a calendar day and leaves the API as `"YYYY-MM-DD"` (`dateStrings: ['DATE']`), whatever zone the server runs in; DATETIME and TIMESTAMP stay instants. The admin and the phone read a day with `parseDateOnly()` (`src/lib/dates.ts` in each), never `new Date("2026-12-03")`, which is midnight UTC and so the evening before in Jamaica. A lint rule in `tools/checks/eslint.config.mjs` stops a DATE field going straight into `new Date()`, and `test/db/date-columns.db.test.js` checks the day comes out the same in five zones.
+
 **Targets** are set by the executive for the company and refined by a manager for their branch. Every save needs a reason, and each metric that moved is written to `target_changes` (migration 044) with its old and new value; both Targets tabs show that change history (`GET /targets/history`).
 
 **Reports** (Reports tab, managers and executives; `dashboard/reportDoc.ts`) are written as a study, not a printout: introduction, methodology with sample sizes, numbered figures each with a "what this shows" paragraph and an analysis, observations, a final analysis with reasoned recommendations, limitations and appendices. Every sentence is generated from the period's figures; charts are table cells so Word keeps them.

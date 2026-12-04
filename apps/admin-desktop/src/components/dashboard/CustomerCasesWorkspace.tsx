@@ -33,6 +33,7 @@ import {
   AlertCircle, ArrowLeft, CalendarClock, ChevronRight, Mail, Phone, RotateCcw, User,
 } from 'lucide-react';
 import api from '@/lib/apiClient';
+import { parseDateOnly } from '@/lib/dates';
 import { CaseWatch } from './CaseWatch';
 
 type Pattern = 'same_service' | 'multiple_services';
@@ -108,12 +109,14 @@ const REASON_LABEL: Record<string, string> = {
 };
 const label = (k: string) => REASON_LABEL[k] || k.replace(/_/g, ' ');
 
+/* A visit's day ("YYYY-MM-DD") is that calendar day here, not midnight UTC;
+   member_since and created_at are instants. parseDateOnly reads both. */
 const fmtDate = (v: string) =>
-  new Date(v).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
+  parseDateOnly(v).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
 
 /** Days between two dates, inclusive-ish — "over 17 days" reads better than two dates. */
 function spanDays(from: string, to: string) {
-  const d = Math.round((new Date(to).getTime() - new Date(from).getTime()) / 86_400_000);
+  const d = Math.round((parseDateOnly(to).getTime() - parseDateOnly(from).getTime()) / 86_400_000);
   return Math.max(1, d);
 }
 
