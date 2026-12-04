@@ -554,7 +554,8 @@ function ClerkDesk({ sitting, matters, terms, me, room }: {
   const next = queue[0];
   const after = stage === 'idle' ? queue[1] : queue[0];
   const behind = stage === 'idle' ? Math.max(0, queue.length - 2) : Math.max(0, queue.length - 1);
-  const dealt = matters.filter((m) => ['disposed', 'continued', 'adjourned'].includes(m.standing)).length;
+  const sharedRoom = room && room !== sitting.name ? room : null;
+  const dealt = matters.filter((m) => ['disposed', 'continued', 'adjourned'].includes(m.standing) && (!sharedRoom || m.courtroom === sharedRoom)).length;
   const now = useNow(1000).getTime();
   const [held, setDraft] = useState<Draft>(blankDraft(''));
   const draft = held.key === current?.reference_key ? held : blankDraft(current?.reference_key || '');
@@ -591,8 +592,8 @@ function ClerkDesk({ sitting, matters, terms, me, room }: {
         <div className="ql-meta">
           {stage !== 'idle' && current && waitedMinutes(current) !== null ? <span><Users size={14} />Waited {waitedMinutes(current)} min before the call</span> : null}
           {stage === 'idle' && next?.waiting_minutes != null ? <span><Users size={14} />Here {mins(next.waiting_minutes)}</span> : null}
-          <span><CheckCircle2 size={14} />{dealt} dealt with today</span>
-          <span><MapPin size={14} />{room && room !== sitting.name ? `${room} · ${sitting.name} Line` : sitting.name}{sitting.presiding ? ` · ${sitting.presiding}` : ''}</span>
+          <span><CheckCircle2 size={14} />{dealt} dealt with {sharedRoom ? `in ${sharedRoom} ` : ''}today</span>
+          <span><MapPin size={14} />{sharedRoom ? `${sharedRoom} · ${sitting.name} Line` : sitting.name}{sitting.presiding ? ` · ${sitting.presiding}` : ''}</span>
         </div>
 
         <div className="ql-clocks">
