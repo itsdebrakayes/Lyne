@@ -23,6 +23,9 @@ const TYPE_ICON: Record<string, keyof typeof Ionicons.glyphMap> = {
   called: 'megaphone-outline',
   no_show: 'alert-circle-outline',
   queue_update: 'swap-vertical-outline',
+  court_reminder: 'calendar-outline',
+  court_next: 'walk-outline',
+  court_soon: 'hourglass-outline',
 };
 
 function timeAgo(value: string) {

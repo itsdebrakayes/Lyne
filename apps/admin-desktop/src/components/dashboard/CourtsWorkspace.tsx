@@ -63,6 +63,8 @@ type Standing = 'being_heard' | 'called' | 'present' | 'stood_down' | 'expected'
 type Matter = {
   reference: string;
   reference_key: string;
+  /** Aged 70 and over, a minor, a custody plea or in custody: called before the rest (`CALL_FIRST` on the server). */
+  call_first: boolean;
   title: string | null;
   hearing_type: string | null;
   time: string | null;
@@ -121,7 +123,6 @@ const VIA: Record<string, string> = { app: 'on their phone', web: 'online', kios
 const FLAG_LABEL: Record<string, string> = {
   aged_70_plus: 'Aged 70+', minor: 'Minor', custody_plea: 'Custody Plea', in_custody: 'In Custody', restricted: 'Restricted',
 };
-const PRIORITY = ['aged_70_plus', 'minor', 'custody_plea', 'in_custody'];
 
 const STANDING: Record<Standing, { label: string; kind: 'open' | 'busy' | 'soon' | 'closed' | 'free' | 'neutral' }> = {
   being_heard: { label: 'Being Heard', kind: 'open' },
@@ -426,7 +427,7 @@ function draftReady(d: Draft, terms: Terms) {
     Practice Directions put first, then the list's own order. */
 function callOrder(matters: Matter[]) {
   const waiting = matters.filter((m) => m.ticket_id && ['present', 'stood_down'].includes(m.standing));
-  const first = (m: Matter) => (m.flags.some((f) => PRIORITY.includes(f)) ? 0 : 1);
+  const first = (m: Matter) => (m.call_first ? 0 : 1);
   return [...waiting].sort((a, b) => first(a) - first(b));
 }
 
@@ -989,12 +990,12 @@ function BenchList({ businessId, branchId, canFlag, serviceId, sittingId }: {
   });
   const matters = useMemo(() => {
     const list = [...(detail.data?.matters || [])];
-    const pri = (m: Matter) => (m.flags.some((f) => PRIORITY.includes(f)) ? 0 : 1);
+    const pri = (m: Matter) => (m.call_first ? 0 : 1);
     const here = (m: Matter) => (['being_heard', 'called', 'present', 'stood_down'].includes(m.standing) ? 0 : ['expected', 'not_arrived'].includes(m.standing) ? 1 : 2);
     return list.sort((a, b) => here(a) - here(b) || pri(a) - pri(b) || String(a.time || '99').localeCompare(String(b.time || '99')));
   }, [detail.data]);
   const s = detail.data?.sitting;
-  const priorityCount = matters.filter((m) => m.flags.some((f) => PRIORITY.includes(f)) && !['disposed', 'continued', 'adjourned'].includes(m.standing)).length;
+  const priorityCount = matters.filter((m) => m.call_first && !['disposed', 'continued', 'adjourned'].includes(m.standing)).length;
   const here = matters.filter((m) => ['being_heard', 'called', 'present', 'stood_down'].includes(m.standing)).length;
   const remaining = matters.filter((m) => !['disposed', 'continued', 'adjourned', 'absent', 'left'].includes(m.standing)).length;
 
@@ -1015,7 +1016,7 @@ function BenchList({ businessId, branchId, canFlag, serviceId, sittingId }: {
         <div className="ct-bench">
           {matters.map((m) => {
             const st = STANDING[m.standing];
-            const isPri = m.flags.some((f) => PRIORITY.includes(f));
+            const isPri = m.call_first;
             const isOpen = open === m.reference_key;
             const toggle = () => setOpen(isOpen ? '' : m.reference_key);
             return (

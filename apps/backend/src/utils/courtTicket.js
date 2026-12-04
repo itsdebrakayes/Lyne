@@ -12,7 +12,8 @@
  */
 const { randomUUID } = require('crypto');
 const pool = require('../db/pool');
-const { OUTCOMES, reasonLabel } = require('./hearingTerms');
+const { OUTCOMES, reasonLabel, callsFirst } = require('./hearingTerms');
+const { textNearlyUp } = require('./smsAlerts');
 
 function dayLabel(iso) {
   const [y, m, d] = String(iso || '').split('-').map(Number);
@@ -102,34 +103,58 @@ async function courtDetails(ticket, { owner }) {
   };
 }
 
-/* How many of the next people waiting are told, and what each is told. */
+/* How many of the next people waiting are told, and what each is told: on a
+   video sitting, to be on the link; where several courtrooms call from one
+   line, to stay close until one is free. */
 const NEARLY_UP = [
-  { type: 'court_next', text: (room) => `You are next in ${room}. Join the video hearing now and wait to be admitted.` },
-  { type: 'court_soon', text: (room) => `One matter is ahead of yours in ${room}. Get ready to join the video hearing.` },
+  {
+    type: 'court_next',
+    text: (room) => `You are next in ${room}. Join the video hearing now and wait to be admitted.`,
+    inPerson: 'You are next. Stay close to the courtrooms: Lyne will tell you which courtroom to go to as soon as one is free.',
+  },
+  {
+    type: 'court_soon',
+    text: (room) => `One matter is ahead of yours in ${room}. Get ready to join the video hearing.`,
+    inPerson: 'One person is ahead of you. Stay close to the courtrooms so you are ready when you are called.',
+  },
 ];
 
 /**
- * A video or hybrid sitting has just called a matter: tell the next people on
- * its list to be on the link. The push says only that they are nearly up; the
- * room and the link are in the app, behind their sign-in. Each person is told
- * each thing once, however often the clerk calls and stands matters down.
+ * A matter has just been called: tell the next people in the order the desk
+ * will call them (CALL_FIRST matters first, then check-in order). On a video
+ * sitting they are told to be on the link; on a line several courtrooms call
+ * from, to stay close, and the very next one is also texted if they agreed to
+ * texts. A courtroom with its own list, where people sit and hear their name,
+ * sends nothing. The push says only that they are nearly up; the details are
+ * in the app, behind their sign-in. Each person is told each thing once.
  */
 async function warnNearlyUp(calledTicket) {
   const [[sitting]] = await pool.query(
-    `SELECT ss.id, ss.name, ss.hearing_mode FROM session_registrations r
+    `SELECT ss.id, ss.name,
+            (SELECT COUNT(lc.id) FROM counters lc WHERE lc.service_id = ss.service_id AND lc.is_active) AS courtrooms,
+            ss.hearing_mode FROM session_registrations r
        JOIN scheduled_sessions ss ON ss.id = r.session_id
       WHERE r.queue_ticket_id = ? LIMIT 1`,
     [calledTicket.id]
   );
-  if (!sitting || !['remote', 'hybrid'].includes(sitting.hearing_mode)) return [];
+  if (!sitting) return [];
+  const video = ['remote', 'hybrid'].includes(sitting.hearing_mode);
+  const sharedLine = !video && Number(sitting.courtrooms) > 1;
+  if (!video && !sharedLine) return [];
 
-  const [next] = await pool.query(
-    `SELECT t.id, t.user_id FROM queue_tickets t
+  const [waiting] = await pool.query(
+    `SELECT t.id, t.user_id, t.position, cl.list_flags, cl.priority_flags FROM queue_tickets t
        JOIN session_registrations r ON r.queue_ticket_id = t.id AND r.session_id = ?
-      WHERE t.queue_id = ? AND t.status = 'waiting' AND t.user_id IS NOT NULL
-      ORDER BY t.position LIMIT ?`,
-    [sitting.id, calledTicket.queue_id, NEARLY_UP.length]
+       LEFT JOIN session_cause_list cl ON cl.session_id = r.session_id AND cl.reference_key = r.reference_key
+      WHERE t.queue_id = ? AND t.status = 'waiting'
+      ORDER BY t.position LIMIT 200`,
+    [sitting.id, calledTicket.queue_id]
   );
+  const flagsOf = (t) => [t.list_flags, t.priority_flags].join(',').split(',').map((f) => f.trim()).filter(Boolean);
+  const next = waiting.filter((t) => t.user_id || !video)
+    .sort((a, b) => (callsFirst(flagsOf(a)) ? 0 : 1) - (callsFirst(flagsOf(b)) ? 0 : 1) || Number(a.position) - Number(b.position))
+    .slice(0, NEARLY_UP.length);
+
   const told = [];
   for (const [i, t] of next.entries()) {
     const step = NEARLY_UP[i];
@@ -140,9 +165,11 @@ async function warnNearlyUp(calledTicket) {
     if (already) continue;
     await pool.query(
       `INSERT INTO notifications (id, user_id, ticket_id, notification_type, channel, message)
-       VALUES (?, ?, ?, ?, 'push', ?)`,
-      [randomUUID(), t.user_id, t.id, step.type, step.text(sitting.name)]
+       VALUES (?, ?, ?, ?, ?, ?)`,
+      [randomUUID(), t.user_id || null, t.id, step.type, t.user_id ? 'push' : 'sms', video ? step.text(sitting.name) : step.inPerson]
     );
+    if (sharedLine && step.type === 'court_next') textNearlyUp(t.id);
+    if (!t.user_id) continue;
     told.push({
       userId: t.user_id,
       title: 'Your hearing',
@@ -153,4 +180,4 @@ async function warnNearlyUp(calledTicket) {
   return told;
 }
 
-module.exports = { courtDetails, warnNearlyUp, NEARLY_UP };
+module.exports = { courtDetails, warnNearlyUp, NEARLY_UP, dayLabel, clock };

@@ -451,6 +451,11 @@ app.listen(PORT, () => {
   const { runMorningNotes } = require('./utils/watchAlerts');
   setInterval(() => runMorningNotes(), 10 * 60 * 1000);
 
+  /* The day-before reminder for a court date, from 4 PM, once per registration
+     (utils/courtReminders.js, reminded_at). */
+  const { runCourtReminders } = require('./utils/courtReminders');
+  setInterval(() => runCourtReminders().catch((err) => console.error('court reminders:', err.message)), 10 * 60 * 1000);
+
   /* ── Line Helper ──
      A MINUTE tick, not fifteen. The whole promise of the feature is joining at
      the moment that was agreed, and a quarter-hour of slack would put somebody

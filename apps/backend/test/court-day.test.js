@@ -262,8 +262,24 @@ test('calling a matter in a video sitting tells the next two people, once each, 
   assert.equal(db.inserts.length, 2);
 });
 
-test('an in-person sitting sends no nearly-up message', async () => {
-  reset({ sitting: { id: 'ss1', name: 'Court No. 9', hearing_mode: 'in_person' }, next: [{ id: 't2', user_id: 'u2' }] });
+test('a courtroom with its own list sends no nearly-up message: people sit in it and hear their name', async () => {
+  reset({ sitting: { id: 'ss1', name: 'Court No. 9', hearing_mode: 'in_person', courtrooms: 1 }, next: [{ id: 't2', user_id: 'u2' }] });
   assert.deepEqual(await warnNearlyUp({ id: 't1', queue_id: 'q1' }), []);
   assert.equal(db.inserts.length, 0);
+});
+
+test('on a line several courtrooms call from, the next two are told to stay close, in the order the desk calls', async () => {
+  reset({
+    sitting: { id: 'ss1', name: 'Traffic Court', hearing_mode: 'in_person', courtrooms: 6 },
+    next: [
+      { id: 't2', user_id: 'u2', position: 2, list_flags: null, priority_flags: null },
+      { id: 't3', user_id: 'u3', position: 3, list_flags: null, priority_flags: 'aged_70_plus' },
+      { id: 't4', user_id: 'u4', position: 4, list_flags: null, priority_flags: null },
+    ],
+  });
+  const pushes = await warnNearlyUp({ id: 't1', queue_id: 'q1' });
+  assert.deepEqual(pushes.map((p) => p.userId), ['u3', 'u2'], 'aged 70 and over is called first, so told first');
+  assert.match(db.inserts[0][5], /You are next\. Stay close to the courtrooms/);
+  assert.match(db.inserts[1][5], /One person is ahead of you/);
+  for (const p of pushes) assert.doesNotMatch(`${p.title} ${p.body}`, /Traffic|Court No/);
 });

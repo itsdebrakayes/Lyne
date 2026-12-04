@@ -61,6 +61,7 @@ const pool = require('../src/db/pool');
 const { seal, fingerprint } = require('../src/lib/fieldCrypto');
 const { importList } = require('../src/routes/listFeed').__internals;
 const { refreshAnalyticsSummaries } = require('../src/jobs/refreshAnalytics');
+const { reminderNote } = require('../src/utils/courtReminders');
 const {
   adminClient, loginIds, passwordsFor, ensureLogins, LOGINS_FILE,
 } = require('./lib/supabaseLogins');
@@ -634,6 +635,24 @@ async function main() {
           );
         }
       }
+    }
+  }
+
+  /* The court user's notifications start from yesterday's: the reminder their
+     phone got at four in the afternoon for today, in the words the reminder
+     job writes (utils/courtReminders.js). */
+  if (customerId) {
+    await pool.query('DELETE FROM notifications WHERE user_id = ?', [customerId]);
+    const [[mine]] = await pool.query(
+      `SELECT r.id, r.reference, DATE_FORMAT(ss.session_date, '%Y-%m-%d') AS date, TIME_FORMAT(ss.starts_at, '%H:%i') AS opens, br.name AS court
+         FROM session_registrations r JOIN scheduled_sessions ss ON ss.id = r.session_id JOIN branches br ON br.id = ss.branch_id
+        WHERE r.user_id = ? AND ss.session_date = ? LIMIT 1`, [customerId, today]);
+    if (mine) {
+      await pool.query(
+        `INSERT INTO notifications (id, user_id, ticket_id, notification_type, channel, message, is_read, sent_at)
+         VALUES (?, ?, NULL, 'court_reminder', 'push', ?, 1, CONCAT(CURDATE() - INTERVAL 1 DAY, ' 16:00:00'))`,
+        [uuidFor('reminder', mine.id), customerId, reminderNote(mine)]);
+      await pool.query(`UPDATE session_registrations SET reminded_at = CONCAT(CURDATE() - INTERVAL 1 DAY, ' 16:00:00') WHERE id = ?`, [mine.id]);
     }
   }
 

@@ -32,7 +32,7 @@ const { sendPushToUser } = require('../utils/pushSender');
 const caseAlerts = require('../utils/caseAlerts');
 const watchAlerts = require('../utils/watchAlerts');
 const {
-  OUTCOMES, GROUPS, STANDARDS, REASONS_BY_OUTCOME, NOT_APPEARING, reasonFor, reasonLabel,
+  OUTCOMES, GROUPS, STANDARDS, REASONS_BY_OUTCOME, NOT_APPEARING, callsFirst, reasonFor, reasonLabel,
 } = require('../utils/hearingTerms');
 
 const COURT_STAFF = ['line_staff', 'supervisor', 'manager', 'executive'];
@@ -500,6 +500,7 @@ router.get('/sittings/:id', requireAuth, requireStaffRole(...COURT_STAFF), async
       return {
         reference: l?.reference || r?.reference,
         flags: [...new Set([...listFlags, ...priority])],
+        call_first: callsFirst([...listFlags, ...priority]),
         priority_flags: priority,
         restricted: listFlags.includes('restricted'),
         waiting_minutes: r?.ticket_status === 'waiting' && r.joined_at ? Math.max(0, Math.round((Date.now() - new Date(r.joined_at).getTime()) / 60000)) : null,

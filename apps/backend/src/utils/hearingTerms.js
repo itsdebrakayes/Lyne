@@ -118,7 +118,12 @@ function reasonLabel(outcome, value) {
  *  a clerk can record for a matter nobody checked in for. */
 const NOT_APPEARING = ['dna_warrant', 'defendant_absent'];
 
+/** List flags that put a matter ahead of the rest: the desk calls these first,
+ *  and the people told they are nearly up are told in the same order. */
+const CALL_FIRST = ['aged_70_plus', 'minor', 'custody_plea', 'in_custody'];
+const callsFirst = (flags) => flags.some((f) => CALL_FIRST.includes(f));
+
 module.exports = {
-  NOT_APPEARING,
+  NOT_APPEARING, CALL_FIRST, callsFirst,
   OUTCOMES, GROUPS, STANDARDS, ADJOURN_REASONS, CONTINUE_REASONS, DISPOSED_REASONS, STAND_DOWN_REASONS, REASONS_BY_OUTCOME, reasonFor, reasonLabel,
 };
