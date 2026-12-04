@@ -77,7 +77,7 @@ export function CourtClerks({ role, clerks, businessId, branchId }: {
 
 /** A clerk's state, read from their courtroom on the live floor. */
 function clerkStatus(c: Clerk, room: ClerkRoom | undefined, counter: string, gap: boolean): { kind: 'open' | 'soon' | 'busy' | 'closed' | 'free'; text: string } {
-  if (c.present === 'off') return { kind: 'closed', text: 'Not In Today' };
+  if (c.present === 'off') return { kind: 'closed', text: c.since && c.since !== '—' ? 'Signed Out' : 'Not In Today' };
   if (c.present === 'break') return { kind: 'soon', text: 'On A Break' };
   if (!c.room) return gap ? { kind: 'busy', text: `No ${counter}` } : { kind: 'free', text: 'Available' };
   return room?.now_hearing ? { kind: 'open', text: 'In Court' } : { kind: 'soon', text: 'Between Matters' };

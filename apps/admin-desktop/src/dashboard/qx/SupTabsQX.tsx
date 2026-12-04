@@ -678,7 +678,7 @@ function useStaffWithDesks(d: SupTabData) {
     }
     return d.staff.map((s) => {
       const desk = deskOf.get(String(s.id));
-      if (desk) return { ...s, desk, deskId: desk, state: s.state === 'idle' ? 'idle' : 'serving' as SupStaff['state'] };
+      if (desk) return { ...s, desk, deskId: desk, state: (s.state === 'off' || s.state === 'break' || s.state === 'idle' ? s.state : 'serving') as SupStaff['state'] };
       // Off the roster stays off; everyone else without a desk is free to cover.
       if (s.state === 'off' || s.state === 'break') return s;
       return { ...s, desk: '—', deskId: null, state: 'unassigned' as SupStaff['state'] };

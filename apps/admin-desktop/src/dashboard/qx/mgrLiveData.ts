@@ -11,6 +11,7 @@
  */
 import type { MgrTabData, MgrStaff, MgrSvc, MgrTargetRow } from './MgrTabsQX';
 import { num, titleCase } from '../insights';
+import { presenceOf, type Presence } from './presence';
 import { GOVERNMENT_TERMS, deskIsLine, lower, type SectorTerms } from '@/hooks/useSectorTerms';
 
 /** "8:04 AM" from a timestamp, or a dash when there is genuinely nothing. */
@@ -43,7 +44,7 @@ export type MgrLiveInput = {
   /** /analytics/staff for the selected period: tickets_handled, avg_handle_minutes */
   staffInWindow: any[];
   /** who is on shift and on a break, live */
-  presence?: Array<{ staff_id: string; on_break: boolean }>;
+  presence?: Presence[];
   /** productivity insight: { slowdowns: [], idle: [] } */
   productivity: any;
   /** /analytics/counters — the desks, and who staff_assignments seats at each */
@@ -189,11 +190,9 @@ export function buildMgrData(i: MgrLiveInput): MgrTabData {
        is known to be present do the performance flags (idle, slow) apply; a
        clerk who has gone home is not "idle with people waiting", they are off. */
     /* The live feed first: the staff list itself refreshes hourly. */
-    const live = (i.presence ?? []).find((p) => String(p.staff_id) === String(s.staff_id));
-    const onBreak = live ? live.on_break : Boolean(s.on_break_since);
-    const onShift = Boolean(live) || Boolean(s.clocked_in_at);
-    const state: MgrStaff['state'] = !onShift ? 'off'
-      : onBreak ? 'break'
+    const here = presenceOf(i.presence, s);
+    const state: MgrStaff['state'] = here === 'off' ? 'off'
+      : here === 'break' ? 'break'
       : idle.has(s.full_name) ? 'idle'
       : slow.has(s.full_name) ? 'slow'
       : desk ? 'serving'

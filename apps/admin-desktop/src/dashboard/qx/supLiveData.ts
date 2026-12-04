@@ -9,6 +9,7 @@
  */
 import type { SupTabData, SupWindow, SupDesk, SupStaff, SupTargetRow } from './SupTabsQX';
 import { num, titleCase } from '../insights';
+import { presenceOf, type Presence } from './presence';
 import { GOVERNMENT_TERMS, lower, type SectorTerms } from '@/hooks/useSectorTerms';
 
 /** "8:04 AM" from a timestamp, or a dash when there is genuinely nothing. */
@@ -48,7 +49,7 @@ export type SupLiveInput = {
   /** Session assignments, owned by the dashboard so they survive tab changes. */
   assigned: Record<string, string | null>;
   /** who is on shift and on a break, live */
-  presence?: Array<{ staff_id: string; on_break: boolean }>;
+  presence?: Presence[];
   onAssign: (deskId: string, staffId: string | null) => void;
   /** False until /analytics/counters has answered. */
   desksLoaded: boolean;
@@ -85,7 +86,9 @@ export function buildSupData(i: SupLiveInput): SupTabData {
        some point today". Reading it off tickets_handled marked everyone in the
        branch as serving, including people with no window at all. Anyone in the
        branch without a desk is free to cover. */
-    const state: SupStaff['state'] = onBreak.has(String(s.staff_id)) ? 'break'
+    const here = presenceOf(i.presence, s);
+    const state: SupStaff['state'] = here === 'off' ? 'off'
+      : here === 'break' ? 'break'
       : idle.has(s.full_name) ? 'idle'
       : desk ? 'serving'
       : 'unassigned';

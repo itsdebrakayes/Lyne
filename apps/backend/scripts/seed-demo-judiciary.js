@@ -54,6 +54,7 @@ if (process.env.ALLOW_DEMO_JUDICIARY_SEED !== 'true') {
 const pool = require('../src/db/pool');
 const { seal, fingerprint } = require('../src/lib/fieldCrypto');
 const { importList } = require('../src/routes/listFeed').__internals;
+const { refreshAnalyticsSummaries } = require('../src/jobs/refreshAnalytics');
 const {
   adminClient, loginIds, passwordsFor, ensureLogins, LOGINS_FILE,
 } = require('./lib/supabaseLogins');
@@ -697,6 +698,29 @@ async function main() {
     [BIZ]
   );
   await pool.query('UPDATE list_feed_keys SET last_used_at = DATE_SUB(NOW(), INTERVAL 4 MINUTE) WHERE id = ?', [KEY]);
+
+  /* Busy Times and the served counts read one record per finished visit, which
+     the API writes when a ticket closes (tickets.js, applyStatusChange). These
+     tickets were closed here, so write the same record the same way: dated and
+     houred by when the visit ended. */
+  await pool.query(
+    `INSERT INTO wait_time_records
+       (id, ticket_id, business_id, branch_id, service_id, visit_date, day_of_week, hour_of_day, month_of_year,
+        wait_time_minutes, service_time_minutes, status, channel)
+     SELECT UUID(), t.id, b.business_id, b.id, q.service_id, DATE(t.completed_at),
+            DAYOFWEEK(t.completed_at) - 1, HOUR(t.completed_at), MONTH(t.completed_at),
+            TIMESTAMPDIFF(SECOND, t.joined_at, COALESCE(t.started_serving_at, t.called_at, t.completed_at)) / 60,
+            CASE WHEN t.status = 'served' AND t.started_serving_at IS NOT NULL
+                 THEN TIMESTAMPDIFF(SECOND, t.started_serving_at, t.completed_at) / 60 END,
+            t.status, t.channel
+       FROM queue_tickets t
+       JOIN queues q ON q.id = t.queue_id
+       JOIN branches b ON b.id = q.branch_id
+      WHERE b.business_id = ? AND t.status IN ('served', 'left', 'cancelled', 'no_show') AND t.completed_at IS NOT NULL
+        AND NOT EXISTS (SELECT 1 FROM wait_time_records w WHERE w.ticket_id = t.id)`,
+    [BIZ]
+  );
+  await refreshAnalyticsSummaries(35, { businessId: BIZ });
 
   console.log(`Seeded ${schedule.length} sittings' worth of lists, ${tickets} check-ins and ${outcomes} recorded outcomes.`);
   console.log(`Today (${today}): ${ROOMS.map((r) => r.name).join(', ')} are sitting. Next week (from ${nextMonday}) is in draft.`);
