@@ -114,6 +114,11 @@ function reasonLabel(outcome, value) {
   return reasonFor(outcome, value)?.label || null;
 }
 
+/** The adjournment reasons for a matter whose person never came: the only ones
+ *  a clerk can record for a matter nobody checked in for. */
+const NOT_APPEARING = ['dna_warrant', 'defendant_absent'];
+
 module.exports = {
+  NOT_APPEARING,
   OUTCOMES, GROUPS, STANDARDS, ADJOURN_REASONS, CONTINUE_REASONS, DISPOSED_REASONS, STAND_DOWN_REASONS, REASONS_BY_OUTCOME, reasonFor, reasonLabel,
 };

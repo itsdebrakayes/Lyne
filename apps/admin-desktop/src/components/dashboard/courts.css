@@ -78,7 +78,8 @@
 .ct-section + .ct-section { margin-top: 16px; }
 .ct-sechead { display: flex; align-items: center; gap: 8px; padding: 0 4px 6px; font-size: 11px; font-weight: 800; letter-spacing: .07em; text-transform: uppercase; color: var(--c-dim); border-bottom: 1px solid var(--c-line); }
 .ct-sechead span { padding: 0 7px; border-radius: 999px; background: var(--c-surface-3); color: var(--c-dim); font-size: 10.5px; letter-spacing: 0; }
-.ct-mrow { display: grid; grid-template-columns: 140px minmax(0, 1fr) auto 84px 150px 64px; gap: 12px; align-items: center; padding: 9px 4px; border-bottom: 1px solid var(--c-line); }
+.ct-mrow { display: grid; grid-template-columns: 140px minmax(0, 1fr) auto 84px 150px 124px; gap: 12px; align-items: center; padding: 9px 4px; border-bottom: 1px solid var(--c-line); }
+.ct-mrow > .qx-btn { justify-self: end; }
 .ct-mrow.st-being_heard, .ct-mrow.st-called { background: var(--c-primary-soft); border-radius: 10px; }
 .ct-mrow.st-disposed, .ct-mrow.st-continued, .ct-mrow.st-adjourned, .ct-mrow.st-absent, .ct-mrow.st-left { opacity: .72; }
 .ct-wait { display: inline-flex; align-items: center; gap: 4px; color: var(--c-dim); font-size: 11.5px; font-weight: 700; white-space: nowrap; }
@@ -173,3 +174,8 @@
 .ql-stage .ct-nextdate small { color: rgba(255, 255, 255, .6); grid-column: 1 / -1; font-size: 11px; font-weight: 600; }
 .ql-stage .ct-input { background: rgba(255, 255, 255, .95); color: #12203A; border-color: transparent; }
 .ct-deskout > .ct-input { width: 100%; box-sizing: border-box; margin-top: 12px; }
+
+/* Did Not Appear: recorded under the matter's row in the running order. */
+.ct-absent { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px; margin: 2px 0 10px; padding: 12px 14px; border-radius: 12px; background: var(--c-surface-2); }
+.ct-absentdate { display: flex; flex-direction: column; gap: 4px; font-size: 11px; font-weight: 800; color: var(--c-dim); }
+.ct-absenterr { flex-basis: 100%; color: var(--c-bad); font-size: 11.5px; font-weight: 700; }

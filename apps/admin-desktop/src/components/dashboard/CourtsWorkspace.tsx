@@ -19,7 +19,7 @@
  * Words are the Judiciary's: matter, sitting, courtroom, Disposed Of, Next
  * Stage, Adjourned, Stood Down. A restricted matter shows its number only.
  */
-import { useMemo, useRef, useState, type ReactNode } from 'react';
+import { Fragment, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   AlertTriangle, ArrowRight, Bell, CalendarCheck, CalendarX, Check, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, Clock, Eye,
@@ -99,6 +99,8 @@ type Terms = {
   reasons: Record<string, Reason[]>;
   /** How often this court recorded each reason in the last 90 days, by outcome. */
   used?: Record<string, Record<string, number>>;
+  /** The adjournment reasons for a matter whose person never came. */
+  not_appearing?: string[];
 };
 
 type FeedImport = {
@@ -683,6 +685,34 @@ function MatterRow({ m, action }: { m: Matter; action?: ReactNode }) {
   );
 }
 
+/* A listed matter called in court with nobody there. Nobody checked in, so
+   there is no ticket to close: the adjournment (a warrant, in a traffic court)
+   is recorded against the matter on today's list. */
+function NotAppeared({ sittingId, m, terms, onDone }: { sittingId: string; m: Matter; terms: Terms; onDone: () => void }) {
+  const qc = useQueryClient();
+  const used = terms.used?.adjourned || {};
+  const reasons = (terms.reasons.adjourned || []).filter((r) => (terms.not_appearing || []).includes(r.value))
+    .sort((a, b) => (used[b.value] || 0) - (used[a.value] || 0));
+  const [reason, setReason] = useState(reasons[0]?.value || '');
+  const [nextDate, setNextDate] = useState('');
+  const save = useMutation({
+    mutationFn: () => api.post(`/hearings/sittings/${sittingId}/not-appeared`, { reference_key: m.reference_key, reason, next_date: nextDate }),
+    onSuccess: () => { qc.invalidateQueries({ queryKey: ['court-sitting', sittingId] }); onDone(); },
+  });
+  return (
+    <div className="ct-absent">
+      <Pills label="Why" value={reason} onChange={setReason} options={reasons.map((r) => [r.value, titleCase(r.label)] as [string, string])} />
+      <label className="ct-absentdate">Next Date
+        <input type="date" className="ct-input" min={addDays(todayISO(), 1)} value={nextDate} onChange={(e) => setNextDate(e.target.value)} />
+      </label>
+      <button type="button" className="qx-btn" disabled={!reason || !nextDate || save.isPending} onClick={() => save.mutate()}>
+        Record Adjourned
+      </button>
+      {save.isError ? <small className="ct-absenterr">{errorText(save.error)}</small> : null}
+    </div>
+  );
+}
+
 /* One courtroom. The courtroom clerk runs it from the desk; everyone else
    (supervisor, Court Administrator, the Division) watches the same order and
    can change nothing in it. */
@@ -715,19 +745,37 @@ function Courtroom({ businessId, branchId, canCall, serviceId }: { businessId: s
     mutationFn: (ticketId: string) => api.put(`/tickets/${ticketId}/status`, { new_status: 'called' }),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['court-sitting', id] }),
   });
+  const [absent, setAbsent] = useState('');
 
+  const actionFor = (m: Matter) => {
+    if (!canCall) return undefined;
+    if (m.ticket_id && ['present', 'stood_down'].includes(m.standing)) {
+      return (
+        <button type="button" className="qx-btn ghost" disabled={!free || call.isPending}
+          title={free ? 'Call this matter out of turn' : 'Record how the matter in court ended first'}
+          onClick={() => call.mutate(m.ticket_id as string)}>Call</button>
+      );
+    }
+    if (!m.ticket_id && ['expected', 'not_arrived'].includes(m.standing)) {
+      return (
+        <button type="button" className="qx-btn ghost" aria-expanded={absent === m.reference_key}
+          title="Called in court and nobody answered" onClick={() => setAbsent(absent === m.reference_key ? '' : m.reference_key)}>
+          Did Not Appear
+        </button>
+      );
+    }
+    return undefined;
+  };
   const section = (title: string, list: Matter[], empty?: string) => (list.length || empty ? (
     <div className="ct-section">
       <div className="ct-sechead">{title}<span>{list.length}</span></div>
       {list.length ? list.map((m) => (
-        <MatterRow key={m.reference_key} m={m}
-          action={canCall && m.ticket_id && ['present', 'stood_down'].includes(m.standing)
-            ? (
-              <button type="button" className="qx-btn ghost" disabled={!free || call.isPending}
-                title={free ? 'Call this matter out of turn' : 'Record how the matter in court ended first'}
-                onClick={() => call.mutate(m.ticket_id as string)}>Call</button>
-            )
-            : undefined} />
+        <Fragment key={m.reference_key}>
+          <MatterRow m={m} action={actionFor(m)} />
+          {absent === m.reference_key && s && terms.data ? (
+            <NotAppeared sittingId={s.id} m={m} terms={terms.data} onDone={() => setAbsent('')} />
+          ) : null}
+        </Fragment>
       )) : <div className="qx-empty">{empty}</div>}
     </div>
   ) : null);

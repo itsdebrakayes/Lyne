@@ -32,7 +32,7 @@ const { sendPushToUser } = require('../utils/pushSender');
 const caseAlerts = require('../utils/caseAlerts');
 const watchAlerts = require('../utils/watchAlerts');
 const {
-  OUTCOMES, GROUPS, STANDARDS, REASONS_BY_OUTCOME, reasonFor, reasonLabel,
+  OUTCOMES, GROUPS, STANDARDS, REASONS_BY_OUTCOME, NOT_APPEARING, reasonFor, reasonLabel,
 } = require('../utils/hearingTerms');
 
 const COURT_STAFF = ['line_staff', 'supervisor', 'manager', 'executive'];
@@ -86,7 +86,7 @@ router.get('/terms', requireAuth, requireStaffRole(...COURT_STAFF, 'kiosk_clerk'
     );
     for (const r of rows) (used[r.outcome] ||= {})[r.reason] = Number(r.n);
   }
-  res.json({ outcomes: OUTCOMES, groups: GROUPS, reasons: REASONS_BY_OUTCOME, standards: STANDARDS, used });
+  res.json({ outcomes: OUTCOMES, groups: GROUPS, reasons: REASONS_BY_OUTCOME, standards: STANDARDS, not_appearing: NOT_APPEARING, used });
 });
 
 const outcomeSchema = z.object({
@@ -291,6 +291,79 @@ router.post('/tickets/:id/outcome', requireAuth, requireStaffRole(...COURTROOM_C
       try { await conn.rollback(); } catch { /* not in a transaction */ }
       console.error('hearings outcome:', err);
       res.status(500).json({ error: 'The outcome could not be saved. Nothing was changed; try again.' });
+    } finally {
+      conn.release();
+    }
+  });
+
+const notAppearedSchema = z.object({
+  reference_key: z.string().trim().min(1).max(60),
+  reason: z.enum(NOT_APPEARING),
+  next_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'next_date must be YYYY-MM-DD.'),
+  note: z.string().trim().max(400).nullish(),
+});
+
+/* POST /api/hearings/sittings/:id/not-appeared — a listed matter was called and
+   nobody answered. Nobody checked in, so there is no ticket to close: the
+   adjournment (and, in a traffic court, the warrant) is recorded against the
+   matter on today's list, and goes to the court's record like any other. */
+router.post('/sittings/:id/not-appeared', requireAuth, requireStaffRole(...COURTROOM_CLERKS),
+  auditLog('hearing_outcome', 'scheduled_session'), async (req, res) => {
+    const parsed = notAppearedSchema.safeParse(req.body);
+    if (!parsed.success) return res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid request.' });
+    const { reference_key: key, reason, next_date: nextDate, note } = parsed.data;
+    const conn = await pool.getConnection();
+    try {
+      await conn.beginTransaction();
+      const [[sitting]] = await conn.query(
+        `SELECT id, business_id, branch_id, name, DATE_FORMAT(session_date, '%Y-%m-%d') AS session_date,
+                DATE_FORMAT(CURDATE(), '%Y-%m-%d') AS today, ? > CURDATE() AS next_is_future
+           FROM scheduled_sessions WHERE id = ? FOR UPDATE`,
+        [nextDate, req.params.id]
+      );
+      const scoped = sitting ? scopedBranchId(req, sitting.branch_id) : null;
+      if (!sitting || !assertBusinessAccess(req, sitting.business_id) || (scoped && sitting.branch_id && scoped !== sitting.branch_id)) {
+        await conn.rollback();
+        return res.status(404).json({ error: 'Sitting not found.' });
+      }
+      const refuse = async (code, error) => { await conn.rollback(); return res.status(code).json({ error }); };
+      if (sitting.session_date !== sitting.today) return refuse(409, 'Only a matter on today’s list can be recorded as not appearing.');
+      if (!Number(sitting.next_is_future)) return refuse(400, 'The next date must be after today.');
+      const [[listed]] = await conn.query(
+        'SELECT reference FROM session_cause_list WHERE session_id = ? AND reference_key = ? LIMIT 1', [sitting.id, key]);
+      if (!listed) return refuse(404, 'That matter is not on this list.');
+      const [[registration]] = await conn.query(
+        `SELECT id, status, queue_ticket_id FROM session_registrations
+          WHERE session_id = ? AND reference_key = ? AND status <> 'cancelled' LIMIT 1`, [sitting.id, key]);
+      if (registration && (registration.status === 'checked_in' || registration.queue_ticket_id)) {
+        return refuse(409, 'Someone checked in for this matter. Call it from the desk and record what happened there.');
+      }
+      const [[done]] = await conn.query(
+        `SELECT id FROM hearing_outcomes WHERE session_id = ? AND reference_key = ? AND outcome <> 'stood_down' LIMIT 1`, [sitting.id, key]);
+      if (done) return refuse(409, 'What happened to this matter today is already recorded.');
+
+      const id = uuidv4();
+      await conn.query(
+        `INSERT INTO hearing_outcomes
+           (id, business_id, ticket_id, registration_id, session_id, reference, reference_key, outcome, reason, next_date, note, recorded_by)
+         VALUES (?, ?, NULL, ?, ?, ?, ?, 'adjourned', ?, ?, ?, ?)`,
+        [id, sitting.business_id, registration?.id || null, sitting.id, listed.reference, key, reason, nextDate, note || null, req.dbStaff?.id || null]
+      );
+      await conn.commit();
+
+      const label = reasonLabel('adjourned', reason);
+      watchAlerts.matterDealtWith({
+        businessId: sitting.business_id, referenceKey: key, reference: listed.reference, room: sitting.name,
+        outcomeLabel: OUTCOMES.adjourned.label, reasonLabel: label, nextLabel: dayLabel(nextDate), by: req.dbStaff?.id || null,
+      });
+      res.status(201).json({
+        id, outcome: 'adjourned', reason, reason_label: label, reference: listed.reference,
+        next_date: nextDate, next_date_label: dayLabel(nextDate),
+      });
+    } catch (err) {
+      try { await conn.rollback(); } catch { /* not in a transaction */ }
+      console.error('hearings not-appeared:', err);
+      res.status(500).json({ error: 'It could not be saved. Nothing was changed; try again.' });
     } finally {
       conn.release();
     }
@@ -786,7 +859,7 @@ router.get('/history', requireAuth, requireStaffRole(...COURT_STAFF), async (req
                   AND p.recorded_at < o.recorded_at AND p.outcome = 'adjourned') AS earlier_adjourned
          FROM hearing_outcomes o
          JOIN scheduled_sessions ss ON ss.id = o.session_id
-         JOIN queue_tickets t ON t.id = o.ticket_id
+         LEFT JOIN queue_tickets t ON t.id = o.ticket_id
          LEFT JOIN counters hc ON hc.id = t.served_at_counter_id
          LEFT JOIN session_cause_list cl ON cl.session_id = o.session_id AND cl.reference_key = o.reference_key
          LEFT JOIN staff rec ON rec.id = o.recorded_by

@@ -377,9 +377,11 @@ export function Head({ title, sub, live, right }: { title: ReactNode; sub?: stri
   );
 }
 
-export function Pills({ options, value, onChange }: { options: Array<[string, string]>; value: string; onChange: (v: string) => void }) {
+export function Pills({ options, value, onChange, label = 'Period' }: {
+  options: Array<[string, string]>; value: string; onChange: (v: string) => void; label?: string;
+}) {
   return (
-    <div className="qx-pills" role="group" aria-label="Period">
+    <div className="qx-pills" role="group" aria-label={label}>
       {options.map(([k, l]) => (
         <button key={k} type="button" className={value === k ? 'on' : ''} aria-pressed={value === k} onClick={() => onChange(k)}>{l}</button>
       ))}
