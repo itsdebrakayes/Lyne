@@ -12,20 +12,25 @@ const { sendSms, smsAvailable } = require('./smsSender');
 const ALPHABET = '23456789ABCDEFGHJKMNPQRSTUVWXYZ';
 const stopCode = () => Array.from(crypto.randomBytes(8), (b) => ALPHABET[b % ALPHABET.length]).join('');
 
-/** One segment whatever the branch is called: the name gives way, the rest cannot. */
-function calledMessage({ ticket, branch, stop }) {
+const plain = (text, max) => String(text || '').replace(/[^\x20-\x7E]/g, '').slice(0, max).trim();
+
+/** One segment whatever the branch and the window are called: the branch name
+ *  gives way first, so where to go is never cut. */
+function calledMessage({ ticket, branch, counter, stop }) {
   const tail = stop ? `Stop texts: uselyne.com/stop/${stop}` : 'Stop texts in the Lyne app.';
-  const room = 160 - `Lyne: ${ticket} is called at . Go to the counter. ${tail}`.length;
-  const place = String(branch || 'the branch').replace(/[^\x20-\x7E]/g, '').slice(0, Math.max(0, room)).trim();
-  return `Lyne: ${ticket} is called at ${place}. Go to the counter. ${tail}`;
+  const to = plain(counter, 40) || 'the counter';
+  const room = 160 - `Lyne: ${ticket} is called at . Go to ${to}. ${tail}`.length;
+  const place = plain(branch || 'the branch', Math.max(0, room));
+  return `Lyne: ${ticket} is called at ${place}. Go to ${to}. ${tail}`;
 }
 
 async function textWhenCalled(ticketId) {
   try {
     const [[v]] = await pool.query(
       `SELECT t.id, t.user_id, t.ticket_number, t.guest_phone, t.notify_consent_at, t.sms_stop_code,
-              br.name AS branch, bs.text_when_called, u.phone AS user_phone, u.sms_opt_in, u.phone_verified_at
+              br.name AS branch, c.label AS counter, bs.text_when_called, u.phone AS user_phone, u.sms_opt_in, u.phone_verified_at
          FROM queue_tickets t JOIN queues q ON q.id = t.queue_id JOIN branches br ON br.id = q.branch_id
+         LEFT JOIN counters c ON c.id = t.served_at_counter_id
          LEFT JOIN branch_settings bs ON bs.branch_id = br.id
          LEFT JOIN users u ON u.id = t.user_id
         WHERE t.id = ?`, [ticketId]);
@@ -36,7 +41,7 @@ async function textWhenCalled(ticketId) {
     if (!to || !agreed) return { sent: false, reason: 'no_consent' };
     return await sendSms({
       to, purpose: 'called', ticketId: v.id, userId: v.user_id,
-      body: calledMessage({ ticket: v.ticket_number, branch: v.branch, stop: member ? null : v.sms_stop_code }),
+      body: calledMessage({ ticket: v.ticket_number, branch: v.branch, counter: v.counter, stop: member ? null : v.sms_stop_code }),
     });
   } catch (err) {
     console.error('[SMS] called alert failed:', err.message);

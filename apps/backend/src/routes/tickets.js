@@ -1386,13 +1386,16 @@ router.put('/:id/status', requireAuth, requireStaffRole('line_staff', 'manager',
 
     let pendingPush = null;
     if (new_status === 'called') {
+      const [[desk]] = await conn.query(
+        `SELECT c.label FROM queue_tickets t JOIN counters c ON c.id = t.served_at_counter_id WHERE t.id = ?`, [ticket.id]);
+      const goTo = desk?.label ? `Please go to ${desk.label}` : 'Please come to the front';
       pendingPush = await notifyTicketUser(
         conn,
         ticket,
         'called',
         recall
-          ? `${ticket.ticket_number} is being called again for ${ticket.service_name}. Please come now and show your verification code.`
-          : `${ticket.ticket_number} is being called for ${ticket.service_name}. Please come to the front and show your verification code.`
+          ? `${ticket.ticket_number} is being called again for ${ticket.service_name}. ${goTo} now and show your verification code.`
+          : `${ticket.ticket_number} is being called for ${ticket.service_name}. ${goTo} and show your verification code.`
       );
     } else if (new_status === 'no_show') {
       pendingPush = await notifyTicketUser(
