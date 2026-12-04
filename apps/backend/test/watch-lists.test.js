@@ -96,8 +96,11 @@ test('a list needs a name', async () => {
 });
 
 test('the court history carries each matter\'s earlier appearances, its courtroom and when it was called', async () => {
+  calls.length = 0;
   const r = await call(hearings, '/history', { query: { business_id: 'biz', days: '7' } });
   assert.equal(r.code, 200);
+  const sent = calls.find((c) => /AS earlier/.test(c.sql));
+  assert.deepEqual(sent.params.slice(0, 2), ['biz', 6], 'the last 7 days are today and the six before, the same week /stats counts');
   const [row] = r.body;
   assert.equal(row.service_id, 'svc-20');
   assert.equal(row.earlier, 2);

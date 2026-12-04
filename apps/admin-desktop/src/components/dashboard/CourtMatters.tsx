@@ -18,7 +18,7 @@ import api from '@/lib/apiClient';
 import { downloadCsv } from '@/lib/csv';
 import { titleCase } from '@/dashboard/insights';
 import { InlineSearch, Note, Select, Selection, Stat, Status, avatarStyle, initials } from '@/design/ui';
-import { dayHead, dayName, errorText, mins, timeOf, todayISO } from './courtFormat';
+import { HISTORY_ROWS, dayHead, dayName, errorText, mins, timeOf, todayISO } from './courtFormat';
 import './matters.css';
 
 export type HistoryRow = {
@@ -184,6 +184,10 @@ function History({ businessId, branchId, serviceId, canWatch, onWatch }: {
 
       <RecordFeedNote f={feed.data} />
       {history.isError ? <Note icon={AlertTriangle} tone="bad" title="The Matters Did Not Load" body={errorText(history.error)} /> : null}
+      {(history.data?.length ?? 0) >= HISTORY_ROWS ? (
+        <Note icon={AlertTriangle} tone="warn" title={`Showing The Latest ${HISTORY_ROWS.toLocaleString()} Matters`}
+          body="This period holds more than that, so the figures above count only these. Choose a shorter period to see every matter." />
+      ) : null}
 
       <div className={`mt-split${serviceId ? ' one' : ''}`}>
         {serviceId ? null : (
@@ -319,7 +323,11 @@ function InThisList({ count, rooms, split, watcher, people, onWatcher, morning, 
           <span className="mt-person">
             <select value={watcher} onChange={(e) => onWatcher(e.target.value)} aria-label="Watched by">
               <option value="">Nobody yet</option>
-              {people.map((p) => <option key={p.id} value={p.id}>{p.name} · {roleWord[p.role] || p.role}</option>)}
+              {[...new Set(people.map((p) => p.role))].map((role) => (
+                <optgroup key={role} label={roleWord[role] || role}>
+                  {people.filter((p) => p.role === role).map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+                </optgroup>
+              ))}
             </select>
             <ChevronDown />
           </span>
@@ -607,7 +615,7 @@ function WatchLists({ businessId, adding, onOpen, onNew, onAdded }: {
             <span className="mt-listwho">
               {l.watcher?.name ? <><span className="qx-av" style={avatarStyle(l.watcher.name)}>{initials(l.watcher.name)}</span>Watched by {l.watcher.name}</> : 'Nobody is watching it yet'}
             </span>
-            <span className="mt-listfoot">{adding.length ? <><Plus />Add here</> : <>{l.morning_note ? 'Morning note on' : 'Morning note off'}<ChevronRight /></>}</span>
+            <span className="mt-listfoot">{adding.length ? <><Plus />Add Here</> : <>{l.morning_note ? 'Morning Note On' : 'Morning Note Off'}<ChevronRight /></>}</span>
           </button>
         ))}
       </div>

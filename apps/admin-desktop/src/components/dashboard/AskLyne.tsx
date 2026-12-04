@@ -13,7 +13,7 @@ import { ArrowUp, ListChecks, MessageCircle, X } from 'lucide-react';
 import api from '@/lib/apiClient';
 import { titleCase } from '@/dashboard/insights';
 import { lower, useSectorTerms, type SectorTerms } from '@/hooks/useSectorTerms';
-import { addDays, mins, todayISO } from './courtFormat';
+import { HISTORY_ROWS, addDays, mins, todayISO } from './courtFormat';
 import type { HistoryRow } from './CourtMatters';
 import './ask-lyne.css';
 
@@ -182,7 +182,7 @@ export function AskLyne({ businessId, branchId, scopeName, theme, onClose }: {
             <ListChecks />
             <span>
               {floor.data ? <><b>{plural(floor.data.totals.listed, 'matter', 'matters')}</b> on today's lists, <b>{plural(floor.data.totals.courtrooms, 'courtroom', 'courtrooms')}</b> sitting, </> : null}
-              and <b>{plural(outcomes30, 'outcome', 'outcomes')}</b> recorded in the last 30 days
+              and <b>{outcomes30 >= HISTORY_ROWS ? `over ${HISTORY_ROWS.toLocaleString()} outcomes` : plural(outcomes30, 'outcome', 'outcomes')}</b> recorded in the last 30 days
             </span>
           </div>
           <div className="ask-eb">Coverage By Area</div>

@@ -815,7 +815,10 @@ export function MgrSettingsTab() {
         <div className="qx-setrow"><div><b>{place} Name</b><small>How {lower(terms.visitor.many)} see it when choosing where to go.</small></div><span className="qx-tag">{d.branchName}</span></div>
         <div className="qx-setrow"><div><b>Opening Hours</b><small>Also decides when remote joining opens, five minutes before the doors.</small></div><span className="qx-tag">{d.openFrom} – {d.openTo}</span></div>
         <div className="qx-setrow"><div><b>{terms.service.many} Offered</b><small>Configured centrally. Contact your {lower(terms.roles.executive)} to add or remove one.</small></div><span className="qx-tag">{d.services.length} {terms.service.many}</span></div>
-        <div className="qx-setrow"><div><b>{terms.counter.many}</b><small>Physical {lower(terms.window.many)} available at this {lower(place)}.</small></div><span className="qx-tag">{d.services.reduce((t, s) => t + s.counters, 0)} {terms.counter.many}</span></div>
+        {/* Where each service is its own room (a court's courtrooms), this row would repeat the one above. */}
+        {terms.counter.many !== terms.service.many ? (
+          <div className="qx-setrow"><div><b>{terms.counter.many}</b><small>Physical {lower(terms.window.many)} available at this {lower(place)}.</small></div><span className="qx-tag">{d.services.reduce((t, s) => t + s.counters, 0)} {terms.counter.many}</span></div>
+        ) : null}
       </div>
       <div style={{ marginTop: 13 }}>
         <Note icon={AlertTriangle} title="These Are Set Centrally"

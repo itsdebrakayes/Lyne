@@ -35,6 +35,10 @@ const {
 } = require('../utils/hearingTerms');
 
 const COURT_STAFF = ['line_staff', 'supervisor', 'manager', 'executive'];
+/* The most /history returns: room for 90 days of a busy court, so the figures a
+   screen counts from its rows are every matter, not the newest few hundred.
+   The admin app shows a note when a period reaches it (HISTORY_ROWS in courtFormat.ts). */
+const HISTORY_ROWS = 5000;
 /* Running a courtroom is the courtroom clerk's job. Everyone above watches. */
 const COURTROOM_CLERKS = ['line_staff'];
 
@@ -737,7 +741,8 @@ router.get('/history', requireAuth, requireStaffRole(...COURT_STAFF), async (req
   const serviceId = req.query.service_id ? String(req.query.service_id) : null;
   const branchId = req.query.branch_id ? String(req.query.branch_id) : null;
   const days = Math.min(90, Math.max(1, Number(req.query.days) || 14));
-  const params = [businessId, days];
+  /* The last N days counts today as one of them: 7 is today and the six before. */
+  const params = [businessId, days - 1];
   if (serviceId) params.push(serviceId);
   if (branchId) params.push(branchId);
   try {
@@ -763,8 +768,8 @@ router.get('/history', requireAuth, requireStaffRole(...COURT_STAFF), async (req
           ${serviceId ? 'AND ss.service_id = ?' : ''}
           ${branchId ? 'AND ss.branch_id = ?' : ''}
         ORDER BY ss.session_date DESC, o.recorded_at DESC
-        LIMIT 500`,
-      params
+        LIMIT ?`,
+      [...params, HISTORY_ROWS]
     );
     res.json(rows.map((r) => {
       const restricted = splitFlags(r.list_flags).includes('restricted');

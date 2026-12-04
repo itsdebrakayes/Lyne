@@ -54,3 +54,5 @@ export function hourOf(iso: string | Date) {
 }
 /** "9am", "2pm": the hour labels every hourly chart uses. */
 export const hourLabel = (h: number) => `${((h + 11) % 12) + 1}${h < 12 ? 'am' : 'pm'}`;
+/** The most rows GET /api/hearings/history returns (HISTORY_ROWS in hearings.js); a period that reaches it is cut short. */
+export const HISTORY_ROWS = 5000;
