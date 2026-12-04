@@ -23,6 +23,14 @@ export function titleCase(s?: string) {
     .split(' ').map((w) => w.replace(/^([^\p{L}\p{N}]*)(\p{L})/u, (_m, lead: string, c: string) => lead + c.toUpperCase())).join(' ');
 }
 
+/** A person's or a place's name with each word capitalised, keeping its
+ *  hyphens and apostrophes (Kerry-Ann, O'Neil, Half-Way-Tree). titleCase is
+ *  for keys such as time_to_pay and would turn Kerry-Ann into Kerry Ann. */
+export function nameCase(s?: string) {
+  if (!s) return '';
+  return s.replace(/\s+/g, ' ').trim().replace(/(^|[\s'\u2019-])(\p{L})/gu, (_m, lead: string, c: string) => lead + c.toUpperCase());
+}
+
 export function parseInsight(raw: unknown): any {
   if (!raw) return {};
   if (typeof raw === 'string') { try { return JSON.parse(raw); } catch { return { summary: raw }; } }

@@ -17,7 +17,7 @@
  */
 import type { ElementType } from 'react';
 import {
-  BarChart3, Building2, CalendarClock, ClipboardCheck, Clock3, FileText, FolderSearch, Gavel, Grid3x3, Hand,
+  BarChart3, Building2, CalendarCheck, CalendarClock, ClipboardCheck, Clock3, FileText, FolderSearch, Gavel, Grid3x3, Hand,
   Headphones, LayoutGrid, MonitorPlay, ScrollText, Settings, Target, TrendingUp, UserCheck, Users,
 } from 'lucide-react';
 import type { QxNav } from '@/design/ui';
@@ -48,6 +48,7 @@ const ITEM = {
   courtUsers: (): CourtItem => ({ key: 'customers', label: (t) => t.visitor.many, icon: Users, group: 'Main',
     sub: (t) => `Everyone who came to court: the parties, witnesses and attorneys. Find a ${lower(t.visitor.one)} by name or matter.` }),
   clerks: (sub: string): CourtItem => ({ key: 'staff', label: (t) => t.staff.many, icon: UserCheck, group: 'Main', sub: fixed(sub) }),
+  endOfDay: (sub: string): CourtItem => ({ key: 'endofday', label: fixed('End Of Day'), icon: CalendarCheck, group: 'Analyse', view: 'day', sub: fixed(sub) }),
   statistics: (sub: string): CourtItem => ({ key: 'statistics', label: fixed('Statistics'), icon: BarChart3, group: 'Analyse', view: 'stats', sub: fixed(sub) }),
   busy: (sub: CourtItem['sub']): CourtItem => ({ key: 'busy', label: fixed('Busy Times'), icon: Grid3x3, group: 'Analyse', sub }),
   targets: (sub: string): CourtItem => ({ key: 'targets', label: fixed('Targets'), icon: Target, group: 'Analyse', sub: fixed(sub) }),
@@ -64,6 +65,7 @@ const COURT_NAV: Record<CourtsRole, CourtItem[]> = {
     { key: 'managers', label: (t) => t.manager.many, icon: UserCheck, group: 'Main',
       sub: (t) => `Who runs each ${lower(t.location.one)}, and how it is doing.` },
     ITEM.courtrooms('Courtrooms Now', 'Every courtroom sitting at this moment, across every court.'),
+    ITEM.endOfDay('Today across every court: what was listed, who came, how every matter ended, and each courtroom.'),
     ITEM.statistics('The Chief Justice\'s measures, counted as each hearing ends.'),
     { key: 'trends', label: fixed('Trends'), icon: TrendingUp, group: 'Analyse', sub: fixed('How each court is moving, week by week.') },
     ITEM.busy((t) => `When ${lower(t.visitor.many)} arrive, by court and hour.`),
@@ -81,6 +83,7 @@ const COURT_NAV: Record<CourtsRole, CourtItem[]> = {
     ITEM.courtUsers(),
     { key: 'readiness', label: fixed('Readiness'), icon: ClipboardCheck, group: 'Main',
       sub: (t) => `What ${lower(t.visitor.many)} must bring to court.` },
+    ITEM.endOfDay('Today at this court: what was listed, who came, how every matter ended and why, and what each courtroom did.'),
     ITEM.statistics('The Chief Justice\'s measures for this court, counted as each hearing ends.'),
     ITEM.busy((t) => `When ${lower(t.visitor.many)} arrive, by courtroom and hour.`),
     ITEM.targets('What this court is held to, and how far off it is.'),

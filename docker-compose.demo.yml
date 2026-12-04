@@ -81,6 +81,9 @@ services:
       # was silently ignored, and a freeze script that does not freeze is worse
       # than no freeze script.
       ALLOW_DEMO_DATA_REFRESH: "${ALLOW_DEMO_DATA_REFRESH:-true}"
+      # A demo runs the desk, kiosk, phone and admin from one laptop, which the
+      # API sees as one address: 1000 requests per 15 min runs out mid-demo.
+      RATE_LIMIT_MAX: "${RATE_LIMIT_MAX:-20000}"
       # Which sectors the public app lists (Home, Search, sessions). The demo
       # shows the Wrenfield hospital system only; every other organisation is
       # still in the database, still signs in, and is reachable by link —

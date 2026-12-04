@@ -21,7 +21,7 @@ const { randomUUID: uuidv4 } = require('crypto');
 const crypto = require('crypto');
 const { z } = require('zod');
 const pool = require('../db/pool');
-const { courtroomsOf } = require('../utils/courtFloor');
+const { courtroomsOf, recordedAtCounter } = require('../utils/courtFloor');
 const { seal } = require('../lib/fieldCrypto');
 const { requireAuth } = require('../middleware/auth');
 const {
@@ -473,8 +473,10 @@ router.get('/sittings/:id', requireAuth, requireStaffRole(...COURT_STAFF), async
       [sitting.id]
     );
     const [outcomes] = await pool.query(
-      `SELECT reference_key, outcome, reason, DATE_FORMAT(next_date, '%Y-%m-%d') AS next_date, recorded_at
-         FROM hearing_outcomes WHERE session_id = ? ORDER BY recorded_at`,
+      `SELECT o.reference_key, o.outcome, o.reason, DATE_FORMAT(o.next_date, '%Y-%m-%d') AS next_date, o.recorded_at,
+              (SELECT rc.label FROM counters rc WHERE rc.id = ${recordedAtCounter()}) AS recorded_in
+         FROM hearing_outcomes o JOIN scheduled_sessions ss ON ss.id = o.session_id
+        WHERE o.session_id = ? ORDER BY o.recorded_at`,
       [sitting.id]
     );
     const keys = [...new Set([...listed.map((l) => l.reference_key), ...regs.map((r) => r.reference_key)].filter(Boolean))];
@@ -518,7 +520,7 @@ router.get('/sittings/:id', requireAuth, requireStaffRole(...COURT_STAFF), async
         called_at: r?.called_at || null,
         in_court_at: r?.ticket_status === 'in_service' ? r.started_serving_at : null,
         called_by: r?.called_at ? r.served_by_staff_id || null : null,
-        courtroom: r?.called_at ? r.courtroom || null : null,
+        courtroom: r?.called_at ? r.courtroom || null : final && !r ? final.recorded_in || null : null,
         checked_in_via: r?.checked_in_at ? r.channel || null : null,
         outcome: final ? { outcome: final.outcome, reason: final.reason, reason_label: reasonLabel(final.outcome, final.reason), next_date: final.next_date } : null,
         stood_down_times: mine.filter((o) => o.outcome === 'stood_down').length,
@@ -848,7 +850,8 @@ router.get('/history', requireAuth, requireStaffRole(...COURT_STAFF), async (req
     const [rows] = await pool.query(
       `SELECT o.id, DATE_FORMAT(ss.session_date, '%Y-%m-%d') AS date, ss.service_id, ss.presiding, ss.name AS line,
               CASE WHEN (SELECT COUNT(lc.id) FROM counters lc WHERE lc.service_id = ss.service_id AND lc.is_active) > 1
-                   THEN COALESCE(hc.label, ss.name) ELSE ss.name END AS room,
+                   THEN COALESCE(hc.label, (SELECT rc.label FROM counters rc WHERE rc.id = ${recordedAtCounter()}), ss.name)
+                   ELSE ss.name END AS room,
               o.reference, o.reference_key, o.outcome, o.reason, DATE_FORMAT(o.next_date, '%Y-%m-%d') AS next_date,
               o.recorded_at, o.delivered_at, o.erased_at, rec.full_name AS recorded_by, caller.full_name AS called_by,
               cl.matter_title, cl.hearing_type, cl.list_flags, t.ticket_number, t.joined_at, t.called_at,
@@ -892,6 +895,7 @@ router.get('/history', requireAuth, requireStaffRole(...COURT_STAFF), async (req
         ticket_number: r.ticket_number,
         outcome: r.outcome,
         outcome_label: OUTCOMES[r.outcome]?.label || r.outcome,
+        reason: r.reason || null,
         reason_label: reasonLabel(r.outcome, r.reason),
         next_date: r.next_date,
         waited_minutes: r.joined_at && r.called_at ? Math.max(0, Math.round((new Date(r.called_at) - new Date(r.joined_at)) / 60000)) : null,

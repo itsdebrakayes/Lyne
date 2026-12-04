@@ -10,7 +10,7 @@
  * apps/backend/src/routes/analytics.js, not assumed.
  */
 import type { MgrTabData, MgrStaff, MgrSvc, MgrTargetRow } from './MgrTabsQX';
-import { num, titleCase } from '../insights';
+import { nameCase, num, titleCase } from '../insights';
 import { presenceOf, type Presence } from './presence';
 import { GOVERNMENT_TERMS, deskIsLine, lower, type SectorTerms } from '@/hooks/useSectorTerms';
 
@@ -175,7 +175,7 @@ export function buildMgrData(i: MgrLiveInput): MgrTabData {
      disappearing from the floor. */
   const inWindow = new Map(i.staffInWindow.map((s) => [String(s.staff_id), s]));
   const staff: MgrStaff[] = i.staff.map((s) => {
-    const name = titleCase(s.full_name) || '—';
+    const name = nameCase(s.full_name) || '—';
     const worked = inWindow.get(String(s.staff_id));
     const seen = Math.round(num(worked?.tickets_handled));
     const desk = onDesk.get(String(s.staff_id)) || onDesk.get(String(s.full_name)) || null;
@@ -250,9 +250,9 @@ export function buildMgrData(i: MgrLiveInput): MgrTabData {
   ];
 
   return {
-    branchName: titleCase(i.branchName) || 'Your Branch',
+    branchName: nameCase(i.branchName) || 'Your Branch',
     org: i.org,
-    managerName: titleCase(i.managerName) || '—',
+    managerName: nameCase(i.managerName) || '—',
     staff, services, hours, heatRows, svcHeat, dow, targets,
     windowLabel: i.windowLabel,
     faq: i.faq,

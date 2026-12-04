@@ -106,6 +106,8 @@ services:
       # Caddy is the one proxy in front of us, so rate limits and logs see the
       # real client address instead of the container's gateway.
       TRUST_PROXY:              ${TRUST_PROXY:-1}
+      # Requests per 15 min per client address. Empty = the default of 1000.
+      RATE_LIMIT_MAX:           ${RATE_LIMIT_MAX:-}
 
       # Error reporting. Empty = off completely; see env.production.example.
       SENTRY_DSN:               ${SENTRY_DSN:-}

@@ -168,7 +168,7 @@ export function Shell({
             <input
               value={search?.value ?? ''}
               onChange={(e) => search?.onChange(e.target.value)}
-              placeholder={search?.placeholder || 'Search branches, staff, services…'}
+              placeholder={search?.placeholder || 'Search'}
               aria-label="Search"
               disabled={!search}
             />

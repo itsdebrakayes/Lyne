@@ -62,6 +62,7 @@ const { seal, fingerprint } = require('../src/lib/fieldCrypto');
 const { importList } = require('../src/routes/listFeed').__internals;
 const { refreshAnalyticsSummaries } = require('../src/jobs/refreshAnalytics');
 const { reminderNote } = require('../src/utils/courtReminders');
+const { NOT_APPEARING } = require('../src/utils/hearingTerms');
 const {
   adminClient, loginIds, passwordsFor, ensureLogins, LOGINS_FILE,
 } = require('./lib/supabaseLogins');
@@ -200,6 +201,11 @@ function newMatter() {
 /* What happened, in the Statistics Unit's categories (utils/hearingTerms.js). */
 const ADJOURN = [['officer_absent', 14], ['dna_warrant', 10], ['not_reached', 12], ['file_not_found', 6], ['attorney_absent', 5],
   ['party_request', 4], ['judge_unavailable', 2]];
+/* Someone who checked in and was heard was there: never "not appearing". */
+const ADJOURN_PRESENT = ADJOURN.filter(([reason]) => !NOT_APPEARING.includes(reason));
+/* Today, matters nobody checked in for that their courtroom's clerk recorded
+   as not appearing, with the warrant (POST /hearings/sittings/:id/not-appeared). */
+const WARRANTS_TODAY = 2;
 const CONTINUE = [['time_to_pay', 6], ['for_trial', 3], ['for_mention', 1]];
 const DISPOSE = [['plea_fine', 8], ['judgment', 1], ['dismissed', 1], ['withdrawn', 1]];
 const OUTCOME_MIX = [['disposed', 6], ['continued', 3], ['adjourned', 2]];
@@ -251,7 +257,7 @@ function simulate(today, { firstMonday, lastFriday }) {
         continue;
       }
       e.outcome = weighted(OUTCOME_MIX);
-      e.reason = weighted(e.outcome === 'adjourned' ? ADJOURN : e.outcome === 'continued' ? CONTINUE : DISPOSE);
+      e.reason = weighted(e.outcome === 'adjourned' ? ADJOURN_PRESENT : e.outcome === 'continued' ? CONTINUE : DISPOSE);
       e.stoodDown = chance(0.1);
       e.waitMin = int(35, 210);
       if (e.outcome !== 'disposed') {
@@ -597,7 +603,7 @@ async function main() {
         ? (['disposed', 'adjourned', 'continued'].includes(e.todayKind) ? e.todayKind : null)
         : e.outcome;
       const reason = block.day === today && outcome
-        ? weighted(outcome === 'adjourned' ? ADJOURN : outcome === 'continued' ? CONTINUE : DISPOSE)
+        ? weighted(outcome === 'adjourned' ? ADJOURN_PRESENT : outcome === 'continued' ? CONTINUE : DISPOSE)
         : e.reason;
       const nextDate = outcome && outcome !== 'disposed'
         ? (block.day === today ? nextWeekday(addDays(today, int(14, 35))) : e.nextDate)
@@ -624,6 +630,21 @@ async function main() {
       }
     }
 
+    if (block.day === today) {
+      const absent = block.entries.filter((e) => e.plan === 'none').slice(0, WARRANTS_TODAY);
+      for (const [k, e] of absent.entries()) {
+        const nextDate = nextWeekday(addDays(today, int(14, 35)));
+        await pool.query(
+          `INSERT INTO hearing_outcomes (id, business_id, ticket_id, registration_id, session_id, reference, reference_key, outcome, reason,
+             next_date, next_session_id, recorded_by, recorded_at)
+           VALUES (?, ?, NULL, NULL, ?, ?, ?, 'adjourned', 'dna_warrant', ?, ?, ?, DATE_SUB(NOW(), INTERVAL ? MINUTE))`,
+          [uuidFor('warrant', sessionId, e.matter.ref), BIZ, sessionId, e.matter.ref, e.matter.ref.toUpperCase().replace(/[^A-Z0-9]/g, ''),
+            nextDate, idOf(nextDate) || null, clerkFor(ROOMS[(k * 3) % ROOMS.length]), 150 - k * 45]
+        );
+        outcomes += 1;
+      }
+    }
+
     // Priority flags the information desk set this morning.
     if (block.day === today) {
       for (const e of block.entries) {
@@ -641,6 +662,21 @@ async function main() {
   /* The court user's notifications start from yesterday's: the reminder their
      phone got at four in the afternoon for today, in the words the reminder
      job writes (utils/courtReminders.js). */
+  /* The court user's matters are in their own name, on every list they are on,
+     so the phone's court date lookup finds them by their own surname. */
+  if (customerId && customerEmail === COURT_USER.email) {
+    const surname = COURT_USER.name.split(' ').pop();
+    const [listings] = await pool.query(
+      `SELECT cl.id, cl.matter_title FROM session_cause_list cl JOIN scheduled_sessions ss ON ss.id = cl.session_id
+        WHERE ss.business_id = ? AND cl.reference_key IN (SELECT r.reference_key FROM session_registrations r WHERE r.user_id = ?)`,
+      [BIZ, customerId]
+    );
+    for (const l of listings) {
+      const tickets = String(l.matter_title || '').match(/ \(\d+ tickets?\)$/)?.[0] || '';
+      await pool.query('UPDATE session_cause_list SET party_surname = ?, matter_title = ? WHERE id = ?',
+        [surname, seal(`R v ${COURT_USER.name}${tickets}`), l.id]);
+    }
+  }
   if (customerId) {
     await pool.query('DELETE FROM notifications WHERE user_id = ?', [customerId]);
     const [[mine]] = await pool.query(

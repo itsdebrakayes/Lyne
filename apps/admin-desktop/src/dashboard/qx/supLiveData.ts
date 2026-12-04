@@ -8,7 +8,7 @@
  * serving at that counter today, and says nothing where it cannot tell.
  */
 import type { SupTabData, SupWindow, SupDesk, SupStaff, SupTargetRow } from './SupTabsQX';
-import { num, titleCase } from '../insights';
+import { nameCase, num, titleCase } from '../insights';
 import { presenceOf, type Presence } from './presence';
 import { GOVERNMENT_TERMS, deskWord, lower, type SectorTerms } from '@/hooks/useSectorTerms';
 
@@ -78,7 +78,7 @@ export function buildSupData(i: SupLiveInput): SupTabData {
   const onBreak = new Set((i.presence ?? []).filter((p) => p.on_break).map((p) => String(p.staff_id)));
 
   const staff: SupStaff[] = i.staff.map((s) => {
-    const name = titleCase(s.full_name) || '—';
+    const name = nameCase(s.full_name) || '—';
     const seen = Math.round(num(s.tickets_handled));
     const desk = onDesk.get(String(s.staff_id)) || onDesk.get(String(s.full_name)) || '';
     const counter = desk || atCounter.get(s.full_name) || '—';
@@ -133,7 +133,7 @@ export function buildSupData(i: SupLiveInput): SupTabData {
       label: String(c.counter_label || `Counter ${c.counter_number ?? ''}`).trim(),
       svc: titleCase(c.service_name) || 'Unassigned',
       staffId: c.staff_id ? String(c.staff_id) : null,
-      staffName: c.staff_name ? titleCase(c.staff_name) : null,
+      staffName: c.staff_name ? nameCase(c.staff_name) : null,
       onBreak: c.staff_id ? onBreak.has(String(c.staff_id)) : false,
       waiting: Math.round(num(c.service_waiting) / share),
       servedToday: Math.round(num(c.served_today)),
@@ -171,8 +171,8 @@ export function buildSupData(i: SupLiveInput): SupTabData {
     periodLabel: i.periodLabel,
     window: i.window,
     sectionName: i.sectionName,
-    branchName: titleCase(i.branchName) || 'Your Branch',
-    supervisorName: titleCase(i.supervisorName) || '—',
+    branchName: nameCase(i.branchName) || 'Your Branch',
+    supervisorName: nameCase(i.supervisorName) || '—',
     desks, staff, hours, deskHeat, targets,
     faq: i.faq,
     // Demand rows come back keyed by service, which IS the section.

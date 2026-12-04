@@ -106,7 +106,7 @@ export default function CourtDateScreen() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [followed, setFollowed] = useState<Followed | null>(null);
-  const [reminders, setReminders] = useState(0);
+  const [reminders, setReminders] = useState({ allowed: false, scheduled: 0 });
 
   /* The days a list is published for. A court publishes the week ahead, so
      these are the only days a matter can be found on. */
@@ -140,7 +140,7 @@ export default function CourtDateScreen() {
         courtroom: res.session.name,
         court: res.session.location_name,
         startsAt: res.session.starts_at ? clockLabel(res.session.starts_at) : undefined,
-      }).then(setReminders).catch(() => setReminders(0));
+      }).then(setReminders).catch(() => setReminders({ allowed: false, scheduled: 0 }));
     } catch (caught) {
       haptics.error();
       setError(caught instanceof Error ? caught.message : 'Could not find your court date. Ask the registry.');
@@ -249,9 +249,11 @@ export default function CourtDateScreen() {
 
             <View style={[c.card, { gap: 12, marginTop: 14 }]}>
               <Text style={{ fontFamily: font.extra, fontSize: 16, color: colors.ink, letterSpacing: -0.3 }}>We'll keep you posted</Text>
-              <Step n={1} text={reminders > 0
-                ? (isToday ? 'A reminder is set for this morning.' : 'We remind you the evening before, and again that morning.')
-                : 'Your court date is on your Home screen. Turn on notifications in Settings to get a reminder too.'} />
+              <Step n={1} text={!reminders.allowed
+                ? 'Your court date is on your Home screen. Turn on notifications in Settings to get a reminder too.'
+                : reminders.scheduled > 0
+                  ? (isToday ? 'A reminder is set for this morning.' : 'We remind you the evening before, and again that morning.')
+                  : 'Your court date is on your Home screen, and your notifications are on.'} />
               <Step n={2} text="When you reach the courthouse, open Lyne and check in with one tap." />
               <Step n={3} text="We tell you when your matter is close, and when the clerk calls you in." />
             </View>

@@ -7,7 +7,7 @@
  * its own empty state instead of quietly presenting invented numbers as real.
  */
 import type { ExecTabData } from './ExecTabsQX';
-import { num, titleCase, insightData } from '../insights';
+import { nameCase, num, titleCase, insightData } from '../insights';
 import { GOVERNMENT_TERMS, lower, type SectorTerms } from '@/hooks/useSectorTerms';
 import { anomalyWords } from '../anomalyWords';
 
@@ -132,13 +132,13 @@ export function buildExecData(i: ExecLiveInput): ExecTabData {
   }
   const mgrOf = new Map<string, string>();
   for (const m of i.branchManagers || []) {
-    if (m.branch_id && m.manager_name && !mgrOf.has(String(m.branch_id))) mgrOf.set(String(m.branch_id), titleCase(m.manager_name));
+    if (m.branch_id && m.manager_name && !mgrOf.has(String(m.branch_id))) mgrOf.set(String(m.branch_id), nameCase(m.manager_name));
   }
 
   const branches = [...byBranch.entries()].map(([id, v]) => {
     const w = i.branchWeek(id);
     const now = live.get(id);
-    const name = titleCase(v.name) || 'Branch';
+    const name = nameCase(v.name) || 'Branch';
     const wait = Math.round(v.n ? v.waitSum / v.n : 0);
     const done = v.visits ? Math.round((v.done / v.visits) * 100) : 0;
     const noshow = v.visits ? +((v.ns / v.visits) * 100).toFixed(1) : 0;
@@ -186,8 +186,8 @@ export function buildExecData(i: ExecLiveInput): ExecTabData {
     const used = Number(m.measures_used) || 4;
     return {
       id: String(m.manager_id || m.branch_id),
-      name: titleCase(m.manager_name) || '—',
-      branch: titleCase(m.branch_name) || 'Branch',
+      name: nameCase(m.manager_name) || '—',
+      branch: nameCase(m.branch_name) || 'Branch',
       score: Math.round(num(m.manager_score)),
       // No previous-period score is stored yet, so movement reads as flat
       // rather than as an invented change.

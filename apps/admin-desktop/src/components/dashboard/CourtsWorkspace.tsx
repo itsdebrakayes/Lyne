@@ -33,6 +33,7 @@ import { useSectorTerms } from '@/hooks/useSectorTerms';
 import { useNow } from '@/lib/timing';
 import { COURT_PERMS, type CourtsRole } from './courtNav';
 import { addDays, clock, dayName, errorText, mins, mondayOf, pad, timeOf, todayISO } from './courtFormat';
+import { CourtEndOfDay } from './CourtEndOfDay';
 import { CourtMatters } from './CourtMatters';
 import './courts.css';
 
@@ -113,7 +114,7 @@ type FeedImport = {
   key_label: string | null; uploaded_by_name: string | null;
 };
 
-export type CourtsView = 'week' | 'courtroom' | 'floor' | 'bench' | 'history' | 'stats';
+export type CourtsView = 'week' | 'courtroom' | 'floor' | 'bench' | 'history' | 'stats' | 'day';
 
 
 /* ══════════════════════ helpers ══════════════════════ */
@@ -1169,7 +1170,8 @@ export function CourtsTab({ role, view, businessId, branchId, serviceId }: {
           : view === 'floor' ? <Floor businessId={businessId} branchId={branchId} canFlag={canFlag} />
             : view === 'bench' ? <BenchList businessId={businessId} branchId={branchId} canFlag={canFlag} serviceId={serviceId} />
               : view === 'history' ? <CourtMatters businessId={businessId} branchId={branchId} serviceId={serviceId} canWatch={role !== 'line_staff'} />
-                : <Statistics businessId={businessId} branchId={branchId} />}
+                : view === 'day' ? <CourtEndOfDay businessId={businessId} branchId={branchId} />
+                  : <Statistics businessId={businessId} branchId={branchId} />}
     </div>
   );
 }

@@ -24,7 +24,7 @@ import './matters.css';
 export type HistoryRow = {
   id: string; date: string; room: string; service_id: string | null; judge: string | null; clerk: string | null;
   reference: string | null; reference_key: string | null; title: string | null; restricted: boolean; hearing_type: string | null;
-  outcome: 'disposed' | 'continued' | 'adjourned'; outcome_label: string; reason_label: string | null; next_date: string | null;
+  outcome: 'disposed' | 'continued' | 'adjourned'; outcome_label: string; reason: string | null; reason_label: string | null; next_date: string | null;
   waited_minutes: number | null; called_at: string | null; recorded_at: string; earlier: number; earlier_adjourned: number;
   record: 'waiting' | 'filed' | 'erased';
 };
@@ -49,7 +49,7 @@ const GRID = '34px minmax(0,2.7fr) minmax(0,1fr) minmax(0,1.15fr) 66px minmax(0,
 const ordinal = (n: number) => `${n}${['th', 'st', 'nd', 'rd'][((n % 100) - 20) % 10] || ['th', 'st', 'nd', 'rd'][n % 100] || 'th'}`;
 const roleWord: Record<string, string> = { supervisor: 'Registry Supervisor', manager: 'Court Administrator', executive: 'Court Administration Division' };
 
-function useHistory(businessId: string, branchId: string | null | undefined, serviceId: string | null | undefined, days: string) {
+export function useHistory(businessId: string, branchId: string | null | undefined, serviceId: string | null | undefined, days: string) {
   return useQuery({
     queryKey: ['court-history', businessId, branchId, serviceId, days],
     queryFn: () => api.get<HistoryRow[]>(`/hearings/history?business_id=${businessId}&days=${days}${serviceId ? `&service_id=${serviceId}` : ''}${branchId ? `&branch_id=${branchId}` : ''}`),

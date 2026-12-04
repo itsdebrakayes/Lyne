@@ -4,6 +4,15 @@
 const pool = require('../db/pool');
 
 /**
+ * SQL for the counter (courtroom) where the clerk who recorded outcome `o`
+ * sat on the sitting `ss`'s day. A matter nobody checked in for has no ticket
+ * to say which courtroom dealt with it; it belongs to the recording clerk's.
+ */
+const recordedAtCounter = (o = 'o', ss = 'ss') =>
+  `(SELECT ra.counter_id FROM staff_assignments ra
+     WHERE ra.staff_id = ${o}.recorded_by AND ra.assignment_date = ${ss}.session_date LIMIT 1)`;
+
+/**
  * The courtrooms on the floor. A sitting whose line is called by several
  * courtrooms (a traffic court: one line, every courtroom calling from it)
  * becomes one room per courtroom. Each carries its own clerk, who it is
@@ -36,10 +45,13 @@ async function courtroomsOf(lines, date) {
     [ids]
   );
   const [dealt] = await pool.query(
-    `SELECT o.session_id, t.served_at_counter_id AS counter_id, COUNT(DISTINCT o.reference_key) AS n
-       FROM hearing_outcomes o JOIN queue_tickets t ON t.id = o.ticket_id
+    `SELECT o.session_id, COALESCE(t.served_at_counter_id, ${recordedAtCounter()}) AS counter_id,
+            COUNT(DISTINCT o.reference_key) AS n
+       FROM hearing_outcomes o
+       JOIN scheduled_sessions ss ON ss.id = o.session_id
+       LEFT JOIN queue_tickets t ON t.id = o.ticket_id
       WHERE o.session_id IN (?) AND o.outcome <> 'stood_down'
-      GROUP BY o.session_id, t.served_at_counter_id`,
+      GROUP BY o.session_id, counter_id`,
     [ids]
   );
   const key = (sessionId, counterId) => `${sessionId}:${counterId}`;
@@ -68,4 +80,4 @@ async function courtroomsOf(lines, date) {
   });
 }
 
-module.exports = { courtroomsOf };
+module.exports = { courtroomsOf, recordedAtCounter };

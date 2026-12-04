@@ -31,6 +31,7 @@ import { SessionsWorkspace } from '../components/dashboard/SessionsWorkspace';
 import { CourtsTab } from '../components/dashboard/CourtsWorkspace';
 import { AskLyne, AskLyneButton, AskLyneCard } from '../components/dashboard/AskLyne';
 import { courtFaq, courtHead, courtViewFor, isCourt, navFor } from '../components/dashboard/courtNav';
+import { useCourtFloor } from '../components/dashboard/useCourtFloor';
 import { CustomerCasesWorkspace } from '../components/dashboard/CustomerCasesWorkspace';
 import { CustomerDirectory } from '../components/dashboard/CustomerDirectory';
 import { parseDateOnly } from '../lib/dates';
@@ -332,6 +333,7 @@ export default function ManagerDashboard() {
 
   const notify = useNotifications();
   const court = isCourt(terms);
+  const floor = useCourtFloor(d.businessId, d.branchId, court);
   const courtView = courtViewFor('manager', terms, tab);
   const head = courtHead('manager', terms, tab, branchName);
   /* Court screens carry their own period controls, or are "today" by nature. */
@@ -349,7 +351,7 @@ export default function ManagerDashboard() {
       notify={notify}
       account={{ name: d.admin?.name || terms.roles.manager, role: terms.roles.manager, email: d.admin?.staffRecord.email, onSignOut: logout }}
       search={SEARCHABLE[tab] ? { value: q, onChange: setQ, placeholder: SEARCHABLE[tab] } : undefined}
-      context={<><MapPin size={13} /><span>{branchName}</span><b>· {liveData.services.length} {terms.service.many}</b></>}
+      context={<><MapPin size={13} /><span>{branchName}</span><b>· {court ? `${floor.data?.totals.courtrooms ?? '–'} ${terms.counter.many}` : `${liveData.services.length} ${terms.service.many}`}</b></>}
       railCard={court ? <AskLyneCard onAsk={() => setAsking(true)} /> : (
         <div className="qx-railcard">
           <small>Right Now</small>

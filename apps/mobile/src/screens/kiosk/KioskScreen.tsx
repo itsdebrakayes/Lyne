@@ -868,7 +868,7 @@ function Ticket({ ticket, serviceName, notify, onDone, kx, court }: {
   ticket: WalkInTicket; serviceName: string; notify: Notify | null;
   onDone: () => void; kx: KioskScale;
   /** Set for a hearing in its own courtroom: the courtroom replaces the wait
-      estimate. A shared line keeps the line's ticket, place and wait. */
+      estimate. A shared line keeps the line's ticket and wait. */
   court?: CourtInfo | null;
 }) {
   const shared = Boolean(court?.shared_line);
@@ -916,10 +916,10 @@ function Ticket({ ticket, serviceName, notify, onDone, kx, court }: {
           <View style={{ flexDirection: 'row', gap: kx.wide ? kx.s(54) : 34, marginTop: 26 }}>
             <View style={{ alignItems: 'center' }}>
               <Text style={{ fontFamily: font.extra, fontSize: kx.wide ? kx.s(34) : 26, color: '#fff' }}>
-                {room ? room.matters_ahead : ticket.position}
+                {court ? court.matters_ahead : ticket.position}
               </Text>
               <Text style={{ fontFamily: font.semibold, fontSize: 12.5, color: 'rgba(255,255,255,.55)', marginTop: 3 }}>
-                {room ? (room.matters_ahead === 1 ? 'Matter Ahead' : 'Matters Ahead') : 'Place In Line'}
+                {court ? (court.matters_ahead === 1 ? 'Matter Ahead' : 'Matters Ahead') : 'Place In Line'}
               </Text>
             </View>
             <View style={{ alignItems: 'center' }}>

@@ -344,8 +344,8 @@ export async function scheduleCourtDateReminders(input: {
   courtroom: string;
   court?: string | null;
   startsAt?: string;
-}): Promise<number> {
-  if (!(await ensureNotificationPermission())) return 0;
+}): Promise<{ allowed: boolean; scheduled: number }> {
+  if (!(await ensureNotificationPermission())) return { allowed: false, scheduled: 0 };
   const [y, m, d] = input.date.slice(0, 10).split('-').map(Number);
   const where = [input.courtroom, input.court].filter(Boolean).join(', ');
   const sits = input.startsAt ? ` The court sits at ${input.startsAt}.` : '';
@@ -366,5 +366,5 @@ export async function scheduleCourtDateReminders(input: {
     });
     scheduled += 1;
   }
-  return scheduled;
+  return { allowed: true, scheduled };
 }
