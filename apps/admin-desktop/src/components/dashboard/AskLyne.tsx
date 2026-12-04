@@ -18,10 +18,10 @@ import type { HistoryRow } from './CourtMatters';
 import './ask-lyne.css';
 
 type Room = {
-  room: string; listed: number; arrived: number; waiting: number; in_court: number; dealt_with: number;
+  room: string; line: string; shared_line: boolean; listed: number; arrived: number; waiting: number; in_court: number; dealt_with: number;
   not_arrived: number; longest_wait_minutes: number | null;
 };
-type Floor = { totals: { courtrooms: number; listed: number; waiting: number; dealt_with: number; not_arrived: number; longest_wait_minutes: number }; rooms: Room[] };
+type Floor = { totals: { courtrooms: number; listed: number; waiting: number; dealt_with: number; not_arrived: number; longest_wait_minutes: number }; lines: Room[]; rooms: Room[] };
 type Stats = {
   outcomes: { disposed: number; continued: number; adjourned: number; stood_down: number };
   hearing_date_certainty: number | null;
@@ -39,9 +39,16 @@ const QUESTIONS: Array<{ ask: string; words: RegExp; answer: (d: Data) => Answer
     words: /behind|furthest|slow|late|busiest/,
     answer: ({ floor, terms }) => {
       if (!floor) return null;
-      const room = [...floor.rooms].sort((a, b) => (b.longest_wait_minutes ?? -1) - (a.longest_wait_minutes ?? -1) || b.waiting - a.waiting)[0];
+      const room = [...floor.lines].sort((a, b) => (b.longest_wait_minutes ?? -1) - (a.longest_wait_minutes ?? -1) || b.waiting - a.waiting)[0];
       if (!room || !room.waiting) {
         return { text: `No courtroom has anyone waiting right now. ${floor.totals.dealt_with} of ${plural(floor.totals.listed, 'matter', 'matters')} dealt with across ${plural(floor.totals.courtrooms, 'courtroom', 'courtrooms')} today.`, from: ['Courtrooms Now'] };
+      }
+      if (room.shared_line) {
+        const slowest = floor.rooms.filter((r) => r.shared_line && r.line === room.line).sort((a, b) => a.dealt_with - b.dealt_with)[0];
+        return {
+          text: `Every courtroom calls from the ${room.line} line, so the wait is shared: ${plural(room.waiting, lower(terms.visitor.one), lower(terms.visitor.many))} waiting, the longest for ${mins(room.longest_wait_minutes)}.${slowest ? ` ${slowest.room} has dealt with the fewest so far (${slowest.dealt_with}).` : ''}`,
+          from: ['Courtrooms Now'],
+        };
       }
       return {
         text: `${room.room}. ${plural(room.waiting, lower(terms.visitor.one), lower(terms.visitor.many))} waiting there, the longest for ${mins(room.longest_wait_minutes)}, and ${room.dealt_with} of ${plural(room.listed, 'matter', 'matters')} dealt with so far.`,
@@ -65,9 +72,11 @@ const QUESTIONS: Array<{ ask: string; words: RegExp; answer: (d: Data) => Answer
     words: /longest|waited|waiting|wait/,
     answer: ({ floor, terms }) => {
       if (!floor) return null;
-      const room = floor.rooms.find((r) => r.longest_wait_minutes === floor.totals.longest_wait_minutes && r.waiting);
+      const room = floor.lines.find((r) => r.longest_wait_minutes === floor.totals.longest_wait_minutes && r.waiting);
       if (!room) return { text: `Nobody is waiting to be called right now.`, from: ['Courtrooms Now'] };
-      return { text: `A ${lower(terms.visitor.one)} in ${room.room} has waited ${mins(room.longest_wait_minutes)}. ${plural(room.waiting, 'person is', 'people are')} waiting in that courtroom.`, from: ['Courtrooms Now'] };
+      return room.shared_line
+        ? { text: `A ${lower(terms.visitor.one)} on the ${room.line} line has waited ${mins(room.longest_wait_minutes)}. ${plural(room.waiting, 'person is', 'people are')} waiting for the next free courtroom.`, from: ['Courtrooms Now'] }
+        : { text: `A ${lower(terms.visitor.one)} in ${room.room} has waited ${mins(room.longest_wait_minutes)}. ${plural(room.waiting, 'person is', 'people are')} waiting in that courtroom.`, from: ['Courtrooms Now'] };
     },
   },
   {
@@ -107,7 +116,7 @@ const QUESTIONS: Array<{ ask: string; words: RegExp; answer: (d: Data) => Answer
     answer: ({ floor }) => {
       if (!floor) return null;
       if (!floor.totals.not_arrived) return { text: 'Someone has checked in for every matter on today\'s lists.', from: ['Courtrooms Now'] };
-      const most = [...floor.rooms].sort((a, b) => b.not_arrived - a.not_arrived)[0];
+      const most = [...floor.lines].sort((a, b) => b.not_arrived - a.not_arrived)[0];
       return { text: `${plural(floor.totals.not_arrived, 'matter', 'matters')} on today's lists ${floor.totals.not_arrived === 1 ? 'has' : 'have'} nobody checked in yet, the most in ${most.room} (${most.not_arrived}).`, from: ['Courtrooms Now'] };
     },
   },

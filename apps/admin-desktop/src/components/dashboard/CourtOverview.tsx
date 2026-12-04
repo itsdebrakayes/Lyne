@@ -23,9 +23,10 @@ import { ClerksCard, type Clerk } from './CourtClerks';
 import { addDays, hourLabel, hourOf, mins, mondayOf, todayISO } from './courtFormat';
 
 type Room = {
-  id: string; room: string; presiding: string | null; branch_name: string | null; listed: number; arrived: number;
+  id: string; sitting_id: string; room: string; line: string; shared_line: boolean; clerk: string | null;
+  presiding: string | null; branch_name: string | null; listed: number; arrived: number;
   waiting: number; in_court: number; dealt_with: number; not_arrived: number; longest_wait_minutes: number | null;
-  now_hearing: string | null;
+  avg_wait_to_call_minutes: number | null; now_hearing: string | null;
 };
 type Floor = { totals: { courtrooms: number; listed: number; arrived: number; waiting: number; dealt_with: number; not_arrived: number; longest_wait_minutes: number }; rooms: Room[] };
 type Week = { hearing_date_certainty: number | null; listed: number; absent: number; wait_to_call: { average_minutes: number | null } };
@@ -93,6 +94,11 @@ export function CourtOverview({ role, businessId, branchId, onNav, clerks }: {
   const people = (n: number) => (n === 1 ? lower(terms.visitor.one) : lower(terms.visitor.many));
   const over = (longest: number) => tWait !== null && longest > tWait;
 
+  /* The waiting figures belong to a line, which several courtrooms may share:
+     count each line once. */
+  const lineRooms = useMemo(() => [...new Map(rooms.map((r) => [r.sitting_id, r])).values()], [rooms]);
+  const shared = !exec && rooms.some((r) => r.shared_line);
+
   /* One line per courtroom; for the Division, one per court. */
   const lines: Line[] = useMemo(() => {
     if (!exec) {
@@ -104,12 +110,17 @@ export function CourtOverview({ role, businessId, branchId, onNav, clerks }: {
       }));
     }
     const by = new Map<string, Line & { rooms: number }>();
+    const counted = new Set<string>();
     for (const r of rooms) {
       const name = r.branch_name || terms.location.one;
       const c = by.get(name) || { key: name, name, code: initials(name), sub: '', waiting: 0, longest: 0, dealt: 0, listed: 0, hearing: false, rooms: 0 };
-      c.rooms += 1; c.waiting += r.waiting; c.dealt += r.dealt_with; c.listed += r.listed;
+      c.rooms += 1; c.dealt += r.dealt_with;
       c.hearing = c.hearing || Boolean(r.now_hearing);
-      if (r.waiting) c.longest = Math.max(c.longest, r.longest_wait_minutes || 0);
+      if (!counted.has(r.sitting_id)) {
+        counted.add(r.sitting_id);
+        c.waiting += r.waiting; c.listed += r.listed;
+        if (r.waiting) c.longest = Math.max(c.longest, r.longest_wait_minutes || 0);
+      }
       c.sub = `${c.rooms} ${lower(c.rooms === 1 ? terms.counter.one : terms.counter.many)} sitting`;
       by.set(name, c);
     }
@@ -123,9 +134,11 @@ export function CourtOverview({ role, businessId, branchId, onNav, clerks }: {
         : l.listed && l.dealt >= l.listed ? { kind: 'closed', text: 'List Done' }
           : { kind: 'neutral', text: 'Nobody Waiting' };
 
-  const worst = [...rooms].filter((r) => r.waiting > 0).sort((a, b) => (b.longest_wait_minutes || 0) - (a.longest_wait_minutes || 0))[0];
+  const worst = [...lineRooms].filter((r) => r.waiting > 0).sort((a, b) => (b.longest_wait_minutes || 0) - (a.longest_wait_minutes || 0))[0];
   const seated = clerks ? new Set(clerks.filter((c) => c.present !== 'off' && c.room).map((c) => c.room)) : null;
   const uncovered = seated ? rooms.filter((r) => !seated.has(r.room)) : [];
+  const unseatedWaiting = uncovered.find((r) => r.waiting > 0) || null;
+  const where = (r: Room) => (r.shared_line ? `the ${r.line} line` : r.room);
   const inCourt = rooms.reduce((n, r) => n + r.in_court, 0);
   const longestNow = worst?.longest_wait_minutes || 0;
   const openKey = role === 'supervisor' ? 'desks' : 'courtrooms';
@@ -173,7 +186,7 @@ export function CourtOverview({ role, businessId, branchId, onNav, clerks }: {
     <div className="qx-grid">
       <Stat span={3} icon={Users} tone={overLines.length ? 'bad' : 'primary'} label="Waiting Right Now" value={t?.waiting ?? '—'}
         chip={tWait === null ? undefined : overLines.length ? { dir: 'bad', text: 'Over' } : { dir: 'flat', text: 'Steady' }}
-        foot={worst ? `Longest wait is in ${worst.room}${exec && worst.branch_name ? `, ${worst.branch_name}` : ''}` : `Across every ${lower(terms.counter.one)} at ${place}`} />
+        foot={worst ? `Longest wait is in ${where(worst)}${exec && worst.branch_name ? `, ${worst.branch_name}` : ''}` : `Across every ${lower(terms.counter.one)} at ${place}`} />
       <Stat span={3} icon={Clock} tone={over(longestNow) ? 'bad' : 'primary'} label="Longest Wait Now" value={longestNow} unit="min"
         chip={tWait === null ? undefined : over(longestNow) ? { dir: 'bad', text: `${longestNow - tWait} Over` } : { dir: 'good', text: 'On Target' }}
         foot={`Checked in, not yet called · ${tWait === null ? 'No Target Set' : `target ${tWait} min`}`} />
@@ -190,6 +203,9 @@ export function CourtOverview({ role, businessId, branchId, onNav, clerks }: {
         <Stat span={3} icon={Gavel} label={`${terms.counter.many} Sitting`} value={t?.courtrooms ?? '—'} foot={`${t?.listed ?? 0} matters listed today`} />
       )}
 
+      {shared ? (
+        <SharedLineCard rooms={rooms} lineRooms={lineRooms} seated={seated} totals={t} terms={terms} onOpen={() => onNav(openKey)} />
+      ) : (
       <Card span={8} title={exec ? `Every ${terms.location.one} Right Now` : 'The Lists Right Now'}
         cap={exec ? `Every ${lower(terms.location.one)}, longest wait first` : `Every ${lower(terms.counter.one)} at ${place}, longest wait first`}>
         {!lines.length ? <div className="qx-empty">Nothing is published for today.</div> : (
@@ -221,19 +237,26 @@ export function CourtOverview({ role, businessId, branchId, onNav, clerks }: {
           </>
         )}
       </Card>
+      )}
 
       <div className="qx-stack s4">
-        {worst && seated && !seated.has(worst.room) ? (
-          <Focus eyebrow="Do This Next" title={`Put A ${terms.staff.one} In ${worst.room}`}
-            body={`${worst.waiting} ${people(worst.waiting)} waiting and nobody at its desk to call them. The longest has waited ${mins(worst.longest_wait_minutes)}.`}
-            stats={[{ label: 'Waiting', value: String(worst.waiting), dir: 'bad' }, { label: 'Longest Wait', value: mins(worst.longest_wait_minutes) }]}
+        {unseatedWaiting ? (
+          <Focus eyebrow="Do This Next" title={`Put A ${terms.staff.one} In ${unseatedWaiting.room}`}
+            body={unseatedWaiting.shared_line
+              ? `${unseatedWaiting.waiting} ${people(unseatedWaiting.waiting)} waiting on the ${unseatedWaiting.line} line and nobody at the desk in ${unseatedWaiting.room} to call them. The longest has waited ${mins(unseatedWaiting.longest_wait_minutes)}.`
+              : `${unseatedWaiting.waiting} ${people(unseatedWaiting.waiting)} waiting and nobody at its desk to call them. The longest has waited ${mins(unseatedWaiting.longest_wait_minutes)}.`}
+            stats={[{ label: 'Waiting', value: String(unseatedWaiting.waiting), dir: 'bad' }, { label: 'Longest Wait', value: mins(unseatedWaiting.longest_wait_minutes) }]}
             action={role === 'supervisor'
               ? { label: `Open ${terms.staff.one} Assignment`, onClick: () => onNav('desks') }
               : { label: `Open ${terms.staff.many}`, onClick: () => onNav('staff') }} />
         ) : worst ? (
           <Focus eyebrow="Look Here First"
-            title={`${worst.room}${exec && worst.branch_name ? `, ${worst.branch_name}` : ''} Has The Longest Wait`}
-            body={`${worst.waiting} ${people(worst.waiting)} waiting to be called; the longest has been in the building ${mins(worst.longest_wait_minutes)}${tWait !== null ? `, against a target of ${tWait} min` : ''}.${worst.presiding ? ` Before ${worst.presiding}.` : ''}`}
+            title={worst.shared_line && !exec
+              ? `${worst.line} Has ${worst.waiting} Waiting`
+              : `${worst.shared_line ? worst.line : worst.room}${exec && worst.branch_name ? `, ${worst.branch_name}` : ''} Has The Longest Wait`}
+            body={worst.shared_line
+              ? `${worst.waiting} ${people(worst.waiting)} waiting for the next free ${lower(terms.counter.one)}; the longest has been in the building ${mins(worst.longest_wait_minutes)}${tWait !== null ? `, against a target of ${tWait} min` : ''}.`
+              : `${worst.waiting} ${people(worst.waiting)} waiting to be called; the longest has been in the building ${mins(worst.longest_wait_minutes)}${tWait !== null ? `, against a target of ${tWait} min` : ''}.${worst.presiding ? ` Before ${worst.presiding}.` : ''}`}
             stats={[{ label: 'Longest Wait', value: mins(worst.longest_wait_minutes), dir: over(longestNow) ? 'bad' : undefined },
                     { label: 'Not Arrived', value: String(worst.not_arrived) }]}
             action={{ label: openLabel, onClick: () => onNav(openKey) }} />
@@ -288,5 +311,53 @@ export function CourtOverview({ role, businessId, branchId, onNav, clerks }: {
           : <div className="qx-empty">No check-ins in the last two weeks.</div>}
       </Card>
     </div>
+  );
+}
+
+const ROOM_GRID = 'minmax(0,2.2fr) minmax(0,1.3fr) 110px 110px 132px';
+
+/**
+ * A court whose courtrooms all call from one line: the line's wait is told
+ * once, in the caption and the foot, and each courtroom's row says what that
+ * courtroom is doing (who is before it, how quickly it calls, what it has
+ * dealt with), never a share of the line's waiting it does not own.
+ */
+function SharedLineCard({ rooms, lineRooms, seated, totals, terms, onOpen }: {
+  rooms: Room[]; lineRooms: Room[]; seated: Set<string | null> | null;
+  totals: Floor['totals'] | undefined; terms: ReturnType<typeof useSectorTerms>; onOpen: () => void;
+}) {
+  const names = lineRooms.map((r) => r.line).join(', ');
+  const status = (r: Room): { kind: 'busy' | 'open' | 'neutral'; text: string } =>
+    seated && !seated.has(r.room) ? { kind: 'busy', text: `No ${terms.staff.one}` }
+      : r.now_hearing ? { kind: 'open', text: 'Hearing' } : { kind: 'neutral', text: 'Between Matters' };
+  const ordered = [...rooms].sort((a, b) => a.room.localeCompare(b.room, undefined, { numeric: true }));
+  return (
+    <Card span={8} title={`The ${terms.counter.many} Right Now`}
+      cap={`${rooms.length} ${lower(terms.counter.many)} calling from the ${names} line, ${totals?.waiting ?? 0} waiting`}>
+      <Table grid={ROOM_GRID} columns={[terms.counter.one, 'Before The Court', 'Called After', terms.served, 'Status']}
+        items={ordered}
+        renderRow={(r) => {
+          const s = status(r);
+          return (
+            <Row key={r.id} grid={ROOM_GRID} onClick={onOpen}>
+              <div className="qx-cellmain">
+                <span className="qx-av" style={avatarStyle(r.room)}>{roomCode(r.room)}</span>
+                <div className="qx-clip"><b>{r.room}</b><small>{r.clerk || `No ${lower(terms.staff.one)} today`}</small></div>
+              </div>
+              <div className="qx-clip">{r.now_hearing || "—"}</div>
+              <div className="qx-num">{r.avg_wait_to_call_minutes !== null ? <>{r.avg_wait_to_call_minutes}<u> min</u></> : '—'}</div>
+              <div className="qx-num">{r.dealt_with}</div>
+              <div><Status kind={s.kind}>{s.text}</Status></div>
+            </Row>
+          );
+        }} />
+      <div className="qx-tfoot" style={{ gridTemplateColumns: ROOM_GRID }}>
+        <span>{`All ${terms.counter.many}`}</span>
+        <b>{rooms.reduce((n, r) => n + r.in_court, 0)}<u> before the court</u></b>
+        <b>{totals?.waiting ?? 0}<u> waiting</u></b>
+        <b>{totals?.dealt_with ?? 0}<u> of {totals?.listed ?? 0}</u></b>
+        <span />
+      </div>
+    </Card>
   );
 }

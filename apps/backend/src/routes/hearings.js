@@ -21,6 +21,7 @@ const { randomUUID: uuidv4 } = require('crypto');
 const crypto = require('crypto');
 const { z } = require('zod');
 const pool = require('../db/pool');
+const { courtroomsOf } = require('../utils/courtFloor');
 const { seal } = require('../lib/fieldCrypto');
 const { requireAuth } = require('../middleware/auth');
 const {
@@ -544,10 +545,15 @@ router.get('/floor', requireAuth, requireStaffRole(...COURT_STAFF), async (req, 
         ORDER BY br.name, ss.name, ss.starts_at`,
       branch ? [businessId, isoDate(req.query.date), branch] : [businessId, isoDate(req.query.date)]
     );
-    const rooms = rows.map((r) => ({
+    const lines = rows.map((r) => ({
       id: r.id,
+      sitting_id: r.id,
       service_id: r.service_id || null,
+      counter_id: null,
       room: r.name,
+      line: r.name,
+      shared_line: false,
+      clerk: null,
       presiding: r.presiding,
       venue: r.venue_name,
       mode: r.hearing_mode,
@@ -564,14 +570,16 @@ router.get('/floor', requireAuth, requireStaffRole(...COURT_STAFF), async (req, 
       avg_wait_to_call_minutes: r.avg_wait_to_call === null ? null : Math.round(Number(r.avg_wait_to_call)),
       now_hearing: r.now_hearing || null,
     }));
-    const sum = (k) => rooms.reduce((a, r) => a + r[k], 0);
+    const rooms = await courtroomsOf(lines, isoDate(req.query.date));
+    const sum = (k) => lines.reduce((a, r) => a + r[k], 0);
     res.json({
       date: isoDate(req.query.date),
       totals: {
         courtrooms: rooms.length, listed: sum('listed'), arrived: sum('arrived'), waiting: sum('waiting'),
         dealt_with: sum('dealt_with'), not_arrived: sum('not_arrived'),
-        longest_wait_minutes: rooms.reduce((a, r) => Math.max(a, r.longest_wait_minutes || 0), 0),
+        longest_wait_minutes: lines.reduce((a, r) => Math.max(a, r.longest_wait_minutes || 0), 0),
       },
+      lines,
       rooms,
     });
   } catch (err) {
@@ -764,7 +772,9 @@ router.get('/history', requireAuth, requireStaffRole(...COURT_STAFF), async (req
   if (branchId) params.push(branchId);
   try {
     const [rows] = await pool.query(
-      `SELECT o.id, DATE_FORMAT(ss.session_date, '%Y-%m-%d') AS date, ss.name AS room, ss.service_id, ss.presiding,
+      `SELECT o.id, DATE_FORMAT(ss.session_date, '%Y-%m-%d') AS date, ss.service_id, ss.presiding, ss.name AS line,
+              CASE WHEN (SELECT COUNT(lc.id) FROM counters lc WHERE lc.service_id = ss.service_id AND lc.is_active) > 1
+                   THEN COALESCE(hc.label, ss.name) ELSE ss.name END AS room,
               o.reference, o.reference_key, o.outcome, o.reason, DATE_FORMAT(o.next_date, '%Y-%m-%d') AS next_date,
               o.recorded_at, o.delivered_at, o.erased_at, rec.full_name AS recorded_by, caller.full_name AS called_by,
               cl.matter_title, cl.hearing_type, cl.list_flags, t.ticket_number, t.joined_at, t.called_at,
@@ -777,6 +787,7 @@ router.get('/history', requireAuth, requireStaffRole(...COURT_STAFF), async (req
          FROM hearing_outcomes o
          JOIN scheduled_sessions ss ON ss.id = o.session_id
          JOIN queue_tickets t ON t.id = o.ticket_id
+         LEFT JOIN counters hc ON hc.id = t.served_at_counter_id
          LEFT JOIN session_cause_list cl ON cl.session_id = o.session_id AND cl.reference_key = o.reference_key
          LEFT JOIN staff rec ON rec.id = o.recorded_by
          LEFT JOIN staff caller ON caller.id = t.served_by_staff_id
@@ -794,6 +805,7 @@ router.get('/history', requireAuth, requireStaffRole(...COURT_STAFF), async (req
         id: r.id,
         date: r.date,
         room: r.room,
+        line: r.line,
         service_id: r.service_id || null,
         judge: r.presiding || null,
         clerk: r.recorded_by || r.called_by || null,

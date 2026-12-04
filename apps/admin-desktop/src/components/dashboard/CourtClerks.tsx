@@ -24,7 +24,7 @@ export type Clerk = {
   present: 'on' | 'break' | 'off';
 };
 
-export type ClerkRoom = { id: string; room: string; listed: number; waiting: number; dealt_with: number; now_hearing: string | null; longest_wait_minutes: number | null };
+export type ClerkRoom = { id: string; sitting_id: string; room: string; line: string; shared_line: boolean; listed: number; waiting: number; dealt_with: number; now_hearing: string | null; longest_wait_minutes: number | null };
 
 const GRID = 'minmax(0,1.6fr) minmax(0,1.2fr) minmax(0,1.4fr) 92px 132px';
 
@@ -44,7 +44,7 @@ export function CourtClerks({ role, clerks, businessId, branchId }: {
   const covered = new Set(seated.map((c) => c.room));
   const uncovered = rooms.filter((r) => !covered.has(r.room));
   const dealt = rooms.reduce((n, r) => n + r.dealt_with, 0);
-  const listed = rooms.reduce((n, r) => n + r.listed, 0);
+  const listed = [...new Map(rooms.map((r) => [r.sitting_id, r.listed])).values()].reduce((n, v) => n + v, 0);
 
   if (!clerks.length) {
     return <div className="qx-empty">No {lower(t.staff.many)} are attached to this {lower(t.location.one)} yet.</div>;
@@ -65,7 +65,7 @@ export function CourtClerks({ role, clerks, businessId, branchId }: {
       {uncovered.filter((r) => r.waiting).map((r) => (
         <div key={r.id} style={{ gridColumn: '1 / -1' }}>
           <Note icon={AlertTriangle} tone="bad" title={`${r.room} Has No ${t.staff.one}`}
-            body={`${r.waiting} ${r.waiting === 1 ? lower(t.visitor.one) : lower(t.visitor.many)} waiting, and nobody at its desk to call them. ${role === 'supervisor' ? `Put a ${lower(t.staff.one)} in it` : `The ${t.roles.supervisor} puts a ${lower(t.staff.one)} in it`} from ${t.staff.one} Assignment.`} />
+            body={`${r.waiting} ${r.waiting === 1 ? lower(t.visitor.one) : lower(t.visitor.many)} waiting${r.shared_line ? ` on the ${r.line} line` : ''}, and nobody at its desk to call them. ${role === 'supervisor' ? `Put a ${lower(t.staff.one)} in it` : `The ${t.roles.supervisor} puts a ${lower(t.staff.one)} in it`} from ${t.staff.one} Assignment.`} />
         </div>
       ))}
 
@@ -111,7 +111,7 @@ export function ClerksCard({ clerks, rooms, title, cap, onOpen }: {
               <div className="qx-clip" style={{ fontSize: 12, color: 'var(--c-dim)', fontWeight: 600 }}>
                 {!r ? '—' : r.now_hearing ? `Hearing ${r.now_hearing}` : r.waiting ? `${r.waiting} waiting to be called` : 'Nobody waiting'}
               </div>
-              <div className="qx-num">{r ? r.dealt_with : '—'}{r ? <u> of {r.listed}</u> : null}</div>
+              <div className="qx-num">{r ? r.dealt_with : '—'}{r && !r.shared_line ? <u> of {r.listed}</u> : null}</div>
               <div><Status kind={s.kind}>{s.text}</Status></div>
             </Row>
           );

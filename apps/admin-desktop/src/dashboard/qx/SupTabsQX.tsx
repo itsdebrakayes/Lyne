@@ -205,8 +205,8 @@ const STATE_CLASS: Record<SupStaff['state'], string> = {
 };
 
 /** /hearings/floor, the parts this board reads. */
-type FloorRoom = { service_id: string | null; room: string; listed: number; waiting: number; in_court: number;
-  dealt_with: number; not_arrived: number; now_hearing: string | null };
+type FloorRoom = { service_id: string | null; counter_id: string | null; room: string; shared_line: boolean;
+  listed: number; waiting: number; in_court: number; dealt_with: number; not_arrived: number; now_hearing: string | null };
 type Floor = { totals: { listed: number; waiting: number; dealt_with: number; not_arrived: number }; rooms: FloorRoom[] };
 
 /**
@@ -232,7 +232,8 @@ export function SupDesksTab({ businessId, branchId }: { businessId?: string | nu
   }
 
   const target = d.waitTarget;
-  const roomOf = (dk: SupDesk) => floor.data?.rooms.find((r) => r.service_id && r.service_id === dk.serviceId) || null;
+  const roomOf = (dk: SupDesk) => floor.data?.rooms.find((r) => r.counter_id === dk.id)
+    || floor.data?.rooms.find((r) => !r.counter_id && r.service_id && r.service_id === dk.serviceId) || null;
   const byId = new Map(staffNow.map((s) => [s.id, s]));
 
   const desks: BoardDesk[] = d.desks.map((dk) => {
@@ -250,11 +251,11 @@ export function SupDesksTab({ businessId, branchId }: { businessId?: string | nu
       staffId: who ? who.id : null,
       waiting: room ? room.waiting : dk.waiting,
       done: room ? room.dealt_with : dk.servedToday,
-      listed: room ? room.listed : undefined,
+      listed: room && !room.shared_line ? room.listed : undefined,
       bars,
       barLabels: (dk.bars || []).map((b) => b.at),
       now: room
-        ? (room.now_hearing ? `Hearing ${room.now_hearing}` : room.listed && room.dealt_with >= room.listed ? 'List finished for today' : room.waiting ? `${room.waiting} waiting to be called` : 'Nobody waiting')
+        ? (room.now_hearing ? `Hearing ${room.now_hearing}` : !room.shared_line && room.listed && room.dealt_with >= room.listed ? 'List finished for today' : room.waiting ? `${room.waiting} waiting to be called` : 'Nobody waiting')
         : (dk.nowServing ? `Serving ${dk.nowServing}` : dk.waiting ? `${dk.waiting} waiting in this line` : 'Nobody waiting'),
       flag: stopped ? 'overrun' : who?.state === 'break' ? 'behind' : undefined,
       problem: stopped ? (who?.note || `Nobody called since ${dk.lastCalled || 'opening'} · ${dk.waiting} waiting`)

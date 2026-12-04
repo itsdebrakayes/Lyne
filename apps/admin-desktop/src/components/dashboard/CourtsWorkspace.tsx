@@ -777,7 +777,7 @@ function Courtroom({ businessId, branchId, canCall, serviceId }: { businessId: s
 /* ══════════════════════ Floor ══════════════════════ */
 
 type FloorRoom = {
-  id: string; room: string; presiding: string | null; venue: string | null; mode: string; status: string;
+  id: string; sitting_id: string; room: string; line: string; shared_line: boolean; clerk: string | null; presiding: string | null; venue: string | null; mode: string; status: string;
   starts_at: string | null; branch_name: string | null; listed: number; arrived: number; waiting: number;
   in_court: number; dealt_with: number; not_arrived: number; longest_wait_minutes: number | null;
   avg_wait_to_call_minutes: number | null; now_hearing: string | null;
@@ -795,6 +795,7 @@ function Floor({ businessId, branchId, canFlag }: { businessId: string; branchId
   const t = floor.data?.totals;
   const rooms = floor.data?.rooms || [];
   const worst = [...rooms].sort((a, b) => (b.longest_wait_minutes || 0) - (a.longest_wait_minutes || 0))[0];
+  const worstAt = worst ? (worst.shared_line ? `On the ${worst.line} line` : `In ${worst.room}`) : '';
   if (open) {
     return (
       <>
@@ -811,15 +812,15 @@ function Floor({ businessId, branchId, canFlag }: { businessId: string; branchId
       <Stat span={3} icon={Users} label="In The Building" value={t?.arrived ?? '—'} foot={`${t?.waiting ?? 0} waiting to be called.`} />
       <Stat span={3} icon={Clock} label="Not Arrived" value={t?.not_arrived ?? '—'} foot="Listed today, not checked in." />
       <Stat span={3} icon={Timer} label="Longest Wait" value={mins(t?.longest_wait_minutes ?? null)}
-        chip={worst && (worst.longest_wait_minutes || 0) > 90 ? { dir: 'bad', text: worst.room } : undefined}
-        foot={worst?.longest_wait_minutes ? `In ${worst.room}.` : 'Nobody is waiting.'} />
-      {rooms.map((r) => {
+        chip={worst && (worst.longest_wait_minutes || 0) > 90 ? { dir: 'bad', text: worst.shared_line ? worst.line : worst.room } : undefined}
+        foot={worst?.longest_wait_minutes ? `${worstAt}.` : 'Nobody is waiting.'} />
+      {rooms.map((r) => r.shared_line ? <SharedRoomCard key={r.id} r={r} onOpen={() => setOpen(r.sitting_id)} /> : (() => {
         const pct = r.listed ? Math.round((r.dealt_with / r.listed) * 100) : 0;
         const long = (r.longest_wait_minutes || 0) > 90;
         return (
           <div key={r.id} className={`s4 ct-roomcard${long ? ' long' : ''}`} role="button" tabIndex={0}
-            title={`Open ${r.room}'s list`} onClick={() => setOpen(r.id)}
-            onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setOpen(r.id); } }}>
+            title={`Open ${r.room}'s list`} onClick={() => setOpen(r.sitting_id)}
+            onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setOpen(r.sitting_id); } }}>
             <div className="ct-rchead">
               <b>{r.room}</b>
               <ModeTag mode={r.mode} />
@@ -835,8 +836,31 @@ function Floor({ businessId, branchId, canFlag }: { businessId: string; branchId
             <small className="ct-rcfoot">{r.dealt_with} of {r.listed} dealt with{r.avg_wait_to_call_minutes !== null ? ` · called after ${mins(r.avg_wait_to_call_minutes)} on average` : ''}</small>
           </div>
         );
-      })}
+      })())}
       {!floor.isLoading && !rooms.length ? <Card span={12} title="No Courtrooms Sitting"><div className="qx-empty">Nothing is published for today.</div></Card> : null}
+    </div>
+  );
+}
+
+/* One courtroom of several calling from one line: who is at its desk, who is
+   before it, and what it has done. The line's waiting is on the cards above,
+   once, never repeated as if this courtroom owned it. */
+function SharedRoomCard({ r, onOpen }: { r: FloorRoom; onOpen: () => void }) {
+  return (
+    <div className="s4 ct-roomcard" role="button" tabIndex={0} title={`Open the ${r.line} list`} onClick={onOpen}
+      onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onOpen(); } }}>
+      <div className="ct-rchead">
+        <b>{r.room}</b>
+        <ModeTag mode={r.mode} />
+      </div>
+      <small className="ct-rcwhere">{r.clerk ? `Clerk ${r.clerk}` : 'No clerk at the desk today'}</small>
+      <div className="ct-rcnow">{r.now_hearing ? <><Gavel size={12} />Hearing {r.now_hearing}</> : <span className="dim">Between Matters</span>}</div>
+      <div className="ct-rcnums">
+        <div><b>{r.in_court}</b><small>Before It</small></div>
+        <div><b>{r.dealt_with}</b><small>Dealt With</small></div>
+        <div><b>{mins(r.avg_wait_to_call_minutes)}</b><small>Called After</small></div>
+      </div>
+      <small className="ct-rcfoot">Calls from the {r.line} line, {r.waiting} waiting</small>
     </div>
   );
 }
