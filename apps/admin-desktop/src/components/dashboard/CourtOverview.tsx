@@ -191,7 +191,7 @@ export function CourtOverview({ role, businessId, branchId, onNav, clerks }: {
       )}
 
       <Card span={8} title={exec ? `Every ${terms.location.one} Right Now` : 'The Lists Right Now'}
-        cap={`Every ${lower(exec ? terms.location.one : terms.counter.one)} at ${place}, longest wait first`}>
+        cap={exec ? `Every ${lower(terms.location.one)}, longest wait first` : `Every ${lower(terms.counter.one)} at ${place}, longest wait first`}>
         {!lines.length ? <div className="qx-empty">Nothing is published for today.</div> : (
           <>
             <Table grid={LIST_GRID} columns={[exec ? terms.location.one : terms.counter.one, 'Waiting', 'Longest Wait', terms.served, 'Status']}

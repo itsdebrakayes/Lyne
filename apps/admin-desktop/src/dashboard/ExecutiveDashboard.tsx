@@ -334,7 +334,7 @@ export default function ExecutiveDashboard() {
       notify={notify}
       account={{ name: d.admin?.name || terms.roles.executive, role: terms.roles.executive, email: d.admin?.staffRecord.email, onSignOut: logout }}
       search={SEARCHABLE[tab] ? { value: q, onChange: setQ, placeholder: SEARCHABLE[tab] } : undefined}
-      context={<><MapPin size={13} /><span>{org}</span><b>· {branchCount} {terms.location.many}</b></>}
+      context={<><MapPin size={13} /><span>{org}</span><b>· {branchCount} {branchCount === 1 ? terms.location.one : terms.location.many}</b></>}
       railCard={court ? <AskLyneCard onAsk={() => setAsking(true)} /> : (
         <div className="qx-railcard">
           <small>Right Now</small>
