@@ -104,7 +104,13 @@ export interface TicketRecord {
 
 export interface CourtTicket {
   reference: string;
+  /** The line the matter waits in. */
+  line?: string;
+  /** The courtroom once one has called the matter, else the line. */
   room: string;
+  called_to?: string | null;
+  /** Several courtrooms call from this one line, so the room is known only at the call. */
+  shared_line?: boolean;
   /** "Court No. 9, 2nd Floor, Public Building East" */
   where: string;
   presiding: string | null;

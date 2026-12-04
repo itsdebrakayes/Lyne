@@ -71,8 +71,21 @@ function registrationCode() {
 }
 
 // GET /api/hearings/terms
-router.get('/terms', requireAuth, requireStaffRole(...COURT_STAFF, 'kiosk_clerk'), (_req, res) => {
-  res.json({ outcomes: OUTCOMES, groups: GROUPS, reasons: REASONS_BY_OUTCOME, standards: STANDARDS });
+/* `used` counts what this court recorded in the last 90 days, by outcome and
+   reason, so the clerk's panel offers first what this court actually decides. */
+router.get('/terms', requireAuth, requireStaffRole(...COURT_STAFF, 'kiosk_clerk'), async (req, res) => {
+  const used = {};
+  const businessId = scopedBusinessId(req, req.query.business_id);
+  if (businessId && assertBusinessAccess(req, businessId)) {
+    const [rows] = await pool.query(
+      `SELECT outcome, reason, COUNT(*) AS n FROM hearing_outcomes
+        WHERE business_id = ? AND reason IS NOT NULL AND recorded_at >= DATE_SUB(CURDATE(), INTERVAL 90 DAY)
+        GROUP BY outcome, reason`,
+      [businessId]
+    );
+    for (const r of rows) (used[r.outcome] ||= {})[r.reason] = Number(r.n);
+  }
+  res.json({ outcomes: OUTCOMES, groups: GROUPS, reasons: REASONS_BY_OUTCOME, standards: STANDARDS, used });
 });
 
 const outcomeSchema = z.object({
@@ -379,8 +392,9 @@ router.get('/sittings/:id', requireAuth, requireStaffRole(...COURT_STAFF), async
     const [regs] = await pool.query(
       `SELECT r.id, r.reference, r.reference_key, r.status, r.verified, r.checked_in_at, r.adjourned_from_ticket_id,
               t.id AS ticket_id, t.ticket_number, t.status AS ticket_status, t.position, t.joined_at, t.called_at,
-              t.started_serving_at, t.completed_at, t.channel
+              t.started_serving_at, t.completed_at, t.channel, t.served_by_staff_id, c.label AS courtroom
          FROM session_registrations r LEFT JOIN queue_tickets t ON t.id = r.queue_ticket_id
+         LEFT JOIN counters c ON c.id = t.served_at_counter_id
         WHERE r.session_id = ? AND r.status <> 'cancelled'`,
       [sitting.id]
     );
@@ -428,6 +442,8 @@ router.get('/sittings/:id', requireAuth, requireStaffRole(...COURT_STAFF), async
         arrived_at: r?.checked_in_at || null,
         called_at: r?.called_at || null,
         in_court_at: r?.ticket_status === 'in_service' ? r.started_serving_at : null,
+        called_by: r?.called_at ? r.served_by_staff_id || null : null,
+        courtroom: r?.called_at ? r.courtroom || null : null,
         checked_in_via: r?.checked_in_at ? r.channel || null : null,
         outcome: final ? { outcome: final.outcome, reason: final.reason, reason_label: reasonLabel(final.outcome, final.reason), next_date: final.next_date } : null,
         stood_down_times: mine.filter((o) => o.outcome === 'stood_down').length,
@@ -438,6 +454,7 @@ router.get('/sittings/:id', requireAuth, requireStaffRole(...COURT_STAFF), async
     const ORDER = ['being_heard', 'called', 'present', 'stood_down', 'expected', 'not_arrived', 'continued', 'adjourned', 'disposed', 'absent', 'left'];
     matters.sort((a, b) => (ORDER.indexOf(a.standing) - ORDER.indexOf(b.standing))
       || String(a.time || '99').localeCompare(String(b.time || '99'))
+      || String(a.arrived_at ? new Date(a.arrived_at).toISOString() : '~').localeCompare(String(b.arrived_at ? new Date(b.arrived_at).toISOString() : '~'))
       || String(a.reference).localeCompare(String(b.reference)));
 
     const count = (s) => matters.filter((m) => m.standing === s).length;

@@ -231,6 +231,20 @@ test('after an adjournment the phone shows the reason and the next date in words
   assert.equal(out.outcome.next_where, 'Court No. 18');
 });
 
+test('where several courtrooms call from one line, the phone names the courtroom only once one calls the matter', async () => {
+  reset({ court: { ...COURT_ROW, room: 'Traffic Court', venue_name: null, courtroom: null, courtrooms: 6 }, ahead: 9 });
+  const waiting = await courtDetails({ id: 't1', status: 'waiting', position: 10, queue_id: 'q1' }, { owner: true });
+  assert.equal(waiting.shared_line, true);
+  assert.equal(waiting.room, 'Traffic Court');
+  assert.equal(waiting.called_to, null);
+
+  reset({ court: { ...COURT_ROW, room: 'Traffic Court', venue_name: null, courtroom: 'Court No. 3', courtrooms: 6 } });
+  const called = await courtDetails({ id: 't1', status: 'called' }, { owner: true });
+  assert.equal(called.room, 'Court No. 3');
+  assert.equal(called.where, 'Court No. 3');
+  assert.equal(called.line, 'Traffic Court');
+});
+
 test('calling a matter in a video sitting tells the next two people, once each, with nothing on the lock screen', async () => {
   reset({
     sitting: { id: 'ss1', name: 'Court No. 18', hearing_mode: 'hybrid' },

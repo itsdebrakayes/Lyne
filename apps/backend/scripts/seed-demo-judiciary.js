@@ -1,30 +1,36 @@
 #!/usr/bin/env node
 /**
- * seed-demo-judiciary.js — the court demo: Pearson Specter. DEMO ONLY.
+ * seed-demo-judiciary.js — the court demo: Pearson Specter, a traffic court. DEMO ONLY.
  *
  *   ALLOW_DEMO_JUDICIARY_SEED=true MYSQL_PORT=3308 node scripts/seed-demo-judiciary.js [--create-logins] [--customer=email]
  *
+ * A traffic court gives a motorist a day, not a time: the court date is printed
+ * on the ticket, everyone comes when the court opens, and each waits from
+ * arrival until their matter is called. So nothing here has a listed time: a
+ * motorist checks in on arrival and joins that courtroom's line in the order
+ * they came.
+ *
  * Builds, relative to TODAY so it can be re-run the morning of a demo:
- *   - Pearson Specter, a fictional court, its Justice Row Courthouse, and one
- *     line per courtroom (Court No. 9, 11, 18, 20, Chambers, Video Conference);
+ *   - Pearson Specter, a fictional court, its Justice Row Traffic Court, and one
+ *     line per courtroom (Court No. 1 to 6) plus the Registry;
  *   - a staff row for every job in the court, the pearson.*@uselyne.com
  *     sign-ins linked to them, and the courtroom clerks at their desks today;
- *   - six weeks of "List of Sittings", four back and one ahead, written in the
- *     Judiciary's printed layout and read in through the same import the
- *     registry's connector uses (routes/listFeed.js importList);
- *   - every past hearing's check-in, wait, call and outcome, so the Statistics
- *     view has a month to count, and matters adjourned in one week come back on
- *     a later list with their history joined up;
- *   - today, shaped for the walk-through: someone in court, people waiting,
- *     one stood down, priority matters, a restricted family matter, matters
- *     not yet arrived, and a video sitting with its link;
+ *   - six weeks of the court's list, four back and one ahead, one row per
+ *     motorist with their lead ticket number, as the spreadsheet export a
+ *     registry sends, read in through the same import the connector uses
+ *     (routes/listFeed.js importList);
+ *   - every past day's check-ins, waits, calls and outcomes (pleas and fines,
+ *     time to pay, trial dates, adjournments, warrants), so the Statistics view
+ *     has a month to count, and matters that come back do so on a later list
+ *     with their history joined up;
+ *   - today, shaped for the walk-through: someone in court, a long line
+ *     waiting, one stood down, priority matters, and motorists not yet arrived;
  *   - next week's list still in draft, partly checked, for the Week Check.
  *
- * Every matter, party, judge and the court itself are invented, and the people
- * who sign in are characters from the television series Suits, at the owner's
- * request. No name comes from a published list. The lists keep the Supreme Court's printed
- * layout, because reading that layout is the point of the demo. Re-running
- * replaces all of it (every id starts "jud-").
+ * Every motorist, ticket number, judge and the court itself are invented, and
+ * the people who sign in are characters from the television series Suits, at
+ * the owner's request. No name or number comes from a published list.
+ * Re-running replaces all of it (every id starts "jud-").
  *
  * --create-logins gives every pearson.* sign-in a password of its own, the way
  * the server step scripts do: made here, written only to secrets/staff-logins.txt
@@ -93,34 +99,28 @@ const addDays = (iso, n) => {
 };
 const dow = (iso) => { const [y, m, d] = iso.split('-').map(Number); return new Date(Date.UTC(y, m - 1, d)).getUTCDay(); };
 const mondayOf = (iso) => addDays(iso, -((dow(iso) + 6) % 7));
-const MONTHS = ['JANUARY', 'FEBRUARY', 'MARCH', 'APRIL', 'MAY', 'JUNE', 'JULY', 'AUGUST', 'SEPTEMBER', 'OCTOBER', 'NOVEMBER', 'DECEMBER'];
-const DAYS = ['SUNDAY', 'MONDAY', 'TUESDAY', 'WEDNESDAY', 'THURSDAY', 'FRIDAY', 'SATURDAY'];
-const ordinal = (n) => `${n}${n % 100 >= 11 && n % 100 <= 13 ? 'TH' : ({ 1: 'ST', 2: 'ND', 3: 'RD' }[n % 10] || 'TH')}`;
-const printedDay = (iso) => { const [y, m, d] = iso.split('-').map(Number); return `${DAYS[dow(iso)]}, ${ordinal(d)} ${MONTHS[m - 1]}, ${y}`; };
-const printedWeek = (iso) => { const [y, m, d] = iso.split('-').map(Number); return `${ordinal(d)} ${MONTHS[m - 1]} ${y}`; };
 const hm = (min) => `${pad2(Math.floor(min / 60))}:${pad2(min % 60)}`;
-const printedTime = (min) => { const h = Math.floor(min / 60); return `${((h + 11) % 12) + 1}:${pad2(min % 60)} ${h < 12 ? 'A.M.' : 'P.M.'}`; };
 
 /* ── the organisation ─────────────────────────────────────────────────── */
 const BIZ = 'jud-biz-0001';
 const BRANCH = 'jud-brn-king';
 const KEY = 'jud-key-registry';
 
+/* One line for the whole court, the way a tax office runs one line for a
+   service with several counters: each courtroom is a counter on it, and the
+   next courtroom free calls the next motorist in the order they checked in.
+   The counter ids are the ones earlier runs wrote, so a re-run renames the
+   same rows instead of leaving old courtrooms behind. */
+const LINE = { service: 'jud-svc-traffic', name: 'Traffic Court', prefix: 'T' };
 const ROOMS = [
-  { key: 'c9', service: 'jud-svc-c9', name: 'Court No. 9', prefix: 'C9', kind: 'civil',
-    heading: 'COURT NO. 9 (2ND FLOOR) (EAST WING)', judge: 'MR. JUSTICE D. ASHBOURNE', clerk: 'MR. H. SPECTER' },
-  { key: 'c11', service: 'jud-svc-c11', name: 'Court No. 11', prefix: 'C11', kind: 'civil',
-    heading: 'COURT NO. 11 (3RD FLOOR) (EAST WING)', judge: 'MRS. JUSTICE A. MERRIDEW', clerk: 'MS. J. PEARSON' },
-  { key: 'c18', service: 'jud-svc-c18', name: 'Court No. 18', prefix: 'C18', kind: 'commercial',
-    heading: 'HYBRID HEARING: COURT NO. 18 (1ST FLOOR) (WEST WING)', judge: 'MISS JUSTICE T. FAIRWEATHER', clerk: 'MS. K. DUNMORE' },
-  { key: 'c20', service: 'jud-svc-c20', name: 'Court No. 20', prefix: 'C20', kind: 'criminal',
-    heading: 'COURT NO. 20 (GROUND FLOOR) (WEST WING)', judge: 'MR. JUSTICE K. OKAFOR-GRANT', clerk: 'MR. J. KILBRIDE' },
-  { key: 'ch', service: 'jud-svc-ch', name: 'Chambers', prefix: 'CH', kind: 'chambers',
-    section: 'CHAMBERS MATTERS', judge: 'MASTER P. LINDHURST (AG.)', clerk: 'MS. S. EVERLEIGH' },
-  { key: 'vc', service: 'jud-svc-vc', name: 'Video Conference', prefix: 'VC', kind: 'video',
-    section: 'VIDEO CONFERENCES', judge: 'MRS. JUSTICE S. THISTLEWOOD', clerk: 'MR. L. LITT' },
+  { key: 'c9', counter: 'jud-ctr-c9', name: 'Court No. 1' },
+  { key: 'c11', counter: 'jud-ctr-c11', name: 'Court No. 2' },
+  { key: 'c18', counter: 'jud-ctr-c18', name: 'Court No. 3' },
+  { key: 'c20', counter: 'jud-ctr-c20', name: 'Court No. 4' },
+  { key: 'ch', counter: 'jud-ctr-ch', name: 'Court No. 5' },
+  { key: 'vc', counter: 'jud-ctr-vc', name: 'Court No. 6' },
 ];
-const REGISTRY = { service: 'jud-svc-reg', name: 'Registry', prefix: 'R' };
+const REGISTRY = { service: 'jud-svc-reg', counter: 'jud-ctr-reg', name: 'Registry', prefix: 'R' };
 
 /* One row per job in the court. `login` is the sign-in for the people a demo
    signs in as; the other clerks have history but no sign-in. Titles on screen
@@ -134,7 +134,7 @@ const RELIEF = [
   { key: 'r3', name: 'Gretchen Bodinski', onBreak: true },
 ];
 /* The court's own wait target, check-in to called, in minutes. */
-const WAIT_TARGET_MINUTES = 45;
+const WAIT_TARGET_MINUTES = 60;
 const STAFF = [
   ...ROOMS.map((r, i) => ({ id: `jud-stf-clerk-${r.key}`, code: `JUD-CLK-${pad2(i + 1)}`, name: [
     'Harvey Specter', 'Jessica Pearson', 'Kerry-Ann Dunmore', 'Jermaine Kilbride', 'Sophia Everleigh', 'Louis Litt',
@@ -171,90 +171,60 @@ async function createLogins(supabase) {
   console.log(`Pearson Specter sign-ins: ${created.length} created, ${updated.length} set to the password in the file. Passwords are in ${path.relative(process.cwd(), LOGINS_FILE)}, never printed.`);
 }
 
-/* ── invented matters ─────────────────────────────────────────────────── */
+/* ── invented motorists and tickets ───────────────────────────────────── */
 const SURNAMES = ['Ashenden', 'Bramwell', 'Corriveau', 'Delisle', 'Ellerby', 'Fennimore', 'Galloway', 'Hartwell', 'Ingleby',
   'Jessamy', 'Kinloch', 'Lattimore', 'Maddison', 'Northcott', 'Oakhurst', 'Pennycook', 'Quarrie', 'Ravensworth', 'Seabright',
   'Tolliver', 'Underhill', 'Vassell', 'Whitlock', 'Yardley', 'Ambersley', 'Blakemore', 'Cardwell', 'Dovecote', 'Fairlie',
   'Glenister', 'Holloway', 'Ironside', 'Kettering', 'Lockwood', 'Marchbank', 'Netherby', 'Pemberley', 'Rothwell', 'Stanhope'];
 const FIRST = ['Andre', 'Beverley', 'Courtney', 'Delroy', 'Everton', 'Fiona', 'Garfield', 'Hyacinth', 'Kemar', 'Lorna', 'Marlon',
   'Natalie', 'Orville', 'Paulette', 'Romaine', 'Shericka', 'Tyrone', 'Yanique', 'Donovan', 'Simone'];
-const COMPANIES = ['Seagrape Holdings Limited', 'Blue Mahoe Insurance Company Limited', 'Portland Ridge Hardware Limited',
-  'Harbour View Motors Limited', 'Pimento Walk Properties Limited', 'Rio Nuevo Shipping Limited', 'Ackee Tree Foods Limited',
-  'Long Mountain Developers Limited', 'Coral Gardens Hotel Limited', 'Fern Gully Logistics Limited', 'Mahogany Bay Estates Limited',
-  'Golden Spring Finance Limited'];
 
-const HEARINGS = {
-  civil: [['Case Management Conference', 3], ['Pre-Trial Review', 2], ['Trial', 2], ['Assessment of Damages', 2],
-    ['Application for Court Orders', 2], ['Further Case Management Conference', 1]],
-  commercial: [['Case Management Conference', 3], ['Application for Summary Judgment', 2], ['Trial', 1], ['Pre-Trial Review', 2]],
-  criminal: [['Mention', 3], ['Plea and Case Management', 2], ['Trial', 2], ['Sentencing', 1], ['Bail Application', 1]],
-  chambers: [['Application for Court Orders', 3], ['Fixed Date Claim Form', 2], ['Application to Extend Time', 1],
-    ['Judgment Summons', 1], ['Taxation', 1]],
-  video: [['Case Management Conference', 3], ['Application for Court Orders', 2], ['Pre-Trial Review', 2],
-    ['Further Case Management Conference', 1]],
-};
-
-/* The two sides of a matter are never the same party. */
-function pickOther(list, not) {
-  let v = pick(list);
-  while (v === not) v = pick(list);
-  return v;
-}
+/* What a motorist is listed for: a first appearance to plead, a mention, or the
+   trial of a ticket they contested. */
+const HEARINGS = [['Plea', 6], ['Mention', 2], ['Trial', 1]];
+/* Tickets per motorist on one court date: most bring a handful, a few bring
+   dozens. About seven on average. */
+const TICKET_COUNTS = [[1, 10], [2, 10], [3, 9], [4, 8], [5, 7], [6, 6], [8, 8], [10, 6], [12, 5], [15, 4], [20, 3], [30, 2]];
 
 let serial = 0;
-function newMatter(kind, { restricted = false } = {}) {
+function newMatter() {
   serial += 1;
-  const year = chance(0.55) ? 2025 : 2026;
-  const n = String(1000 + ((serial * 37) % 8999)).padStart(5, '0');
-  const person = () => `${pick(FIRST)} ${pick(SURNAMES)}`;
-  if (restricted) {
-    const initials = `${pick('ABCDEGJKLMNPRST'.split(''))}.${pick('ABCDEGJKLMNPRST'.split(''))}.`;
-    return { ref: `SU${year}FD${n}`, title: `Re: A Child (${initials})`, kind, restricted: true, custody: false };
-  }
-  if (kind === 'criminal') {
-    return { ref: `HCC${year}CR${n.slice(1)}`, title: `R v ${person()}`, kind, restricted: false, custody: chance(0.3) };
-  }
-  if (kind === 'commercial') {
-    const claimant = pick(COMPANIES);
-    return { ref: `SU${year}CD${n}`, title: `${claimant} v ${pickOther(COMPANIES, claimant)}`, kind, restricted: false, custody: false };
-  }
-  const claimant = chance(0.75) ? pick(SURNAMES) : pick(COMPANIES);
-  const defendant = chance(0.5) ? pickOther(COMPANIES, claimant) : pickOther(SURNAMES, claimant);
-  return { ref: `SU${year}CV${n}`, title: `${claimant} v ${defendant}`, kind, restricted: false, custody: false };
+  const year = chance(0.5) ? 25 : 26;
+  const n = String(10000 + ((serial * 7919) % 89999)).padStart(6, '0');
+  const tickets = weighted(TICKET_COUNTS);
+  const motorist = `${pick(FIRST)} ${pick(SURNAMES)}`;
+  return { ref: `PS${year}-T${n}`, motorist, title: `R v ${motorist} (${tickets} ticket${tickets === 1 ? '' : 's'})`, stage: null };
 }
 
-/* What happened at a past hearing, in the Statistics Unit's categories. */
-const ADJOURN = {
-  civil: [['attorney_absent', 18], ['witness_absent', 10], ['claimant_absent', 8], ['defendant_absent', 7], ['file_to_be_completed', 12],
-    ['not_reached', 14], ['discussions', 6], ['party_request', 5], ['report_awaited', 3], ['judge_unavailable', 2], ['mediation', 3]],
-  criminal: [['attorney_absent', 14], ['witness_absent', 14], ['officer_absent', 10], ['defendant_absent', 9], ['disclosure', 12],
-    ['report_awaited', 8], ['not_reached', 10], ['file_not_found', 3], ['judge_unavailable', 2]],
-};
-const CONTINUE = {
-  civil: ['case_management', 'case_management', 'for_trial', 'for_mention', 'part_heard'],
-  criminal: ['for_plea', 'for_sentencing', 'for_trial', 'for_mention', 'part_heard', 'committal'],
-};
-const DISPOSE = { civil: ['judgment', 'settled', 'settled', 'withdrawn', 'struck_out'], criminal: ['plea_fine', 'judgment', 'dismissed', 'withdrawn'] };
-const family = (kind) => (kind === 'criminal' ? 'criminal' : 'civil');
+/* What happened, in the Statistics Unit's categories (utils/hearingTerms.js). */
+const ADJOURN = [['officer_absent', 14], ['dna_warrant', 10], ['not_reached', 12], ['file_not_found', 6], ['attorney_absent', 5],
+  ['party_request', 4], ['judge_unavailable', 2]];
+const CONTINUE = [['time_to_pay', 6], ['for_trial', 3], ['for_mention', 1]];
+const DISPOSE = [['plea_fine', 8], ['judgment', 1], ['dismissed', 1], ['withdrawn', 1]];
+const OUTCOME_MIX = [['disposed', 6], ['continued', 3], ['adjourned', 2]];
+/* The stage a matter comes back for. */
+const comesBackFor = (e) => (e.reason === 'for_trial' ? 'Trial' : e.reason === 'time_to_pay' || e.reason === 'for_mention' ? 'Mention' : e.hearing);
 
-/* Today, room by room: what each listed matter is doing right now. */
-const TODAY_PLAN = {
-  c9: ['disposed', 'adjourned', 'continued', 'called', 'wait:98:aged_70_plus', 'wait:76:restricted', 'stood:112', 'wait:34:customer', 'none', 'none'],
-  c11: ['continued', 'disposed', 'wait:84', 'wait:61:minor', 'wait:40', 'wait:22', 'none', 'none', 'none'],
-  c18: ['disposed', 'serving', 'wait:55', 'wait:31', 'none', 'none', 'none'],
-  c20: ['continued', 'adjourned', 'serving', 'wait:126:custody_plea', 'wait:94', 'stood:70', 'none', 'none'],
-  ch: ['disposed', 'disposed', 'continued', 'adjourned', 'called', 'wait:45', 'wait:38', 'wait:12', 'none', 'none'],
-  vc: ['continued', 'disposed', 'serving', 'wait:28', 'wait:14', 'none', 'none', 'none'],
-};
-
-function timesFor(room, count) {
-  // Courts list in blocks (10:00, 11:30, 2:00); chambers and video every 15–20 minutes.
-  if (['chambers', 'video'].includes(room.kind)) {
-    const step = room.kind === 'video' ? 20 : 15;
-    return Array.from({ length: count }, (_, i) => 9 * 60 + 30 + i * step);
+/* Today, for the one line: those dealt with (each in the courtroom that heard
+   them), whoever each courtroom has in front of it now (Court No. 6 is free),
+   the line in the order they came (minutes since they checked in), and the
+   motorists who have not arrived. */
+const NOW_IN = { c9: 'serving', c11: 'serving', c18: 'serving', c20: 'serving', ch: 'called' };
+const WAITING_FLAGS = { 3: 'custody_plea', 9: 'customer', 14: 'aged_70_plus' };
+function todayPlan() {
+  const plan = [];
+  const dealt = int(48, 60);
+  for (let j = 0; j < dealt; j += 1) plan.push(`${weighted(OUTCOME_MIX)}:${ROOMS[j % ROOMS.length].key}`);
+  for (const [room, kind] of Object.entries(NOW_IN)) plan.push(`${kind}:${room}`);
+  const waiting = int(38, 46);
+  for (let j = 0; j < waiting; j += 1) {
+    const flag = WAITING_FLAGS[j];
+    plan.push(`wait:${Math.round(150 - (j * 145) / waiting)}${flag ? `:${flag}` : ''}`);
   }
-  const blocks = [600, 690, 840];
-  return Array.from({ length: count }, (_, i) => blocks[Math.min(blocks.length - 1, Math.floor((i * blocks.length) / count))]);
+  plan.push(`stood:${int(95, 120)}`, `stood:${int(60, 90)}`);
+  const listed = plan.length + int(30, 40);
+  while (plan.length < listed) plan.push('none');
+  return plan;
 }
 
 /* ── the simulation: who is listed when, and what happened ────────────── */
@@ -263,80 +233,55 @@ function simulate(today, { firstMonday, lastFriday }) {
   const schedule = [];
   for (let day = firstMonday; day <= lastFriday; day = addDays(day, 1)) {
     if ([0, 6].includes(dow(day))) continue;
-    for (const room of ROOMS) {
-      const k = `${day}|${room.key}`;
-      const plan = day === today ? TODAY_PLAN[room.key] : null;
-      const target = plan ? plan.length : int(room.kind === 'chambers' ? 8 : 6, room.kind === 'chambers' ? 11 : 9);
-      const list = (due.get(k) || []).slice(0, target);
-      while (list.length < target) list.push(newMatter(room.kind));
-      if (plan) {
-        plan.forEach((p, i) => { if (p.includes('restricted')) list[i] = newMatter(room.kind, { restricted: true }); });
-      }
-      const times = timesFor(room, list.length);
-      const entries = list.map((matter, i) => ({
-        matter, time: times[i], plan: plan?.[i] || null,
-        hearing: matter.restricted ? 'Application for Custody and Access' : weighted(HEARINGS[room.kind]),
-      }));
-      schedule.push({ day, room, entries });
+    const plan = day === today ? todayPlan() : null;
+    const target = plan ? plan.length : int(130, 170);
+    const list = (due.get(day) || []).slice(0, target);
+    while (list.length < target) list.push(newMatter());
+    const entries = list.map((matter, i) => ({ matter, plan: plan?.[i] || null, hearing: matter.stage || weighted(HEARINGS) }));
+    schedule.push({ day, entries });
 
-      if (day >= today) continue;
-      for (const e of entries) {
-        const fam = family(room.kind);
-        e.attended = chance(room.kind === 'criminal' ? 0.8 : 0.85);
-        if (!e.attended) {
-          if (chance(0.6)) relist(due, e.matter, room, addDays(day, int(10, 21)), lastFriday);
-          continue;
-        }
-        const trial = /trial|sentenc/i.test(e.hearing);
-        e.outcome = weighted([['disposed', trial ? 4 : 2], ['continued', 4], ['adjourned', 3]]);
-        e.reason = e.outcome === 'adjourned' ? weighted(ADJOURN[fam]) : pick(e.outcome === 'continued' ? CONTINUE[fam] : DISPOSE[fam]);
-        e.stoodDown = chance(0.14);
-        e.waitMin = int(18, 150);
-        if (e.outcome !== 'disposed') {
-          e.nextDate = nextWeekday(addDays(day, int(7, 28)));
-          relist(due, e.matter, room, e.nextDate, lastFriday);
-        }
+    if (day >= today) continue;
+    for (const e of entries) {
+      e.attended = chance(0.68);
+      e.arrive = int(8 * 60 + 20, 11 * 60 + 30);
+      e.room = pick(ROOMS);
+      if (!e.attended) {
+        if (chance(0.5)) relist(due, e.matter, addDays(day, int(14, 35)), lastFriday);
+        continue;
+      }
+      e.outcome = weighted(OUTCOME_MIX);
+      e.reason = weighted(e.outcome === 'adjourned' ? ADJOURN : e.outcome === 'continued' ? CONTINUE : DISPOSE);
+      e.stoodDown = chance(0.1);
+      e.waitMin = int(35, 210);
+      if (e.outcome !== 'disposed') {
+        e.nextDate = nextWeekday(addDays(day, int(14, 42)));
+        e.matter.stage = comesBackFor(e);
+        relist(due, e.matter, e.nextDate, lastFriday);
       }
     }
   }
   return schedule;
 }
 function nextWeekday(iso) { let d = iso; while ([0, 6].includes(dow(d))) d = addDays(d, 1); return d; }
-function relist(due, matter, room, date, lastFriday) {
+function relist(due, matter, date, lastFriday) {
   const d = nextWeekday(date);
   if (d > lastFriday) return;
-  const k = `${d}|${room.key}`;
-  if (!due.has(k)) due.set(k, []);
-  due.get(k).push(matter);
+  if (!due.has(d)) due.set(d, []);
+  due.get(d).push(matter);
 }
 
-/* ── the printed list ─────────────────────────────────────────────────── */
-function listText(monday, schedule) {
-  const lines = [
-    'JUSTICE ROW COURTHOUSE',
-    'CIVIL AND CRIMINAL DIVISIONS',
-    `LIST OF SITTINGS FOR THE WEEK COMMENCING THE ${printedWeek(monday)}`,
-    '',
-  ];
-  for (const room of ROOMS) {
-    lines.push(`COR: THE HONOURABLE ${room.judge}`, `CLERK: ${room.clerk}`, room.section || room.heading, '');
-    for (let i = 0; i < 5; i += 1) {
-      const day = addDays(monday, i);
-      const block = schedule.find((s) => s.day === day && s.room.key === room.key);
-      if (!block) continue;
-      lines.push(printedDay(day));
-      let lastTime = null;
-      for (const e of block.entries) {
-        if (e.time !== lastTime) { lines.push(printedTime(e.time)); lastTime = e.time; }
-        const cells = [e.matter.ref, e.matter.kind === 'criminal' ? `R v | ${e.matter.title.replace(/^R v /, '')}` : e.matter.title];
-        if (e.matter.custody) cells.push('Custody');
-        lines.push(cells.join(' | '));
-        lines.push(`Event: ${e.hearing}`);
-      }
-      lines.push('');
+/* ── the list, as the registry's spreadsheet export ───────────────────── */
+function listCsv(monday, schedule) {
+  const q = (v) => `"${String(v).replace(/"/g, '""')}"`;
+  const lines = ['Court Date,Courtroom,Ticket Number,Motorist,Matter,Stage'];
+  for (let i = 0; i < 5; i += 1) {
+    const day = addDays(monday, i);
+    const block = schedule.find((s) => s.day === day);
+    if (!block) continue;
+    for (const e of block.entries) {
+      lines.push([day, LINE.name, e.matter.ref, e.matter.motorist, e.matter.title, e.hearing].map(q).join(','));
     }
   }
-  lines.push('Page 1 of 1');
   return lines.join('\n');
 }
 
@@ -369,6 +314,7 @@ async function main() {
     await conn.query('DELETE FROM hearing_outcomes WHERE business_id = ?', [BIZ]);
     await conn.query('DELETE FROM scheduled_sessions WHERE business_id = ?', [BIZ]);
     await conn.query('DELETE FROM list_feed_imports WHERE business_id = ?', [BIZ]);
+    await conn.query('DELETE FROM analytics_summaries WHERE business_id = ?', [BIZ]);
 
     const [[tier]] = await conn.query("SELECT subscription_tier_id AS id FROM businesses WHERE subscription_tier_id IS NOT NULL ORDER BY id = 'biz-court-001' DESC LIMIT 1");
     await conn.query(
@@ -377,29 +323,34 @@ async function main() {
        VALUES (?, 'Pearson Specter', 'PS', 'pearson-specter-demo', 'judiciary', ?, '(876) 555-0190', NULL, ?, TRUE, '09:00:00', '16:00:00')
        ON DUPLICATE KEY UPDATE name = VALUES(name), short_name = VALUES(short_name), slug = VALUES(slug), sector = 'judiciary',
          description = VALUES(description), is_active = TRUE`,
-      [BIZ, 'A fictional court, for demonstrations. Check in for your hearing with the number on your summons or notice, and be told which courtroom to go to. Every matter shown is invented.', tier.id]
+      [BIZ, 'A fictional traffic court, for demonstrations. Come on the court date printed on your ticket, check in with the ticket number when you arrive, and wait in your courtroom\'s line: Lyne shows your place and tells you when you are nearly up. Every motorist and ticket shown is invented.', tier.id]
     );
     await conn.query(
       `INSERT INTO branches (id, business_id, name, address, city, parish, country_code, phone, latitude, longitude,
          opening_time, closing_time, open_days, is_main_branch, is_active)
-       VALUES (?, ?, 'Justice Row Courthouse', '12 Justice Row', 'Kingston', 'Kingston', 'JM', '(876) 555-0190',
+       VALUES (?, ?, 'Justice Row Traffic Court', '12 Justice Row', 'Kingston', 'Kingston', 'JM', '(876) 555-0190',
          17.968300, -76.792500, '09:00:00', '16:00:00', '1,2,3,4,5', TRUE, TRUE)
        ON DUPLICATE KEY UPDATE name = VALUES(name), address = VALUES(address), is_active = TRUE`,
       [BRANCH, BIZ]
     );
-    for (const [i, s] of [...ROOMS, REGISTRY].entries()) {
+    for (const s of [LINE, REGISTRY]) {
       await conn.query(
         `INSERT INTO services (id, business_id, name, description, ticket_prefix, base_avg_time_minutes, is_active)
          VALUES (?, ?, ?, ?, ?, ?, TRUE)
-         ON DUPLICATE KEY UPDATE name = VALUES(name), ticket_prefix = VALUES(ticket_prefix), is_active = TRUE`,
-        [s.service, BIZ, s.name, s.kind ? `Matters listed in ${s.name}.` : 'Filing, payments and questions for the registry.',
-          s.prefix, s.kind === 'chambers' ? 10 : 20]
+         ON DUPLICATE KEY UPDATE name = VALUES(name), description = VALUES(description), ticket_prefix = VALUES(ticket_prefix),
+           base_avg_time_minutes = VALUES(base_avg_time_minutes), is_active = TRUE`,
+        [s.service, BIZ, s.name, s === LINE
+          ? 'Traffic tickets listed for the day. One line for every courtroom: the next courtroom free calls the next motorist.'
+          : 'Filing, payments and questions for the registry.', s.prefix, s === LINE ? 8 : 10]
       );
+    }
+    await conn.query('DELETE FROM services WHERE business_id = ? AND id NOT IN (?)', [BIZ, [LINE.service, REGISTRY.service]]);
+    for (const [i, c] of [...ROOMS.map((r) => ({ ...r, line: LINE })), { ...REGISTRY, line: REGISTRY }].entries()) {
       await conn.query(
         `INSERT INTO counters (id, branch_id, service_id, counter_number, label, is_active)
          VALUES (?, ?, ?, ?, ?, TRUE)
-         ON DUPLICATE KEY UPDATE service_id = VALUES(service_id), label = VALUES(label), is_active = TRUE`,
-        [`jud-ctr-${s.service.slice(8)}`, BRANCH, s.service, i + 1, s.name]
+         ON DUPLICATE KEY UPDATE service_id = VALUES(service_id), counter_number = VALUES(counter_number), label = VALUES(label), is_active = TRUE`,
+        [c.counter, BRANCH, c.line.service, i + 1, c.name]
       );
     }
     /* A sign-in belongs to one staff row only: free these from any other row
@@ -420,15 +371,16 @@ async function main() {
            assigned_service_id = VALUES(assigned_service_id), is_active = TRUE`,
         [st.id, BIZ, st.branch === null ? null : BRANCH, st.role, (st.login && logins.get(st.login)) || null, st.code,
           seal(st.name), seal(email), fingerprint(email),
-          st.room ? ROOMS.find((r) => r.key === st.room).service : st.service || null]
+          st.room ? LINE.service : st.service || null]
       );
     }
     /* The courtroom clerks at their desks today, on shift since the morning,
        so the floor reads them as working. */
+    await conn.query('DELETE FROM staff_services WHERE staff_id IN (?) AND service_id NOT IN (?)',
+      [STAFF.map((st) => st.id), [LINE.service, REGISTRY.service]]);
     for (const st of STAFF.filter((x) => x.room)) {
-      const room = ROOMS.find((r) => r.key === st.room);
-      const counter = `jud-ctr-${room.service.slice(8)}`;
-      await conn.query('INSERT IGNORE INTO staff_services (staff_id, service_id, proficiency) VALUES (?, ?, \'primary\')', [st.id, room.service]);
+      const { counter } = ROOMS.find((r) => r.key === st.room);
+      await conn.query('INSERT IGNORE INTO staff_services (staff_id, service_id, proficiency) VALUES (?, ?, \'primary\')', [st.id, LINE.service]);
       await conn.query('DELETE FROM staff_assignments WHERE (counter_id = ? AND assignment_date = CURDATE()) OR id = ?', [counter, `asgn-${st.id}`]);
       await conn.query(
         `INSERT INTO staff_assignments (id, staff_id, counter_id, assignment_date, shift_start, shift_end)
@@ -478,10 +430,10 @@ async function main() {
   /* The lists, oldest first, through the registry's own import. */
   const fakeReq = { ip: '127.0.0.1', headers: { 'user-agent': 'seed-demo-judiciary' } };
   for (let monday = firstMonday; monday <= nextMonday; monday = addDays(monday, 7)) {
-    const text = listText(monday, schedule);
+    const text = listCsv(monday, schedule);
     const result = await importList({
       businessId: BIZ, keyId: KEY, publish: monday !== nextMonday,
-      file: { file_name: `List of Sittings, week commencing ${monday}.pdf`, content: text },
+      file: { file_name: `Traffic Court list, week commencing ${monday}.csv`, content: text },
       actor: null, req: fakeReq,
     });
     const imp = result.body.import;
@@ -502,7 +454,7 @@ async function main() {
     `SELECT id, service_id, DATE_FORMAT(session_date, '%Y-%m-%d') AS d FROM scheduled_sessions WHERE business_id = ?`, [BIZ]
   );
   const sittingFor = new Map(sittings.map((s) => [`${s.d}|${s.service_id}`, s.id]));
-  const idOf = (day, room) => sittingFor.get(`${day}|${room.service}`);
+  const idOf = (day) => sittingFor.get(`${day}|${LINE.service}`);
 
   /* The registry checked everything up to this week; next week is part-done. */
   await pool.query(
@@ -525,16 +477,6 @@ async function main() {
       WHERE business_id = ? AND session_date = CURDATE()`,
     [BIZ]
   );
-  const vc = ROOMS.find((r) => r.key === 'vc');
-  await pool.query(
-    `UPDATE scheduled_sessions SET meeting_url = ? WHERE business_id = ? AND service_id = ? AND session_date >= CURDATE()`,
-    [seal('https://meet.court-demo.example/pearson-video-conference'), BIZ, vc.service]
-  );
-  await pool.query(
-    `UPDATE scheduled_sessions SET meeting_url = ? WHERE business_id = ? AND service_id = ? AND session_date >= CURDATE()`,
-    [seal('https://meet.court-demo.example/pearson-court-18'), BIZ, ROOMS.find((r) => r.key === 'c18').service]
-  );
-
   /* Who came, how long they waited, and what happened. */
   let customerId = null;
   if (customerEmail) {
@@ -544,97 +486,103 @@ async function main() {
   }
   const clerkFor = (room) => `jud-stf-clerk-${room.key}`;
   /* On past days a relief clerk sat in for about one matter in eight. */
-  const servedBy = (block, ticketId) => {
-    if (block.day >= today) return clerkFor(block.room);
+  const servedBy = (block, ticketId, room) => {
+    if (block.day >= today) return clerkFor(room);
     const h = parseInt(hid('relief', ticketId).slice(0, 4), 16);
-    return h % 8 === 0 ? `jud-stf-relief-${RELIEF[h % RELIEF.length].key}` : clerkFor(block.room);
+    return h % 8 === 0 ? `jud-stf-relief-${RELIEF[h % RELIEF.length].key}` : clerkFor(room);
   };
   const queueIds = new Map();
-  const positions = new Map();
   let tickets = 0;
   let outcomes = 0;
   let customerPastDone = false;
 
   for (const block of schedule) {
     if (block.day > today) continue;
-    const sessionId = idOf(block.day, block.room);
-    if (!sessionId) throw new Error(`No sitting was made for ${block.room.name} on ${block.day}.`);
-    const qk = `${block.day}|${block.room.service}`;
-    if (!queueIds.has(qk)) {
+    const sessionId = idOf(block.day);
+    if (!sessionId) throw new Error(`No sitting was made for ${LINE.name} on ${block.day}.`);
+    if (!queueIds.has(block.day)) {
       /* The running API opens today's queues by itself, so one may already be
          there by the time this reaches it: use that one. */
       await pool.query(
-        `INSERT INTO queues (id, branch_id, service_id, queue_date, max_capacity, is_active) VALUES (?, ?, ?, ?, 60, ?)
+        `INSERT INTO queues (id, branch_id, service_id, queue_date, max_capacity, is_active) VALUES (?, ?, ?, ?, 400, ?)
          ON DUPLICATE KEY UPDATE max_capacity = VALUES(max_capacity), is_active = VALUES(is_active)`,
-        [uuidFor('queue', qk), BRANCH, block.room.service, block.day, block.day === today]
+        [uuidFor('queue', block.day, LINE.service), BRANCH, LINE.service, block.day, block.day === today]
       );
       const [[{ id }]] = await pool.query(
         'SELECT id FROM queues WHERE branch_id = ? AND service_id = ? AND queue_date = ?',
-        [BRANCH, block.room.service, block.day]
+        [BRANCH, LINE.service, block.day]
       );
       await pool.query('UPDATE scheduled_sessions SET queue_id = ? WHERE id = ?', [id, sessionId]);
-      queueIds.set(qk, id);
-      positions.set(qk, 0);
+      queueIds.set(block.day, id);
     }
-    const queueId = queueIds.get(qk);
+    const queueId = queueIds.get(block.day);
 
+    /* Minutes ago, today: the dealt-with were heard one after another in each
+       courtroom from the morning, after waits of 30 to 80 minutes. */
+    const calledAgo = (i) => 195 - Math.floor(i / ROOMS.length) * 17;
+    const roomOf = (key) => ROOMS.find((r) => r.key === key);
+    const todayArrival = ({ e, i }) => {
+      const [kind, a] = e.plan.split(':');
+      if (kind === 'wait' || kind === 'stood') return Number(a);
+      if (kind === 'called') return 152;
+      if (kind === 'serving') return 160 - ROOMS.indexOf(roomOf(a)) * 2;
+      return calledAgo(i) + 30 + (i % 5) * 12;
+    };
     // Arrival order decides the place in line, as it does on the day.
     const arrivals = block.entries
       .map((e, i) => ({ e, i }))
       .filter(({ e }) => (block.day === today ? e.plan && e.plan !== 'none' : e.attended));
-    const todayArrival = ({ e, i }) => {
-      const [kind, mins] = e.plan.split(':');
-      if (kind === 'wait' || kind === 'stood') return Number(mins);
-      if (kind === 'called') return 50;
-      if (kind === 'serving') return 46;
-      return 200 - i * 12; // dealt with: arrived early
-    };
-    arrivals.sort((a, b) => (block.day === today ? todayArrival(b) - todayArrival(a) : a.e.time - b.e.time + (rand() - 0.5) * 40));
+    arrivals.sort((a, b) => (block.day === today ? todayArrival(b) - todayArrival(a) : a.e.arrive - b.e.arrive));
 
+    let position = 0;
     for (const { e, i } of arrivals) {
-      positions.set(qk, positions.get(qk) + 1);
-      const position = positions.get(qk);
-      const ticketId = uuidFor('ticket', block.day, block.room.key, i);
-      const regId = uuidFor('reg', block.day, block.room.key, i);
+      position += 1;
+      const ticketId = uuidFor('ticket', block.day, i);
+      const regId = uuidFor('reg', block.day, i);
       const refKey = e.matter.ref.toUpperCase().replace(/[^A-Z0-9]/g, '');
-      const number = `${block.room.prefix}-${String(position).padStart(3, '0')}`;
+      const number = `${LINE.prefix}-${String(position).padStart(3, '0')}`;
       const code = hid('code', ticketId).slice(0, 6).toUpperCase();
-      const channel = block.room.kind === 'video' ? 'web' : pick(['kiosk', 'kiosk', 'kiosk', 'web']);
+      const channel = pick(['kiosk', 'kiosk', 'kiosk', 'web']);
 
       let status;
       let at;
+      let room = null;
       if (block.day === today) {
-        const [kind, mins, flag] = e.plan.split(':');
+        const [kind, a, b] = e.plan.split(':');
         const ago = todayArrival({ e, i });
         const dealt = ['disposed', 'adjourned', 'continued'].includes(kind);
+        if (dealt || kind === 'serving' || kind === 'called') room = roomOf(a);
+        if (kind === 'stood') room = ROOMS[i % ROOMS.length];
         status = dealt ? 'served' : kind === 'called' ? 'called' : kind === 'serving' ? 'in_service' : 'waiting';
         at = {
           joined: `DATE_SUB(NOW(), INTERVAL ${ago} MINUTE)`,
-          called: dealt ? `DATE_SUB(NOW(), INTERVAL ${ago - 40 - i * 6} MINUTE)` : ['called', 'serving'].includes(kind) ? `DATE_SUB(NOW(), INTERVAL ${kind === 'called' ? 2 : 9} MINUTE)` : 'NULL',
-          serving: dealt ? `DATE_SUB(NOW(), INTERVAL ${ago - 42 - i * 6} MINUTE)` : kind === 'serving' ? 'DATE_SUB(NOW(), INTERVAL 8 MINUTE)' : 'NULL',
-          done: dealt ? `DATE_SUB(NOW(), INTERVAL ${ago - 55 - i * 6} MINUTE)` : 'NULL',
+          called: dealt ? `DATE_SUB(NOW(), INTERVAL ${calledAgo(i)} MINUTE)` : ['called', 'serving'].includes(kind) ? `DATE_SUB(NOW(), INTERVAL ${kind === 'called' ? 2 : 9} MINUTE)` : 'NULL',
+          serving: dealt ? `DATE_SUB(NOW(), INTERVAL ${calledAgo(i) - 1} MINUTE)` : kind === 'serving' ? 'DATE_SUB(NOW(), INTERVAL 8 MINUTE)' : 'NULL',
+          done: dealt ? `DATE_SUB(NOW(), INTERVAL ${calledAgo(i) - 9} MINUTE)` : 'NULL',
         };
         e.todayKind = kind;
-        e.flag = flag || null;
-        void mins;
+        e.flag = kind === 'wait' ? b || null : null;
       } else {
         status = 'served';
-        const joined = Math.max(8 * 60 + 40, e.time - int(15, 50));
+        room = e.room;
+        const joined = e.arrive;
         const called = Math.min(15 * 60 + 30, joined + e.waitMin);
         const lit = (min) => `'${block.day} ${hm(min)}:${pad2(int(0, 59))}'`;
-        at = { joined: lit(joined), called: lit(called), serving: lit(called + 1), done: lit(called + int(6, 35)) };
+        at = { joined: lit(joined), called: lit(called), serving: lit(called + 1), done: lit(called + int(3, 12)) };
       }
 
       const owner = customerId && ((block.day === today && e.flag === 'customer')
-        || (!customerPastDone && block.day < today && block.day >= addDays(today, -7) && block.room.key === 'c9' && e.outcome === 'adjourned'))
+        || (!customerPastDone && block.day < today && block.day >= addDays(today, -7) && e.outcome === 'adjourned'))
         ? customerId : null;
       if (owner && block.day < today) customerPastDone = true;
+      const heardIn = status === 'waiting' ? null : room;
 
       await pool.query(
         `INSERT INTO queue_tickets (id, queue_id, user_id, channel, ticket_number, verification_code, position, status,
-           estimated_wait_minutes, joined_at, called_at, started_serving_at, completed_at, served_by_staff_id)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ${at.joined}, ${at.called}, ${at.serving}, ${at.done}, ?)`,
-        [ticketId, queueId, owner, channel, number, code, position, status, 20, status === 'waiting' ? null : servedBy(block, ticketId)]
+           estimated_wait_minutes, joined_at, called_at, started_serving_at, completed_at, served_by_staff_id, served_at_counter_id)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ${at.joined}, ${at.called}, ${at.serving}, ${at.done}, ?, ?)`,
+        [ticketId, queueId, owner, channel, number, code, position, status, 20,
+          heardIn ? servedBy(block, ticketId, heardIn) : null, heardIn ? heardIn.counter : null]
       );
       await pool.query(
         `INSERT INTO session_registrations (id, session_id, user_id, reference, verified, registration_code,
@@ -648,7 +596,7 @@ async function main() {
         ? (['disposed', 'adjourned', 'continued'].includes(e.todayKind) ? e.todayKind : null)
         : e.outcome;
       const reason = block.day === today && outcome
-        ? (outcome === 'adjourned' ? (block.room.kind === 'criminal' ? 'witness_absent' : 'attorney_absent') : pick(outcome === 'continued' ? CONTINUE[family(block.room.kind)] : DISPOSE[family(block.room.kind)]))
+        ? weighted(outcome === 'adjourned' ? ADJOURN : outcome === 'continued' ? CONTINUE : DISPOSE)
         : e.reason;
       const nextDate = outcome && outcome !== 'disposed'
         ? (block.day === today ? nextWeekday(addDays(today, int(14, 35))) : e.nextDate)
@@ -658,28 +606,28 @@ async function main() {
         await pool.query(
           `INSERT INTO hearing_outcomes (id, business_id, ticket_id, registration_id, session_id, reference, reference_key, outcome, reason, recorded_by, recorded_at)
            VALUES (?, ?, ?, ?, ?, ?, ?, 'stood_down', ?, ?, ${block.day === today ? 'DATE_SUB(NOW(), INTERVAL 25 MINUTE)' : at.called})`,
-          [uuidFor('stood', ticketId), BIZ, ticketId, regId, sessionId, e.matter.ref, refKey, pick(['waiting_attorney', 'waiting_party', 'court_busy']), clerkFor(block.room)]
+          [uuidFor('stood', ticketId), BIZ, ticketId, regId, sessionId, e.matter.ref, refKey, pick(['waiting_attorney', 'waiting_party', 'court_busy']), clerkFor(room)]
         );
         outcomes += 1;
       }
       if (outcome) {
-        const nextSession = nextDate ? idOf(nextDate, block.room) || null : null;
+        const nextSession = nextDate ? idOf(nextDate) || null : null;
         await pool.query(
           `INSERT INTO hearing_outcomes (id, business_id, ticket_id, registration_id, session_id, reference, reference_key, outcome, reason,
              next_date, next_session_id, recorded_by, recorded_at)
            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ${at.done})`,
           [uuidFor('outcome', ticketId), BIZ, ticketId, regId, sessionId, e.matter.ref, refKey, outcome, reason,
-            nextDate, nextSession, clerkFor(block.room)]
+            nextDate, nextSession, clerkFor(room)]
         );
         outcomes += 1;
       }
     }
 
-    // Priority flags the clerk set this morning.
+    // Priority flags the information desk set this morning.
     if (block.day === today) {
       for (const e of block.entries) {
-        const flag = e.plan?.split(':')[2];
-        if (flag && ['aged_70_plus', 'minor', 'custody_plea'].includes(flag)) {
+        const [kind, , flag] = String(e.plan || '').split(':');
+        if (kind === 'wait' && ['aged_70_plus', 'custody_plea'].includes(flag)) {
           await pool.query(
             'UPDATE session_cause_list SET priority_flags = ? WHERE session_id = ? AND reference_key = ?',
             [flag, sessionId, e.matter.ref.toUpperCase().replace(/[^A-Z0-9]/g, '')]
@@ -693,7 +641,7 @@ async function main() {
      already in the court's own system and only today's outcomes are waiting. */
   await pool.query(
     `UPDATE hearing_outcomes
-        SET delivered_at = TIMESTAMP(DATE(recorded_at), '23:30:00'), delivery_ref = CONCAT('JEMS-', UPPER(LEFT(REPLACE(id, '-', ''), 8)))
+        SET delivered_at = TIMESTAMP(DATE(recorded_at), '23:30:00'), delivery_ref = CONCAT('TIMS-', UPPER(LEFT(REPLACE(id, '-', ''), 8)))
       WHERE business_id = ? AND outcome <> 'stood_down' AND DATE(recorded_at) < CURDATE() AND delivered_at IS NULL`,
     [BIZ]
   );
@@ -723,8 +671,8 @@ async function main() {
   await refreshAnalyticsSummaries(35, { businessId: BIZ });
 
   console.log(`Seeded ${schedule.length} sittings' worth of lists, ${tickets} check-ins and ${outcomes} recorded outcomes.`);
-  console.log(`Today (${today}): ${ROOMS.map((r) => r.name).join(', ')} are sitting. Next week (from ${nextMonday}) is in draft.`);
-  if (customerId) console.log(`${customerEmail} holds a waiting matter in Court No. 9 today and one adjourned last week.`);
+  console.log(`Today (${today}): one ${LINE.name} line, called by ${ROOMS.map((r) => r.name).join(', ')}. Next week (from ${nextMonday}) is in draft.`);
+  if (customerId) console.log(`${customerEmail} holds a place in the ${LINE.name} line today and a matter adjourned last week.`);
   const missing = [...STAFF.filter((st) => st.login).map((st) => st.login), COURT_USER.email].filter((e) => !logins.has(e));
   console.log('Pearson Specter sign-ins:');
   for (const st of STAFF.filter((x) => x.login)) console.log(`  ${st.login.padEnd(36)} ${st.name}${logins.has(st.login) ? '' : '  (no sign-in yet)'}`);

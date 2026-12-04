@@ -28,6 +28,7 @@ import {
 import api from '@/lib/apiClient';
 import { titleCase } from '@/dashboard/insights';
 import { Card, Heatmap, Note, Pills, Select, Stat, Status } from '@/design/ui';
+import { useAdminAuth } from '@/hooks/useAdminAuth';
 import { useSectorTerms } from '@/hooks/useSectorTerms';
 import { useNow } from '@/lib/timing';
 import { COURT_PERMS, type CourtsRole } from './courtNav';
@@ -72,6 +73,9 @@ type Matter = {
   arrived_at: string | null;
   called_at: string | null;
   in_court_at: string | null;
+  /** Who called it and to which courtroom, where several courtrooms call from one line. */
+  called_by: string | null;
+  courtroom: string | null;
   checked_in_via: 'app' | 'kiosk' | 'walk_in' | 'web' | null;
   waiting_minutes: number | null;
   flags: string[];
@@ -93,6 +97,8 @@ type Terms = {
   outcomes: Record<string, { label: string; past: string; next_date: boolean }>;
   groups: Record<string, string>;
   reasons: Record<string, Reason[]>;
+  /** How often this court recorded each reason in the last 90 days, by outcome. */
+  used?: Record<string, Record<string, number>>;
 };
 
 type FeedImport = {
@@ -434,6 +440,9 @@ function waitedMinutes(m: Matter) {
   return Math.max(0, Math.round((new Date(m.called_at).getTime() - new Date(m.arrived_at).getTime()) / 60000));
 }
 
+/** True when this desk called the matter, or nobody has (a list with one desk). */
+const calledHere = (m: Matter, me: string | null) => !m.called_by || !me || m.called_by === me;
+
 function StageTags({ m }: { m: Matter }) {
   const flags = m.flags.filter((f) => FLAG_LABEL[f] && f !== 'restricted');
   return (
@@ -456,9 +465,21 @@ function StageTitle({ m }: { m: Matter }) {
 
 /* How the hearing ended, on the desk itself: the court's version of the
    counter's Complete step. */
-function DeskOutcome({ terms, draft, onChange }: { terms: Terms; draft: Draft; onChange: (d: Draft) => void }) {
+/* The reasons this court actually records come first, most used first; the
+   rest of the Judiciary's list is one tap away. A court with no history yet
+   sees the whole list. */
+function reasonsInUse(terms: Terms, outcome: string, all: boolean) {
+  const used = terms.used?.[outcome] || {};
+  const list = (terms.reasons[outcome] || []).map((r, i) => ({ r, i, n: used[r.value] || 0 }));
+  const anyUsed = list.some((x) => x.n > 0);
+  const shown = list.filter((x) => all || !anyUsed || x.n > 0).sort((a, b) => b.n - a.n || a.i - b.i).map((x) => x.r);
+  return { shown, hidden: list.length - shown.length };
+}
+
+function DeskOutcome({ terms, draft, onChange, timed }: { terms: Terms; draft: Draft; onChange: (d: Draft) => void; timed: boolean }) {
+  const [all, setAll] = useState(false);
   const def = draft.outcome ? terms.outcomes[draft.outcome] : null;
-  const reasons = draft.outcome ? terms.reasons[draft.outcome] || [] : [];
+  const { shown: reasons, hidden } = draft.outcome ? reasonsInUse(terms, draft.outcome, all) : { shown: [], hidden: 0 };
   const grouped = draft.outcome === 'adjourned'
     ? Object.entries(terms.groups).map(([g, label]) => ({ label, items: reasons.filter((r) => r.group === g) })).filter((g) => g.items.length)
     : [{ label: '', items: reasons }];
@@ -477,7 +498,7 @@ function DeskOutcome({ terms, draft, onChange }: { terms: Terms; draft: Draft; o
           const on = draft.outcome === o;
           return (
             <button key={o} type="button" className={on ? 'on' : ''} aria-pressed={on}
-              onClick={() => onChange({ ...draft, outcome: o, reason: '' })}>
+              onClick={() => { setAll(false); onChange({ ...draft, outcome: o, reason: '' }); }}>
               <span className="ic"><Icon size={17} /></span>
               <span className="tx"><b>{terms.outcomes[o]?.label || o}</b><small>{OUTCOME_LOOK[o].hint}</small></span>
               <span className="tick">{on ? <Check size={12} /> : null}</span>
@@ -498,12 +519,13 @@ function DeskOutcome({ terms, draft, onChange }: { terms: Terms; draft: Draft; o
               </div>
             </div>
           ))}
+          {hidden ? <button type="button" className="ct-chip" onClick={() => setAll(true)}>{`${hidden} More Reasons`}</button> : null}
         </div>
       ) : null}
       {def?.next_date ? (
         <div className="ct-nextdate">
           <label>Next Date<input type="date" className="ct-input" min={addDays(todayISO(), 1)} value={draft.nextDate} onChange={(e) => onChange({ ...draft, nextDate: e.target.value })} /></label>
-          <label>Time<input type="time" className="ct-input" value={draft.nextTime} onChange={(e) => onChange({ ...draft, nextTime: e.target.value })} /></label>
+          {timed ? <label>Time<input type="time" className="ct-input" value={draft.nextTime} onChange={(e) => onChange({ ...draft, nextTime: e.target.value })} /></label> : null}
           <small>The court user is told before they leave, and put on that sitting&apos;s list.</small>
         </div>
       ) : null}
@@ -518,9 +540,15 @@ function DeskOutcome({ terms, draft, onChange }: { terms: Terms; draft: Draft; o
 /* The courtroom clerk's desk: the Live Line station, worded for a courtroom.
    Free → Call. Called → Matter In Court, Call Again, or Not Here (stood down).
    In court → how it ended. */
-function ClerkDesk({ sitting, matters, terms }: { sitting: SittingDetail['sitting']; matters: Matter[]; terms?: Terms }) {
+function ClerkDesk({ sitting, matters, terms, me, room }: {
+  sitting: SittingDetail['sitting']; matters: Matter[]; terms?: Terms;
+  /** The clerk at this desk, and their courtroom: where several courtrooms call
+      from one line, each desk holds only the matter it called. */
+  me: string | null; room: string | null;
+}) {
   const qc = useQueryClient();
-  const current = matters.find((m) => m.standing === 'being_heard') || matters.find((m) => m.standing === 'called');
+  const current = matters.find((m) => m.standing === 'being_heard' && calledHere(m, me))
+    || matters.find((m) => m.standing === 'called' && calledHere(m, me));
   const stage: 'idle' | 'called' | 'in_court' = current?.standing === 'being_heard' ? 'in_court' : current ? 'called' : 'idle';
   const queue = callOrder(matters);
   const next = queue[0];
@@ -564,7 +592,7 @@ function ClerkDesk({ sitting, matters, terms }: { sitting: SittingDetail['sittin
           {stage !== 'idle' && current && waitedMinutes(current) !== null ? <span><Users size={14} />Waited {waitedMinutes(current)} min before the call</span> : null}
           {stage === 'idle' && next?.waiting_minutes != null ? <span><Users size={14} />Here {mins(next.waiting_minutes)}</span> : null}
           <span><CheckCircle2 size={14} />{dealt} dealt with today</span>
-          <span><MapPin size={14} />{sitting.name}{sitting.presiding ? ` · ${sitting.presiding}` : ''}</span>
+          <span><MapPin size={14} />{room && room !== sitting.name ? `${room} · ${sitting.name} Line` : sitting.name}{sitting.presiding ? ` · ${sitting.presiding}` : ''}</span>
         </div>
 
         <div className="ql-clocks">
@@ -582,7 +610,7 @@ function ClerkDesk({ sitting, matters, terms }: { sitting: SittingDetail['sittin
         </div>
 
         {stage === 'in_court' && terms ? (
-          <DeskOutcome terms={terms} draft={draft} onChange={setDraft} />
+          <DeskOutcome terms={terms} draft={draft} onChange={setDraft} timed={matters.some((m) => m.time)} />
         ) : null}
 
         {after ? (
@@ -648,7 +676,7 @@ function MatterRow({ m, action }: { m: Matter; action?: ReactNode }) {
       </span>
       <Flags flags={m.flags.filter((f) => f !== 'restricted')} />
       <span className="ct-wait">{m.waiting_minutes !== null ? <><Clock size={12} />{mins(m.waiting_minutes)}</> : m.outcome?.next_date ? `To ${dayName(m.outcome.next_date, 'short')}` : ''}</span>
-      <Status kind={st.kind}>{st.label}{m.outcome?.reason_label && m.standing === 'adjourned' ? `: ${titleCase(m.outcome.reason_label)}` : ''}</Status>
+      <Status kind={st.kind}>{st.label}{m.courtroom && ['being_heard', 'called'].includes(m.standing) ? ` · ${m.courtroom}` : ''}{m.outcome?.reason_label && m.standing === 'adjourned' ? `: ${titleCase(m.outcome.reason_label)}` : ''}</Status>
       {action || <span />}
     </div>
   );
@@ -669,9 +697,17 @@ function Courtroom({ businessId, branchId, canCall, serviceId }: { businessId: s
   const id = choices.some((s) => s.id === chosen) ? chosen : choices[0]?.id || '';
   const detail = useSittingDetail(id, true);
   const terms = useQuery({ queryKey: ['hearing-terms'], queryFn: () => api.get<Terms>('/hearings/terms'), staleTime: Infinity, enabled: canCall });
+  const { admin } = useAdminAuth();
+  const me = canCall ? admin?.staffRecord?.id || null : null;
+  const shift = useQuery({
+    queryKey: ['my-shift'],
+    queryFn: () => api.get<{ shift: { counter_label: string | null } | null }>('/staff/me/shift'),
+    enabled: canCall,
+  });
+  const room = shift.data?.shift?.counter_label || admin?.staffRecord?.counter_label || null;
 
   const matters = detail.data?.matters || [];
-  const inCourt = matters.filter((m) => ['being_heard', 'called'].includes(m.standing));
+  const inCourt = matters.filter((m) => ['being_heard', 'called'].includes(m.standing) && calledHere(m, me));
   const waiting = callOrder(matters);
   const free = !inCourt.length;
   const call = useMutation({
@@ -718,7 +754,7 @@ function Courtroom({ businessId, branchId, canCall, serviceId }: { businessId: s
       {call.isError ? <div className="s12"><Note icon={AlertTriangle} tone="bad" title="The Matter Was Not Called" body={errorText(call.error)} /></div> : null}
 
       {canCall && s ? (
-        <div className="s12"><ClerkDesk sitting={s} matters={matters} terms={terms.data} /></div>
+        <div className="s12"><ClerkDesk sitting={s} matters={matters} terms={terms.data} me={me} room={room} /></div>
       ) : (
         <>
           <Stat span={3} icon={Users} label="Listed" value={t?.listed ?? '—'} foot={`${t ? t.disposed + t.continued + t.adjourned : 0} dealt with so far.`} />
@@ -833,7 +869,7 @@ function MatterDetail({ m, sitting, businessId }: { m: Matter; sitting: SittingD
     ['Now', STANDING[m.standing].label + (m.standing === 'present' && m.waiting_minutes != null ? `, waiting ${mins(m.waiting_minutes)}` : '')],
     ['Before', sitting.presiding || 'Not on the list'],
     ['Courtroom', sitting.venue_name || sitting.name],
-    ['Listed', [m.time ? clock(m.time) : null, m.hearing_type].filter(Boolean).join(' · ') || 'No time on the list'],
+    ['Listed', [m.time ? clock(m.time) : 'For the day', m.hearing_type].filter(Boolean).join(' · ')],
     ['Ticket', m.ticket_number || 'None yet'],
   ];
   return (

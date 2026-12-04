@@ -232,9 +232,11 @@ export default function CourtDateScreen() {
               <Row icon="business-outline" label="Where" value={s.name}
                 note={[placeNote(s.name, s.location_name), s.hearing_mode === 'video' ? 'By video' : null].filter(Boolean).join(' · ') || undefined} />
               {followed.appointment_time || s.starts_at ? (
-                <Row icon="time-outline" label={followed.appointment_time ? 'Your time' : 'Court sits'}
+                <Row icon="time-outline" label={followed.appointment_time ? 'Your time' : 'Court opens'}
                   value={followed.appointment_time ? clockLabel(followed.appointment_time) : clockLabel(s.starts_at)}
-                  note="Be in the building a little before, and check in when you arrive." />
+                  note={followed.appointment_time
+                    ? 'Be in the building a little before, and check in when you arrive.'
+                    : 'There is no set time for your matter. Come any time from then and check in when you arrive: you join the line in the order you came.'} />
               ) : null}
               <Row icon="list-outline" label="On the list" value={`${followed.listed} ${followed.listed === 1 ? 'matter' : 'matters'}`}
                 note="Matters are called as the people in them check in and the court is ready." />

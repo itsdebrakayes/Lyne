@@ -151,7 +151,7 @@ export default function TicketScreen() {
       const court = ticket.court;
       const banner: Record<string, [string, string] | undefined> = {
         called: court
-          ? ['Your matter is being called', `Go into ${court.room} now.`]
+          ? ['Your matter is being called', court.shared_line ? `Head to ${court.room} now.` : `Go into ${court.room} now.`]
           : ["You're being called", `${where}: head to ${words.desk} and show your code.`],
         in_service: [words.servedTitle, `${where}: ${words.servedBody}`],
         served: court
@@ -347,7 +347,7 @@ export default function TicketScreen() {
   const queued = called || ticket.status === 'waiting';
   const court = ticket.court || null;
   const statusLabel = called
-    ? court ? `Now calling: go into ${court.room}` : words.calledStatus
+    ? court ? (court.shared_line ? `Now calling: head to ${court.room}` : `Now calling: go into ${court.room}`) : words.calledStatus
     : inService
       ? words.servedStatus
       : ticket.status_message || (active ? 'You are in line' : terminal?.label || ticket.status.replace('_', ' '));

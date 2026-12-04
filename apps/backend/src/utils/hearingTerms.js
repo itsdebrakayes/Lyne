@@ -36,6 +36,7 @@ const GROUPS = Object.freeze({
 
 const ADJOURN_REASONS = Object.freeze([
   { value: 'defendant_absent', label: 'Defendant not appearing', group: 'attendance' },
+  { value: 'dna_warrant', label: 'Not appearing, warrant issued', group: 'attendance' },
   { value: 'claimant_absent', label: 'Claimant or complainant not available', group: 'attendance' },
   { value: 'attorney_absent', label: 'Attorney absent', group: 'attendance' },
   { value: 'witness_absent', label: 'Witness absent', group: 'attendance' },
@@ -57,6 +58,7 @@ const ADJOURN_REASONS = Object.freeze([
 const CONTINUE_REASONS = Object.freeze([
   { value: 'for_mention', label: 'For mention' },
   { value: 'for_trial', label: 'Set for trial' },
+  { value: 'time_to_pay', label: 'Time to pay the fine' },
   { value: 'part_heard', label: 'Part-heard, to continue' },
   { value: 'case_management', label: 'Case management or pre-trial review' },
   { value: 'for_plea', label: 'For plea' },

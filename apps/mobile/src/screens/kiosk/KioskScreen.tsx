@@ -62,6 +62,8 @@ interface WalkInTicket {
 interface CourtInfo {
   reference: string;
   room: string;
+  /** Several courtrooms call from one line: the room is given at the call. */
+  shared_line?: boolean;
   where: string;
   presiding: string | null;
   hearing_mode: 'in_person' | 'remote' | 'hybrid';
@@ -865,9 +867,12 @@ function CaseNumber({ reference, setReference, surname, setSurname, busy, error,
 function Ticket({ ticket, serviceName, notify, onDone, kx, court }: {
   ticket: WalkInTicket; serviceName: string; notify: Notify | null;
   onDone: () => void; kx: KioskScale;
-  /** Set for a hearing: the courtroom replaces the wait estimate. */
+  /** Set for a hearing in its own courtroom: the courtroom replaces the wait
+      estimate. A shared line keeps the line's ticket, place and wait. */
   court?: CourtInfo | null;
 }) {
+  const shared = Boolean(court?.shared_line);
+  const room = shared ? null : court;
   const [left, setLeft] = useState(RESET_SECONDS);
   useInterval(() => setLeft(s => Math.max(0, s - 1)), left > 0 ? 1000 : null);
   /* Reset from an effect watching the counter, not from inside the tick — a
@@ -895,11 +900,11 @@ function Ticket({ ticket, serviceName, notify, onDone, kx, court }: {
             fontFamily: font.extra, fontSize: kx.wide ? kx.s(90) : 60, color: '#fff',
             letterSpacing: -2.6, marginTop: 18, alignSelf: 'stretch', textAlign: 'center',
           }}>
-            {court ? court.room : ticket.ticket_number}
+            {room ? room.room : ticket.ticket_number}
           </Text>
-          {court ? (
+          {room ? (
             <Text style={{ fontFamily: font.bold, fontSize: kx.wide ? kx.s(20) : 16, color: 'rgba(255,255,255,.72)', marginTop: 6, textAlign: 'center' }}>
-              {court.where.replace(`${court.room}, `, '')}
+              {room.where.replace(`${room.room}, `, '')}
             </Text>
           ) : null}
           {!court && !!ticket.guest_name && (
@@ -911,18 +916,18 @@ function Ticket({ ticket, serviceName, notify, onDone, kx, court }: {
           <View style={{ flexDirection: 'row', gap: kx.wide ? kx.s(54) : 34, marginTop: 26 }}>
             <View style={{ alignItems: 'center' }}>
               <Text style={{ fontFamily: font.extra, fontSize: kx.wide ? kx.s(34) : 26, color: '#fff' }}>
-                {court ? court.matters_ahead : ticket.position}
+                {room ? room.matters_ahead : ticket.position}
               </Text>
               <Text style={{ fontFamily: font.semibold, fontSize: 12.5, color: 'rgba(255,255,255,.55)', marginTop: 3 }}>
-                {court ? (court.matters_ahead === 1 ? 'Matter Ahead' : 'Matters Ahead') : 'Place In Line'}
+                {room ? (room.matters_ahead === 1 ? 'Matter Ahead' : 'Matters Ahead') : 'Place In Line'}
               </Text>
             </View>
             <View style={{ alignItems: 'center' }}>
               <Text style={{ fontFamily: font.extra, fontSize: kx.wide ? kx.s(34) : 26, color: '#fff' }}>
-                {court ? ticket.ticket_number : `~${wait} min`}
+                {room ? ticket.ticket_number : `~${wait} min`}
               </Text>
               <Text style={{ fontFamily: font.semibold, fontSize: 12.5, color: 'rgba(255,255,255,.55)', marginTop: 3 }}>
-                {court ? 'Your Number Today' : 'Estimated Wait'}
+                {room ? 'Your Number Today' : 'Estimated Wait'}
               </Text>
             </View>
           </View>
@@ -935,11 +940,13 @@ function Ticket({ ticket, serviceName, notify, onDone, kx, court }: {
         <View style={{ flex: kx.wide ? kx.s(1) : undefined, justifyContent: 'center', gap: 16 }}>
           {ticket.triage_flag === 'possibly_urgent' && <UrgentNotice large={kx.wide} atHospital />}
           <Text style={{ fontFamily: font.extra, fontSize: kx.wide ? kx.s(32) : 24, color: colors.ink, letterSpacing: -0.6 }}>
-            {court ? `Go To ${court.room} Now` : 'Keep This Number'}
+            {room ? `Go To ${room.room} Now` : 'Keep This Number'}
           </Text>
           <Text style={{ fontFamily: font.semibold, fontSize: kx.wide ? kx.s(17) : 14.5, color: colors.muted, lineHeight: 24 }}>
-            {court
-              ? `Wait outside ${court.room}. Matter ${court.reference} is called by its number when the court is ready for it, and shown on the screens.`
+            {room
+              ? `Wait outside ${room.room}. Matter ${room.reference} is called by its number when the court is ready for it, and shown on the screens.`
+              : shared
+              ? `Every courtroom calls from this one line, in the order people checked in. When one is ready for you, your number and the courtroom to go to show on the screens${notify === 'sms' ? ' and in a text' : ''}.`
               : notify === 'sms'
               ? "We'll text you when you're called, so you can wait nearby. The text says how to stop."
               : 'Watch the screens in the lobby — your number and name appear when it\'s your turn.'}
@@ -951,8 +958,10 @@ function Ticket({ ticket, serviceName, notify, onDone, kx, court }: {
           }}>
             <Ionicons name="time-outline" size={20} color={colors.accent} />
             <Text style={{ flex: 1, fontFamily: font.semibold, fontSize: 13.5, color: colors.ink, lineHeight: 20 }}>
-              {court
+              {room
                 ? 'If you have to step away, tell the courtroom clerk. A matter that is not answered may be stood down to later in the day.'
+                : shared
+                ? 'If you have to step away, tell the information desk. A number that is not answered when called may be moved to later in the day.'
                 : "If you miss your call, go to the front desk — you won't lose your place straight away."}
             </Text>
           </View>

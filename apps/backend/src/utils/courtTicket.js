@@ -36,10 +36,13 @@ async function courtDetails(ticket, { owner }) {
   const [[row]] = await pool.query(
     `SELECT r.reference, r.reference_key, ss.id AS session_id, ss.name AS room, ss.venue_name, ss.presiding,
             ss.hearing_mode, ss.meeting_url, b.sector,
-            cl.hearing_type, cl.list_flags
+            cl.hearing_type, cl.list_flags, c.label AS courtroom,
+            (SELECT COUNT(lc.id) FROM counters lc WHERE lc.service_id = ss.service_id AND lc.is_active) AS courtrooms
        FROM session_registrations r
        JOIN scheduled_sessions ss ON ss.id = r.session_id
        JOIN businesses b ON b.id = ss.business_id
+       JOIN queue_tickets t ON t.id = r.queue_ticket_id
+       LEFT JOIN counters c ON c.id = t.served_at_counter_id
        LEFT JOIN session_cause_list cl ON cl.session_id = ss.id AND cl.reference_key = r.reference_key
       WHERE r.queue_ticket_id = ? LIMIT 1`,
     [ticket.id]
@@ -72,10 +75,16 @@ async function courtDetails(ticket, { owner }) {
     }
   }
 
+  /* Where several courtrooms call from one line, the room is known once one
+     of them calls the matter: until then the person waits in the line. */
+  const calledTo = ticket.status !== 'waiting' && row.courtroom ? row.courtroom : null;
   return {
     reference: row.reference,
-    room: row.room,
-    where: row.venue_name || row.room,
+    line: row.room,
+    room: calledTo || row.room,
+    called_to: calledTo,
+    shared_line: Number(row.courtrooms) > 1,
+    where: calledTo || row.venue_name || row.room,
     presiding: row.presiding,
     hearing_type: restricted ? null : row.hearing_type,
     hearing_mode: row.hearing_mode,
