@@ -22,10 +22,9 @@ import { useAdminAuth } from '../hooks/useAdminAuth';
 import Spotlight, { TOURS } from '../components/Spotlight';
 import { useTour } from '../hooks/useTour';
 import { Shell as QxShell, Head as QxHead, Pills as QxPills, RefreshIcon as QxRefresh, Freshness, greetingFor } from '@/design/ui';
-import { SupDataProvider, supTab, SupCourtClerks, SupDesksTab, SupOverviewQX, SUP_TAB_HEAD } from './qx/SupTabsQX';
+import { SupDataProvider, supTab, SupCourtClerks, SupCourtOverview, SupDesksTab, SupOverviewQX, SUP_TAB_HEAD } from './qx/SupTabsQX';
 import { SessionsWorkspace } from '../components/dashboard/SessionsWorkspace';
 import { CourtsTab } from '../components/dashboard/CourtsWorkspace';
-import { CourtOverview } from '../components/dashboard/CourtOverview';
 import { AskLyne, AskLyneButton, AskLyneCard } from '../components/dashboard/AskLyne';
 import { courtHead, courtViewFor, isCourt, navFor } from '../components/dashboard/courtNav';
 import { buildSupData } from './qx/supLiveData';
@@ -269,7 +268,7 @@ export default function SupervisorDashboard() {
       {tour.running ? <Spotlight steps={TOURS.supervisor} onDone={tour.finish} /> : null}
       {asking ? <AskLyne businessId={d.businessId} branchId={d.branchId} scopeName={sectionName || branchName} theme={theme} onClose={() => setAsking(false)} /> : null}
       <SupDataProvider value={liveData}>
-        {tab === 'overview' ? (court ? <CourtOverview role="supervisor" businessId={d.businessId} branchId={d.branchId} onNav={setTab} /> : <SupOverviewQX onNav={setTab} />)
+        {tab === 'overview' ? (court ? <SupCourtOverview businessId={d.businessId} branchId={d.branchId} onNav={setTab} /> : <SupOverviewQX onNav={setTab} />)
           : courtView ? <CourtsTab role="supervisor" view={courtView} businessId={d.businessId} branchId={d.branchId} />
           : tab === 'sessions' ? <SessionsWorkspace businessId={d.businessId} branchId={d.branchId} canEdit={false} canDoor canClose />
             : tab === 'cases' ? <CustomerCasesWorkspace businessId={d.businessId} branchId={d.branchId} />

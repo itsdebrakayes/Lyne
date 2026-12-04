@@ -32,7 +32,7 @@ import {
 } from 'lucide-react';
 import {
   Card, Stat, Chart, Table, Row, InlineSearch, IconBtn, Status, Focus, Note, Heatmap,
-  Funnel, LegendToggle,
+  Funnel, LegendToggle, TargetBars,
   Chip, Select, Ring, avatarStyle, initials,
 } from '@/design/ui';
 import { Seg, Bars, Toggle, EmptyTab } from './ExecTabsQX';
@@ -41,7 +41,8 @@ import { fmtN } from '../insights';
 import { replayTour } from '../../hooks/useTour';
 import { buildBranchReportDoc, stripPageMarks, type Edition } from '../branchReportDoc';
 import { ReportDownloadButtons, ReportPreview } from './ReportExport';
-import { CourtClerks } from '../../components/dashboard/CourtClerks';
+import { CourtClerks, type Clerk } from '../../components/dashboard/CourtClerks';
+import { CourtOverview } from '../../components/dashboard/CourtOverview';
 import { navLabel } from '../../components/dashboard/courtNav';
 
 /* ══════════════════════ window cover ══════════════════════
@@ -370,15 +371,20 @@ export function MgrStaffTab() {
 }
 
 /** The Clerks screen in a court: the same people and desks, read as courtrooms. */
-export function MgrCourtClerks({ businessId, branchId }: { businessId?: string | null; branchId?: string | null }) {
+function useMgrClerks(): Clerk[] {
   const d = useMgr();
-  return (
-    <CourtClerks role="manager" businessId={businessId} branchId={branchId}
-      clerks={d.staff.map((s) => ({
-        id: s.id, name: s.name, room: s.counter === '—' ? null : s.counter, since: s.since, dealt: s.seen,
-        present: s.state === 'off' ? 'off' : s.state === 'break' ? 'break' : 'on',
-      }))} />
-  );
+  return d.staff.map((s) => ({
+    id: s.id, name: s.name, room: s.counter === '—' ? null : s.counter, since: s.since, dealt: s.seen,
+    present: s.state === 'off' ? 'off' : s.state === 'break' ? 'break' : 'on',
+  }));
+}
+
+export function MgrCourtClerks({ businessId, branchId }: { businessId?: string | null; branchId?: string | null }) {
+  return <CourtClerks role="manager" businessId={businessId} branchId={branchId} clerks={useMgrClerks()} />;
+}
+
+export function MgrCourtOverview({ businessId, branchId, onNav }: { businessId?: string | null; branchId?: string | null; onNav: (k: string) => void }) {
+  return <CourtOverview role="manager" businessId={businessId} branchId={branchId} onNav={onNav} clerks={useMgrClerks()} />;
 }
 
 /* ══════════════════════ 2 · SERVICES ══════════════════════ */
@@ -1144,39 +1150,9 @@ export function MgrOverviewQX({ onNav }: { onNav: (k: string) => void }) {
 
         <Card title="Today Against Your Target" cap="The targets this branch is held to">
           {!d.targets.length ? <div className="qx-empty">No targets set yet.</div> : (
-            <div className="qx-sbreak">
-              {d.targets.slice(0, 3).map((t) => {
-                const eff = t.branch ?? t.company;
-                const ok = t.goodWhen === 'down' ? t.now <= eff : t.now >= eff;
-                /* Draw the VALUE on a scale that holds both it and the target,
-                   with the target marked. The old maths was a ratio clamped to
-                   100 — so every metric that met its target rendered a full bar,
-                   and three metrics in a row looked identical no matter how far
-                   inside target they were. A bar that is always full is not a
-                   bar. Scale headroom is 25% so a value sitting exactly on
-                   target does not fill the track. */
-                const scale = Math.max(t.now, eff, 0.1) * 1.25;
-                const p = Math.max(0, Math.min(100, (t.now / scale) * 100));
-                const tp = Math.max(0, Math.min(100, (eff / scale) * 100));
-                return (
-                  <div key={t.key}>
-                    <div className="r">
-                      <span>{t.label}</span>
-                      <b style={{ color: ok ? 'var(--c-good)' : 'var(--c-bad)' }}>
-                        {t.now}{t.unit === '%' ? '%' : ` ${t.unit}`}
-                      </b>
-                    </div>
-                    <div className="qx-bar tgt" style={{ ['--tgt' as string]: `${tp}%` }}
-                      title={`Target ${eff}${t.unit === '%' ? '%' : ` ${t.unit}`}`}>
-                      <i style={{ width: `${p}%`, background: ok ? 'var(--c-primary)' : 'var(--c-bad)' }} />
-                    </div>
-                    <div style={{ fontSize: 10.5, color: 'var(--c-faint)', fontWeight: 700, marginTop: 3 }}>
-                      Target {eff}{t.unit === '%' ? '%' : ` ${t.unit}`}
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
+            <TargetBars rows={d.targets.slice(0, 3).map((t) => ({
+              key: t.key, label: t.label, now: t.now, target: t.branch ?? t.company, unit: t.unit, goodWhen: t.goodWhen,
+            }))} />
           )}
         </Card>
       </div>

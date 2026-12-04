@@ -20,6 +20,7 @@ const { requireAuth } = require('../middleware/auth');
 const { auditLog } = require('../middleware/auditLog');
 const { requireStaffRole, assertBusinessAccess, scopedBusinessId } = require('../middleware/tenantAccess');
 const { OUTCOMES, reasonLabel } = require('../utils/hearingTerms');
+const { sortRows } = require('../utils/sortRows');
 
 const KEEPERS = ['supervisor', 'manager', 'executive'];
 const referenceKey = (v) => String(v || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
@@ -121,10 +122,9 @@ router.get('/people', requireAuth, requireStaffRole(...KEEPERS), async (req, res
   try {
     const [rows] = await pool.query(
       `SELECT s.id, s.full_name AS name, r.name AS role FROM staff s JOIN roles r ON r.id = s.role_id
-        WHERE s.business_id = ? AND s.is_active = TRUE AND r.name IN (?)
-        ORDER BY FIELD(r.name, 'supervisor', 'manager', 'executive'), s.full_name`,
+        WHERE s.business_id = ? AND s.is_active = TRUE AND r.name IN (?)`,
       [businessId, KEEPERS]);
-    res.json(rows);
+    res.json(sortRows(rows, { by: (r) => KEEPERS.indexOf(r.role) }, 'name'));
   } catch (err) { fail(res, err, 'load people for'); }
 });
 

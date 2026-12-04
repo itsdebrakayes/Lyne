@@ -23,14 +23,13 @@ import { num, fmtN, pct, titleCase, insightData, demandBranches, dailyRollup, cl
 import { ReportDoc, ReportSection, ReportKpis, ReportTable } from './report';
 import { CalendarDays, MapPin } from 'lucide-react';
 import { Shell as QxShell, Head as QxHead, Pills as QxPills, RefreshIcon as QxRefresh, Freshness, greetingFor } from '@/design/ui';
-import { MgrCourtClerks, MgrDataProvider, MgrOverviewQX, mgrTab, MGR_TAB_HEAD } from './qx/MgrTabsQX';
+import { MgrCourtClerks, MgrCourtOverview, MgrDataProvider, MgrOverviewQX, mgrTab, MGR_TAB_HEAD } from './qx/MgrTabsQX';
 import { buildMgrData } from './qx/mgrLiveData';
 import { labelFor, makeWindow, rowsIn, shiftDays, today, windowDaysOf } from './dateWindow';
 import { DateWindowChip } from './DateWindowChip';
 import { ManagerReadinessWorkspace, type ReadinessService } from '../components/dashboard/ReadinessWorkspace';
 import { SessionsWorkspace } from '../components/dashboard/SessionsWorkspace';
 import { CourtsTab } from '../components/dashboard/CourtsWorkspace';
-import { CourtOverview } from '../components/dashboard/CourtOverview';
 import { AskLyne, AskLyneButton, AskLyneCard } from '../components/dashboard/AskLyne';
 import { courtFaq, courtHead, courtViewFor, isCourt, navFor } from '../components/dashboard/courtNav';
 import { CustomerCasesWorkspace } from '../components/dashboard/CustomerCasesWorkspace';
@@ -396,7 +395,7 @@ export default function ManagerDashboard() {
         targetsSetBy: d.branchTargets?.set_by_name ?? null, targetsSetAt: d.branchTargets?.updated_at ?? null,
         settings: d.branchSettings, onSaveBranchSettings: saveBranchSettings, onSaveAlertPrefs: saveAlertPrefs,
         settingsSaveState: setState, settingsSaveError: setError }}>
-        {tab === 'overview' ? (court ? <CourtOverview role="manager" businessId={d.businessId} branchId={d.branchId} onNav={setTab} /> : <MgrOverviewQX onNav={setTab} />)
+        {tab === 'overview' ? (court ? <MgrCourtOverview businessId={d.businessId} branchId={d.branchId} onNav={setTab} /> : <MgrOverviewQX onNav={setTab} />)
           : courtView ? <CourtsTab role="manager" view={courtView} businessId={d.businessId} branchId={d.branchId} />
           : tab === 'readiness' ? <ManagerReadinessWorkspace businessId={d.businessId} branchId={d.branchId} services={readinessServices.data || []} />
             : tab === 'sessions' ? <SessionsWorkspace businessId={d.businessId} branchId={d.branchId} />

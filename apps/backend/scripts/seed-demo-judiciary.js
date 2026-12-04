@@ -560,10 +560,16 @@ async function main() {
     if (!sessionId) throw new Error(`No sitting was made for ${block.room.name} on ${block.day}.`);
     const qk = `${block.day}|${block.room.service}`;
     if (!queueIds.has(qk)) {
-      const id = uuidFor('queue', qk);
+      /* The running API opens today's queues by itself, so one may already be
+         there by the time this reaches it: use that one. */
       await pool.query(
-        'INSERT INTO queues (id, branch_id, service_id, queue_date, max_capacity, is_active) VALUES (?, ?, ?, ?, 60, ?)',
-        [id, BRANCH, block.room.service, block.day, block.day === today]
+        `INSERT INTO queues (id, branch_id, service_id, queue_date, max_capacity, is_active) VALUES (?, ?, ?, ?, 60, ?)
+         ON DUPLICATE KEY UPDATE max_capacity = VALUES(max_capacity), is_active = VALUES(is_active)`,
+        [uuidFor('queue', qk), BRANCH, block.room.service, block.day, block.day === today]
+      );
+      const [[{ id }]] = await pool.query(
+        'SELECT id FROM queues WHERE branch_id = ? AND service_id = ? AND queue_date = ?',
+        [BRANCH, block.room.service, block.day]
       );
       await pool.query('UPDATE scheduled_sessions SET queue_id = ? WHERE id = ?', [id, sessionId]);
       queueIds.set(qk, id);
@@ -681,6 +687,16 @@ async function main() {
       }
     }
   }
+
+  /* The registry connector collects each evening, so every day before today is
+     already in the court's own system and only today's outcomes are waiting. */
+  await pool.query(
+    `UPDATE hearing_outcomes
+        SET delivered_at = TIMESTAMP(DATE(recorded_at), '23:30:00'), delivery_ref = CONCAT('JEMS-', UPPER(LEFT(REPLACE(id, '-', ''), 8)))
+      WHERE business_id = ? AND outcome <> 'stood_down' AND DATE(recorded_at) < CURDATE() AND delivered_at IS NULL`,
+    [BIZ]
+  );
+  await pool.query('UPDATE list_feed_keys SET last_used_at = DATE_SUB(NOW(), INTERVAL 4 MINUTE) WHERE id = ?', [KEY]);
 
   console.log(`Seeded ${schedule.length} sittings' worth of lists, ${tickets} check-ins and ${outcomes} recorded outcomes.`);
   console.log(`Today (${today}): ${ROOMS.map((r) => r.name).join(', ')} are sitting. Next week (from ${nextMonday}) is in draft.`);

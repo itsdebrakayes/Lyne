@@ -28,7 +28,8 @@ import {
 import { Seg, Bars, EmptyTab } from './ExecTabsQX';
 import { replayTour } from '../../hooks/useTour';
 import { deskIsLine, lower, useSectorTerms } from '@/hooks/useSectorTerms';
-import { CourtClerks } from '../../components/dashboard/CourtClerks';
+import { CourtClerks, type Clerk } from '../../components/dashboard/CourtClerks';
+import { CourtOverview } from '../../components/dashboard/CourtOverview';
 import { isCourt, navLabel } from '../../components/dashboard/courtNav';
 import { AssignBoard, type BoardDesk, type BoardPerson, type BoardToday } from '../../components/dashboard/AssignBoard';
 
@@ -686,16 +687,20 @@ function useStaffWithDesks(d: SupTabData) {
 }
 
 /** The Clerks screen in a court: the same people and desks, read as courtrooms. */
-export function SupCourtClerks({ businessId, branchId }: { businessId?: string | null; branchId?: string | null }) {
+function useSupClerks(): Clerk[] {
   const d = useSup();
-  const staffNow = useStaffWithDesks(d);
-  return (
-    <CourtClerks role="supervisor" businessId={businessId} branchId={branchId}
-      clerks={staffNow.map((s) => ({
-        id: s.id, name: s.name, room: s.desk === '—' ? null : s.desk, since: s.onSince, dealt: s.seen,
-        present: s.state === 'off' ? 'off' : s.state === 'break' ? 'break' : 'on',
-      }))} />
-  );
+  return useStaffWithDesks(d).map((s) => ({
+    id: s.id, name: s.name, room: s.desk === '—' ? null : s.desk, since: s.onSince, dealt: s.seen,
+    present: s.state === 'off' ? 'off' : s.state === 'break' ? 'break' : 'on',
+  }));
+}
+
+export function SupCourtClerks({ businessId, branchId }: { businessId?: string | null; branchId?: string | null }) {
+  return <CourtClerks role="supervisor" businessId={businessId} branchId={branchId} clerks={useSupClerks()} />;
+}
+
+export function SupCourtOverview({ businessId, branchId, onNav }: { businessId?: string | null; branchId?: string | null; onNav: (k: string) => void }) {
+  return <CourtOverview role="supervisor" businessId={businessId} branchId={branchId} onNav={onNav} clerks={useSupClerks()} />;
 }
 
 export function SupOverviewQX({ onNav }: { onNav: (k: string) => void }) {

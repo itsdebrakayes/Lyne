@@ -48,3 +48,9 @@ export const mins = (n: number | null | undefined) => (n === null || n === undef
 export function errorText(e: unknown) {
   return e instanceof Error ? e.message : 'Something went wrong.';
 }
+/** The hour (0–23) of a timestamp, in Jamaica time. */
+export function hourOf(iso: string | Date) {
+  return Number(new Intl.DateTimeFormat('en-GB', { hour: '2-digit', hourCycle: 'h23', timeZone: JAMAICA }).format(new Date(iso)));
+}
+/** "9am", "2pm": the hour labels every hourly chart uses. */
+export const hourLabel = (h: number) => `${((h + 11) % 12) + 1}${h < 12 ? 'am' : 'pm'}`;
