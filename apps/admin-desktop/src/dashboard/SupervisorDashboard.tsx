@@ -188,7 +188,6 @@ export default function SupervisorDashboard() {
     staff: shownStaff, productivity: d.productivity,
     demandHourly: periodHourly.data ?? [], target: d.effectiveTarget,
     avgWait: liveWait,
-    coverPct: 0,
     avgService: Math.round(num(last.avg_service_time_minutes)),
     // The staff record carries no opening hours, so these come from the branch
     // rows the queues report. Left as dashes rather than invented when absent.

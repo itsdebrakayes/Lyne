@@ -41,7 +41,7 @@ export type SupLiveInput = {
   productivity: any;
   demandHourly: any[];
   target: any;
-  avgWait: number; coverPct: number; avgService: number;
+  avgWait: number; avgService: number;
   /** trend behind the four headline stats, oldest first */
   sparks: { waiting: number[]; wait: number[]; served: number[]; covered: number[] };
   shiftFrom: string; shiftTo: string;
@@ -144,6 +144,9 @@ export function buildSupData(i: SupLiveInput): SupTabData {
     };
   });
 
+  /* Covered = someone on the desk, the same count Busy Times prints. */
+  const coverPct = desks.length ? Math.round((desks.filter((x) => x.staffId).length / desks.length) * 100) : 0;
+
   /* ── demand by desk-hour, reused from the branch grid ── */
   const hourLabel = (h: number) => `${((h + 11) % 12) + 1}${h < 12 ? 'am' : 'pm'}`;
   const hourSet = [...new Set(i.demandHourly.map((c) => num(c.bucket)))].sort((a, b) => a - b);
@@ -159,7 +162,7 @@ export function buildSupData(i: SupLiveInput): SupTabData {
   const desk = deskWord(words);
   const targets: SupTargetRow[] = [
     { key: 'wait', label: 'Average Wait', unit: 'min', now: i.avgWait, target: num(i.target?.target_wait_minutes) || 20, goodWhen: 'down', help: `From ${lower(words.arrive.ing)} to being called, in this ${section}.` },
-    { key: 'cover', label: `${desk.many} Covered`, unit: '%', now: i.coverPct, target: 80, goodWhen: 'up', help: `Share of this ${section}’s ${lower(desk.many)} staffed during opening hours.` },
+    { key: 'cover', label: `${desk.many} Covered`, unit: '%', now: coverPct, target: 80, goodWhen: 'up', help: `Share of this ${section}’s ${lower(desk.many)} with someone on them right now.` },
     { key: 'svc', label: `Time At The ${desk.one}`, unit: 'min', now: i.avgService, target: num(i.target?.target_service_minutes) || 20, goodWhen: 'down', help: `How long each ${lower(words.visit.one)} takes once the ${lower(words.visitor.one)} is called.` },
   ];
 

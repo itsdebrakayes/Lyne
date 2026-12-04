@@ -451,7 +451,7 @@ export function ExecBranches({ onNav }: { onNav: (k: string) => void }) {
               </div>
               <div className="qx-cellmain">
                 <span className="qx-av" style={avatarStyle(r.mgr)}>{initials(r.mgr)}</span>
-                <div style={{ minWidth: 0 }}><b>{r.mgr}</b><small>{r.parish}</small></div>
+                <div style={{ minWidth: 0 }}><b>{r.mgr}</b>{r.parish ? <small>{r.parish}</small> : null}</div>
               </div>
               <div className="qx-num">{r.waiting}</div>
               <div className="qx-num" title={`Average wait this period: ${r.wait} min`}>{r.etaNow ?? r.wait}<u> min</u></div>
@@ -466,7 +466,7 @@ export function ExecBranches({ onNav }: { onNav: (k: string) => void }) {
             <span className="qx-av" style={avatarStyle(b.name)}>{b.code}</span>
             <div style={{ minWidth: 0, flex: 1 }}>
               <h4>{b.name}</h4>
-              <small>{b.parish} · {b.mgr} · {b.open} of {b.windows} {lower(w.window.many)} open</small>
+              <small>{[b.parish, b.mgr, `${b.open} of ${b.windows} ${lower(w.window.many)} open`].filter(Boolean).join(' · ')}</small>
             </div>
             <Ring value={b.score} max={100} size={84} warn={b.score < 75} />
           </div>
@@ -652,8 +652,11 @@ export function ExecManagers() {
             <Ring value={avg} max={100} warn={avg < 60} />
           </div>
           {top && low && top.id !== low.id ? (
-            <Note icon={TrendingUp} title={`${top.name} Scores Highest`}
-              body={`${top.name} (${top.branch}) is on ${top.score}; ${low.name} (${low.branch}) is lowest on ${low.score}.`} />
+            top.score === low.score
+              ? <Note icon={TrendingUp} title={`Level At ${top.score}`}
+                  body={`Every ${lower(w.manager.one)} scores ${top.score}.`} />
+              : <Note icon={TrendingUp} title={`${top.name} Scores Highest`}
+                  body={`${top.name} (${top.branch}) is on ${top.score}; ${low.name} (${low.branch}) is lowest on ${low.score}.`} />
           ) : null}
         </Card>
       </div>

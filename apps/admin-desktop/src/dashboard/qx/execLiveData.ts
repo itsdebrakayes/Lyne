@@ -150,7 +150,7 @@ export function buildExecData(i: ExecLiveInput): ExecTabData {
     const spark = [...v.days.entries()].sort((a2, b2) => a2[0].localeCompare(b2[0])).slice(-7).map(([, x]) => Math.round(x));
     return {
       id, code: CODE(v.name), name,
-      parish: '—',
+      parish: '',
       mgr: mgrOf.get(id) || '—',
       waiting: now?.waiting ?? 0,
       /** what somebody joining now would wait at the busiest line */
@@ -161,8 +161,13 @@ export function buildExecData(i: ExecLiveInput): ExecTabData {
       windows: now?.windows ?? 0, open: now?.open ?? 0,
       state: (wait > targetWait ? 'busy' : 'open') as 'open' | 'busy',
       spark,
-      problem: score < 75
-        ? `${name} is scoring ${score} out of 100. Its average wait of ${wait} minutes is ${Math.max(0, wait - targetWait)} over the ${targetWait}-minute ${lower(words.org)} target.`
+      problem: score < 75 || wait > targetWait
+        ? [
+          score < 75 ? `${name} is scoring ${score} out of 100.` : '',
+          wait > targetWait
+            ? `${score < 75 ? 'Its' : `${name}'s`} average wait of ${wait} minutes is ${wait - targetWait} over the ${targetWait}-minute ${lower(words.org)} target.`
+            : `Its average wait is inside the target, so the score is coming from completed ${lower(words.visit.many)} or ${lower(words.noShow.many)}.`,
+        ].filter(Boolean).join(' ')
         : undefined,
     };
   }).sort((x, y) => x.score - y.score);
