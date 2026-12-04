@@ -10,7 +10,7 @@
 const router = require('express').Router();
 const { randomUUID: uuidv4 } = require('crypto');
 const pool = require('../db/pool');
-const { projectedWaitMinutes } = require('../utils/etaMath');
+const { projectedWaitMinutes, serviceMinutesTodaySql } = require('../utils/etaMath');
 const { requireAuth } = require('../middleware/auth');
 const { validate, schemas } = require('../middleware/validate');
 const {
@@ -139,16 +139,7 @@ router.get('/mine', requireAuth, requireStaffRole('line_staff', 'supervisor', 'm
               -- manager reads off the floor board are the minutes the customer is
               -- being shown on their phone. A manager who cannot defend the number
               -- at the counter stops trusting the board.
-              COALESCE((
-                SELECT AVG(TIMESTAMPDIFF(MINUTE,
-                             COALESCE(qt.started_serving_at, qt.called_at, qt.joined_at),
-                             qt.completed_at))
-                  FROM queue_tickets qt
-                  JOIN queues q2 ON q2.id = qt.queue_id
-                 WHERE q2.service_id = q.service_id AND q2.branch_id = q.branch_id
-                   AND q2.queue_date = CURDATE()
-                   AND qt.status = 'served' AND qt.completed_at IS NOT NULL
-              ), s.base_avg_time_minutes) AS service_minutes
+              ${serviceMinutesTodaySql('q.service_id', 'q.branch_id', 's.base_avg_time_minutes')} AS service_minutes
        FROM queues q
        JOIN branches b ON b.id = q.branch_id
        JOIN services s ON s.id = q.service_id

@@ -29,18 +29,21 @@
  *  • It reads at standing distance — roughly an arm and a half away — so the
  *    type scale is far larger than a phone's.
  */
-import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  ActivityIndicator, Image, KeyboardAvoidingView, Platform, ScrollView, Text,
-  TextInput, TouchableOpacity, View, useWindowDimensions,
+  AccessibilityInfo, ActivityIndicator, Animated, Easing, Image, KeyboardAvoidingView, Platform,
+  ScrollView, Text, TextInput, TouchableOpacity, View,
 } from 'react-native';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Ionicons } from '@expo/vector-icons';
+import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
+import { LinearGradient } from 'expo-linear-gradient';
+import { StatusBar } from 'expo-status-bar';
 import api from '../../lib/apiClient';
 import { colors, font, shadow } from '../../lib/theme';
 import { useNavBarLift, useTopPad } from '../../lib/insets';
 import { haptics } from '../../lib/haptics';
-import { ServiceSummary } from '../../lib/mobileData';
+import { ServiceSummary, walkInServices } from '../../lib/mobileData';
+import { placeWords } from '../../lib/placeWords';
 import { useKioskScale, type KioskScale } from '../../lib/stage';
 import { ErrorCard, SkeletonRows } from '../../components/Feedback';
 import { useAuth, KioskActor } from '../../hooks/useAuth';
@@ -108,110 +111,186 @@ const num = (v: number | string | null | undefined, fallback = 0) => {
 const waitFor = (s: ServiceSummary) =>
   Math.round(num(s.estimated_wait_minutes ?? s.avg_wait_minutes));
 
+/** 45 → "45 min", 61 → "1 h 1 min": read from across a lobby, hours beat "61". */
+const waitText = (m: number) =>
+  m < 60 ? `${m} min` : `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ''}`;
+
+/** Somebody who walks away mid-way leaves their name or case number on the
+    screen for the next person. After this long untouched the kiosk asks, and
+    after IDLE_RESET it starts over. */
+/** The label above every field the person fills in, on every step. */
+const fieldLabel = (kx: KioskScale) =>
+  ({ fontFamily: font.extra, fontSize: kx.wide ? kx.s(18) : 13, color: colors.sub, marginBottom: 10 }) as const;
+
+/** "Not sure which? The information desk can help." in each sector's words. */
+const notSureAsk = (help: string) => `Not sure which? ${help.charAt(0).toUpperCase()}${help.slice(1)} can help.`;
+
+const IDLE_ASK = 60;
+const IDLE_RESET = 80;
+
+/* Ink on the navy welcome screen, which is navy in light and dark mode alike. */
+const ON_NAVY = {
+  ink: '#ffffff',
+  sub: 'rgba(255,255,255,0.74)',
+  faint: 'rgba(255,255,255,0.5)',
+  fill: 'rgba(255,255,255,0.08)',
+  edge: 'rgba(255,255,255,0.16)',
+};
+
+/** The touch target on the welcome screen: a hand tapping, with two rings
+    spreading from it, so the screen reads "touch me" from across the room. */
+function TouchPulse({ size }: { size: number }) {
+  const a = useRef(new Animated.Value(0)).current;
+  const b = useRef(new Animated.Value(0)).current;
+  const [still, setStill] = useState(false);
+  useEffect(() => {
+    AccessibilityInfo.isReduceMotionEnabled().then(setStill).catch(() => {});
+  }, []);
+  useEffect(() => {
+    if (still) return undefined;
+    const ring = (v: Animated.Value, delay: number) => Animated.sequence([
+      Animated.delay(delay),
+      Animated.loop(Animated.timing(v, { toValue: 1, duration: 2400, easing: Easing.out(Easing.quad), useNativeDriver: true })),
+    ]);
+    const run = Animated.parallel([ring(a, 0), ring(b, 1200)]);
+    run.start();
+    return () => run.stop();
+  }, [a, b, still]);
+
+  const spread = (v: Animated.Value) => ({
+    position: 'absolute' as const, width: size, height: size, borderRadius: size / 2,
+    borderWidth: 2, borderColor: ON_NAVY.sub,
+    opacity: v.interpolate({ inputRange: [0, 1], outputRange: [0.7, 0] }),
+    transform: [{ scale: v.interpolate({ inputRange: [0, 1], outputRange: [1, 1.75] }) }],
+  });
+
+  return (
+    <View style={{ width: size, height: size, alignItems: 'center', justifyContent: 'center' }}>
+      {!still && <Animated.View style={spread(a)} />}
+      {!still && <Animated.View style={spread(b)} />}
+      <View style={{
+        width: size, height: size, borderRadius: size / 2, alignItems: 'center', justifyContent: 'center',
+        backgroundColor: ON_NAVY.fill, borderWidth: 1.5, borderColor: ON_NAVY.edge,
+      }}>
+        <MaterialCommunityIcons name="gesture-tap" size={Math.round(size * 0.5)} color={ON_NAVY.ink} />
+      </View>
+    </View>
+  );
+}
+
 /* ─────────────────────────── chrome ─────────────────────────── */
 
-function Chrome({ step, org, branch, onHome, withTriage = false }: {
+function Chrome({ step, org, branch, onHome, withTriage = false, kx }: {
   step: Step; org: string; branch: string; onHome: () => void;
   /** Hospitals ask triage questions, which adds a step to the tracker. */
   withTriage?: boolean;
+  kx: KioskScale;
 }) {
   const steps = withTriage ? STEPS : STEPS.filter((s) => s.key !== 'triage');
   const now = useNow(1000);
   const idx = steps.findIndex(s => s.key === step);
+  const big = kx.wide;
 
   return (
     <View style={{
       flexDirection: 'row', alignItems: 'center', gap: 16,
-      paddingHorizontal: 24, paddingVertical: 14,
+      paddingHorizontal: big ? kx.s(32) : 18, paddingVertical: big ? kx.s(16) : 12,
       borderBottomWidth: 1, borderBottomColor: colors.border, backgroundColor: colors.surface,
     }}>
-      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 11, minWidth: 0 }}>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, minWidth: 0, flexShrink: 1 }}>
         <View style={{
-          width: 40, height: 40, borderRadius: 13, backgroundColor: colors.accent,
-          alignItems: 'center', justifyContent: 'center',
+          width: big ? kx.s(48) : 38, height: big ? kx.s(48) : 38, borderRadius: big ? kx.s(15) : 12,
+          backgroundColor: colors.accent, alignItems: 'center', justifyContent: 'center',
         }}>
-          <Text style={{ fontFamily: font.extra, fontSize: 18, color: colors.accentInk }}>
+          <Text style={{ fontFamily: font.extra, fontSize: big ? kx.s(21) : 17, color: colors.accentInk }}>
             {org.slice(0, 1).toUpperCase()}
           </Text>
         </View>
-        <View style={{ minWidth: 0 }}>
-          <Text numberOfLines={1} style={{ fontFamily: font.extra, fontSize: 14, color: colors.ink }}>{org}</Text>
-          <Text numberOfLines={1} style={{ fontFamily: font.semibold, fontSize: 12, color: colors.muted, marginTop: 1 }}>{branch}</Text>
+        <View style={{ minWidth: 0, flexShrink: 1 }}>
+          <Text numberOfLines={1} style={{ fontFamily: font.extra, fontSize: big ? kx.s(17) : 14, color: colors.ink }}>{org}</Text>
+          <Text numberOfLines={1} style={{ fontFamily: font.semibold, fontSize: big ? kx.s(14) : 12, color: colors.muted, marginTop: 1 }}>{branch}</Text>
         </View>
       </View>
 
-      {/* Progress. Present only inside the three steps that form the journey —
-          the welcome screen and the finished ticket are not stops on it. */}
-      <View style={{ flex: 1, flexDirection: 'row', justifyContent: 'center', gap: 10 }}>
-        {idx >= 0 && steps.map((s, i) => {
-          const done = i < idx, on = i === idx;
-          return (
-            <View key={s.key} style={{ flexDirection: 'row', alignItems: 'center', gap: 7 }}>
-              <View style={{
-                width: 24, height: 24, borderRadius: 12,
-                backgroundColor: done || on ? colors.accent : colors.surfaceAlt,
-                borderWidth: 1, borderColor: done || on ? colors.accent : colors.border,
-                alignItems: 'center', justifyContent: 'center',
-              }}>
-                {done
-                  ? <Ionicons name="checkmark" size={14} color={colors.accentInk} />
-                  : <Text style={{ fontFamily: font.extra, fontSize: 12, color: on ? colors.accentInk : colors.muted }}>{i + 1}</Text>}
-              </View>
-              <Text style={{ fontFamily: font.bold, fontSize: 12.5, color: on ? colors.ink : colors.muted }}>{s.label}</Text>
+      {/* Progress. Present only inside the steps that form the journey — the
+          choice, a check-in by number and the finished ticket are not stops on it. */}
+      <View style={{ flex: 1, alignItems: 'center' }}>
+        {idx >= 0 && (
+          <>
+            <View style={{ flexDirection: 'row', gap: 6 }}>
+              {steps.map((s, i) => (
+                <View key={s.key} style={{
+                  width: big ? kx.s(46) : 28, height: 6, borderRadius: 3,
+                  backgroundColor: i <= idx ? colors.accent : colors.border,
+                }} />
+              ))}
             </View>
-          );
-        })}
+            <Text style={{ fontFamily: font.bold, fontSize: big ? kx.s(14) : 12, color: colors.muted, marginTop: 7 }}>
+              Step {idx + 1} Of {steps.length} · <Text style={{ color: colors.ink }}>{steps[idx].label}</Text>
+            </Text>
+          </>
+        )}
       </View>
 
-      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
-        <Text style={{ fontFamily: font.bold, fontSize: 13.5, color: colors.muted, fontVariant: ['tabular-nums'] }}>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 14 }}>
+        <Text style={{ fontFamily: font.bold, fontSize: big ? kx.s(16) : 13.5, color: colors.muted, fontVariant: ['tabular-nums'] }}>
           {now.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}
         </Text>
-        {step !== 'welcome' && (
-          <TouchableOpacity
-            onPress={onHome}
-            accessibilityRole="button"
-            accessibilityLabel="Start over"
-            style={{
-              flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 44,
-              paddingHorizontal: 14, borderRadius: 13, borderWidth: 1, borderColor: colors.border,
-            }}
-          >
-            <Ionicons name="close" size={16} color={colors.ink} />
-            <Text style={{ fontFamily: font.bold, fontSize: 13, color: colors.ink }}>Start Over</Text>
-          </TouchableOpacity>
-        )}
+        <TouchableOpacity
+          onPress={onHome}
+          accessibilityRole="button"
+          accessibilityLabel="Start over"
+          style={{
+            flexDirection: 'row', alignItems: 'center', gap: 7, minHeight: big ? kx.s(54) : 44,
+            paddingHorizontal: big ? kx.s(20) : 14, borderRadius: 999, borderWidth: 1.5, borderColor: colors.border,
+          }}
+        >
+          <Ionicons name="refresh" size={big ? kx.s(19) : 16} color={colors.ink} />
+          <Text style={{ fontFamily: font.extra, fontSize: big ? kx.s(16) : 13, color: colors.ink }}>Start Over</Text>
+        </TouchableOpacity>
       </View>
     </View>
   );
 }
 
 /** Title block + scrolling body + a footer that always holds Back and Next. */
-function Frame({ eyebrow, title, sub, children, onBack, primary, footNote, kx }: {
+function Frame({ eyebrow, title, sub, children, onBack, primary, footNote, kx, center = false }: {
   eyebrow: string; title: string; sub?: string; children: React.ReactNode;
   onBack?: () => void;
   primary?: { label: string; onPress: () => void; disabled?: boolean; busy?: boolean };
   footNote?: string; kx: KioskScale;
+  /** A screen of a few large choices sits in the middle of a tall kiosk
+      rather than leaving its lower half empty. Forms stay at the top, above
+      the keyboard. */
+  center?: boolean;
 }) {
   const lift = useNavBarLift();
+  const pad = kx.wide ? kx.s(48) : 22;
+  /* Upright, the main action spans the width at the bottom, where a hand
+     standing at the kiosk lands, with Back beside it. */
+  const stacked = kx.wide && kx.portrait;
+  const btnH = kx.wide ? kx.s(stacked ? 78 : 64) : 60;
   return (
     <View style={{ flex: 1 }}>
-      <View style={{ paddingHorizontal: kx.wide ? kx.s(44) : 22, paddingTop: kx.wide ? kx.s(34) : 22, paddingBottom: 14 }}>
-        <Text style={{ fontFamily: font.extra, fontSize: 12, color: colors.accent, letterSpacing: 1.5 }}>
+      <View style={{ paddingHorizontal: pad, paddingTop: kx.wide ? kx.s(40) : 22, paddingBottom: kx.wide ? kx.s(20) : 14 }}>
+        <Text style={{ fontFamily: font.extra, fontSize: kx.wide ? kx.s(15) : 12, color: colors.accent, letterSpacing: 1.8 }}>
           {eyebrow.toUpperCase()}
         </Text>
-        <Text style={{ fontFamily: font.extra, fontSize: kx.wide ? kx.s(40) : 28, color: colors.ink, letterSpacing: -0.8, marginTop: 8 }}>
+        <Text style={{ fontFamily: font.extra, fontSize: kx.wide ? kx.s(48) : 28, color: colors.ink, letterSpacing: -1, marginTop: 10, lineHeight: kx.wide ? kx.s(54) : 33 }}>
           {title}
         </Text>
         {!!sub && (
-          <Text style={{ fontFamily: font.semibold, fontSize: kx.wide ? kx.s(17) : 14.5, color: colors.muted, marginTop: 8, lineHeight: kx.wide ? kx.s(25) : 21 }}>
+          <Text style={{ fontFamily: font.semibold, fontSize: kx.wide ? kx.s(19) : 14.5, color: colors.muted, marginTop: 10, lineHeight: kx.wide ? kx.s(28) : 21 }}>
             {sub}
           </Text>
         )}
       </View>
 
       <ScrollView
-        contentContainerStyle={{ paddingHorizontal: kx.wide ? kx.s(44) : 22, paddingBottom: 24 }}
+        contentContainerStyle={{
+          paddingHorizontal: pad, paddingBottom: 24,
+          ...(center && stacked ? { flexGrow: 1, justifyContent: 'center' as const } : null),
+        }}
         showsVerticalScrollIndicator={false}
         keyboardShouldPersistTaps="handled"
       >
@@ -219,35 +298,42 @@ function Frame({ eyebrow, title, sub, children, onBack, primary, footNote, kx }:
       </ScrollView>
 
       <View style={{
-        flexDirection: 'row', alignItems: 'center', gap: 14,
-        paddingHorizontal: kx.wide ? kx.s(44) : 22, paddingTop: 14, paddingBottom: 22 + lift,
-        borderTopWidth: 1, borderTopColor: colors.border, backgroundColor: colors.surface,
+        paddingHorizontal: pad, paddingTop: kx.wide ? kx.s(18) : 14, paddingBottom: (kx.wide ? kx.s(26) : 22) + lift,
+        borderTopWidth: 1, borderTopColor: colors.border, backgroundColor: colors.surface, gap: 12,
       }}>
+        {/* The footNote is the only thing that explains a disabled primary, so
+            it cannot be the faintest text on the screen. `sub` at 14px clears
+            4.5:1; `muted` at 13px was 3.69:1. */}
+        {stacked && !!footNote && (
+          <Text style={{ fontFamily: font.semibold, fontSize: kx.s(16), color: colors.sub, textAlign: 'center' }}>
+            {footNote}
+          </Text>
+        )}
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 14 }}>
         {onBack ? (
           <TouchableOpacity
             onPress={onBack}
             accessibilityRole="button"
             accessibilityLabel="Back"
             style={{
-              flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 60,
-              paddingHorizontal: 24, borderRadius: 18, borderWidth: 1, borderColor: colors.border,
+              flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, minHeight: btnH,
+              paddingHorizontal: kx.wide ? kx.s(30) : 24, borderRadius: kx.wide ? kx.s(22) : 18, borderWidth: 1.5, borderColor: colors.border,
             }}
           >
-            <Ionicons name="arrow-back" size={20} color={colors.ink} />
-            <Text style={{ fontFamily: font.extra, fontSize: 16, color: colors.ink }}>Back</Text>
+            <Ionicons name="arrow-back" size={kx.wide ? kx.s(22) : 20} color={colors.ink} />
+            <Text style={{ fontFamily: font.extra, fontSize: kx.wide ? kx.s(19) : 16, color: colors.ink }}>Back</Text>
           </TouchableOpacity>
         ) : <View />}
 
-        {/* The footNote is the only thing that explains a disabled primary, so
-            it cannot be the faintest text on the screen. `sub` at 14px clears
-            4.5:1; `muted` at 13px was 3.69:1. */}
-        <View style={{ flex: 1, alignItems: 'center' }}>
-          {!!footNote && (
-            <Text style={{ fontFamily: font.semibold, fontSize: 14, color: colors.sub, textAlign: 'center' }}>
-              {footNote}
-            </Text>
-          )}
-        </View>
+        {!stacked && (
+          <View style={{ flex: 1, alignItems: 'center' }}>
+            {!!footNote && (
+              <Text style={{ fontFamily: font.semibold, fontSize: 14, color: colors.sub, textAlign: 'center' }}>
+                {footNote}
+              </Text>
+            )}
+          </View>
+        )}
 
         {primary ? (
           <TouchableOpacity
@@ -267,8 +353,9 @@ function Frame({ eyebrow, title, sub, children, onBack, primary, footNote, kx }:
                label at 4.6:1 instead of `muted` at 3.35:1. The button is now
                plainly present and plainly waiting. */
             style={{
-              flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 60,
-              paddingHorizontal: 30, borderRadius: 18,
+              flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 10, minHeight: btnH,
+              paddingHorizontal: kx.wide ? kx.s(34) : 30, borderRadius: kx.wide ? kx.s(22) : 18,
+              flex: stacked ? 1 : undefined,
               backgroundColor: primary.disabled ? colors.surfaceAlt : colors.accent,
               borderWidth: primary.disabled ? 1.5 : 0,
               /* muted, not faint: faint is 2.16:1 on the white footer and still
@@ -282,14 +369,15 @@ function Frame({ eyebrow, title, sub, children, onBack, primary, footNote, kx }:
               ? <ActivityIndicator color={primary.disabled ? colors.sub : colors.accentInk} />
               : (
                 <>
-                  <Text style={{ fontFamily: font.extra, fontSize: 16, color: primary.disabled ? colors.sub : colors.accentInk }}>
+                  <Text style={{ fontFamily: font.extra, fontSize: kx.wide ? kx.s(21) : 16, color: primary.disabled ? colors.sub : colors.accentInk }}>
                     {primary.label}
                   </Text>
-                  <Ionicons name="arrow-forward" size={20} color={primary.disabled ? colors.sub : colors.accentInk} />
+                  <Ionicons name="arrow-forward" size={kx.wide ? kx.s(24) : 20} color={primary.disabled ? colors.sub : colors.accentInk} />
                 </>
               )}
           </TouchableOpacity>
-        ) : <View />}
+        ) : stacked ? null : <View />}
+      </View>
       </View>
     </View>
   );
@@ -301,15 +389,55 @@ function Frame({ eyebrow, title, sub, children, onBack, primary, footNote, kx }:
    time; sending them through "pick a service" as a walk-in loses both. So the
    booking is the first card, as large as joining a line, not a small link under
    the start button. */
-function Choose({ onBooking, onJoin, onBack, kx, court = false }: {
-  onBooking: () => void; onJoin: () => void; onBack: () => void; kx: KioskScale;
+function Choose({ onBooking, onJoin, onBack, kx, help, court = false }: {
+  onBooking: () => void; onJoin: () => void; onBack: () => void; kx: KioskScale; help: string;
   /** A court: people come with a case or ticket number, not a booking code. */
   court?: boolean;
 }) {
   const SMS_READY = useContext(SmsReady);
+  const upright = kx.wide && kx.portrait;
   const card = (opts: {
     icon: keyof typeof Ionicons.glyphMap; title: string; body: string; onPress: () => void; primary?: boolean; label: string;
-  }) => (
+  }) => upright ? (
+    <TouchableOpacity
+      key={opts.title}
+      activeOpacity={0.88}
+      onPress={opts.onPress}
+      accessibilityRole="button"
+      accessibilityLabel={opts.label}
+      style={{
+        flexDirection: 'row', alignItems: 'center', gap: kx.s(28),
+        borderRadius: kx.s(32), paddingVertical: kx.s(40), paddingHorizontal: kx.s(36),
+        backgroundColor: opts.primary ? colors.accent : colors.surface,
+        borderWidth: opts.primary ? 0 : 1.5, borderColor: colors.border,
+        ...(opts.primary ? shadow.hero : shadow.card),
+      }}
+    >
+      <View style={{
+        width: kx.s(104), height: kx.s(104), borderRadius: kx.s(30),
+        alignItems: 'center', justifyContent: 'center',
+        backgroundColor: opts.primary ? 'rgba(255,255,255,.14)' : colors.surfaceAlt,
+      }}>
+        <Ionicons name={opts.icon} size={kx.s(52)} color={opts.primary ? colors.accentInk : colors.accent} />
+      </View>
+      <View style={{ flex: 1, minWidth: 0 }}>
+        <Text style={{ fontFamily: font.extra, fontSize: kx.s(34), letterSpacing: -0.8, lineHeight: kx.s(40),
+          color: opts.primary ? colors.accentInk : colors.ink }}>
+          {opts.title}
+        </Text>
+        <Text style={{ fontFamily: font.semibold, fontSize: kx.s(18), lineHeight: kx.s(27), marginTop: kx.s(10),
+          color: opts.primary ? 'rgba(255,255,255,.82)' : colors.muted }}>
+          {opts.body}
+        </Text>
+      </View>
+      <View style={{
+        width: kx.s(64), height: kx.s(64), borderRadius: kx.s(32), alignItems: 'center', justifyContent: 'center',
+        backgroundColor: opts.primary ? colors.accentInk : colors.accent,
+      }}>
+        <Ionicons name="arrow-forward" size={kx.s(30)} color={opts.primary ? colors.accent : colors.accentInk} />
+      </View>
+    </TouchableOpacity>
+  ) : (
     <TouchableOpacity
       key={opts.title}
       activeOpacity={0.88}
@@ -356,8 +484,10 @@ function Choose({ onBooking, onJoin, onBack, kx, court = false }: {
       title="What Brings You In Today?"
       sub="Touch one. You can go back at any time."
       onBack={onBack}
+      center
+      footNote={court ? notSureAsk(help) : undefined}
     >
-      <View style={{ flexDirection: kx.wide ? 'row' : 'column', gap: kx.wide ? kx.s(24) : 16, marginTop: 8 }}>
+      <View style={{ flexDirection: kx.wide && !upright ? 'row' : 'column', gap: kx.wide ? kx.s(24) : 16, marginTop: 8 }}>
         {court ? card({
           icon: 'document-text-outline', primary: true,
           title: 'I Have A Case Or Ticket Number',
@@ -385,95 +515,158 @@ function Choose({ onBooking, onJoin, onBack, kx, court = false }: {
   );
 }
 
-function Welcome({ org, branch, onStart, kx }: {
+/* The attract screen, as a freestanding kiosk shows one: the whole screen is
+   the button, one instruction, and a target that moves, so it is plainly a
+   thing to touch from across the lobby. Underneath, the lines as they are now,
+   which is the first question anybody walking in has. */
+function Welcome({ org, branch, onStart, kx, services, court }: {
   org: string; branch: string; onStart: () => void; kx: KioskScale;
+  services: ServiceSummary[]; court: boolean;
 }) {
-  const SMS_READY = useContext(SmsReady);
+  const topPad = useTopPad(0);
+  const lift = useNavBarLift();
+  const now = useNow(1000);
+  const big = kx.wide;
+  const lines = services.slice(0, 3);
+  const ring = big ? kx.s(210) : 150;
+
   return (
     <TouchableOpacity
-      activeOpacity={0.9}
+      activeOpacity={0.97}
       onPress={onStart}
       accessibilityRole="button"
-      accessibilityLabel={`Welcome to ${org}, ${branch}. Touch anywhere to begin.`}
-      style={{ flex: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 28 }}
+      accessibilityLabel={`${org}, ${branch}. Check in here. Touch anywhere to begin.`}
+      style={{ flex: 1 }}
     >
-      <Text style={{ fontFamily: font.extra, fontSize: kx.wide ? kx.s(15) : 12.5, color: colors.accent, letterSpacing: 2.4 }}>
-        WELCOME TO
-      </Text>
-      <Text style={{
-        fontFamily: font.extra, fontSize: kx.wide ? kx.s(74) : 40, color: colors.ink,
-        letterSpacing: -1.6, textAlign: 'center', marginTop: 18, lineHeight: kx.wide ? kx.s(78) : 44,
-      }}>
-        {org}
-      </Text>
-      <Text style={{ fontFamily: font.semibold, fontSize: kx.wide ? kx.s(21) : 16, color: colors.muted, marginTop: 16 }}>
-        {branch}
-      </Text>
-
-      <View style={{
-        flexDirection: 'row', alignItems: 'center', gap: 12, marginTop: kx.wide ? kx.s(52) : 36,
-        backgroundColor: colors.accent, borderRadius: 999,
-        paddingVertical: kx.wide ? kx.s(24) : 18, paddingHorizontal: kx.wide ? kx.s(46) : 32,
-        ...shadow.hero,
-      }}>
-        <Text style={{ fontFamily: font.extra, fontSize: kx.wide ? kx.s(24) : 17, color: colors.accentInk }}>
-          Touch Anywhere To Begin
-        </Text>
-        <Ionicons name="arrow-forward" size={kx.wide ? kx.s(26) : 20} color={colors.accentInk} />
-      </View>
-
-
-      <View style={{ flexDirection: 'row', gap: kx.wide ? kx.s(60) : 28, marginTop: kx.wide ? kx.s(62) : 40 }}>
-        {[['3', 'Quick Steps'], ['~1', 'Minute To Join'], ['Free', SMS_READY ? 'Text Updates' : 'To Use']].map(([big, small]) => (
-          <View key={small} style={{ alignItems: 'center' }}>
-            <Text style={{ fontFamily: font.extra, fontSize: kx.wide ? kx.s(34) : 24, color: colors.ink }}>{big}</Text>
-            <Text style={{ fontFamily: font.semibold, fontSize: kx.wide ? kx.s(15) : 12.5, color: colors.muted, marginTop: 4 }}>{small}</Text>
-          </View>
-        ))}
-      </View>
-
-      {/* Powered by Lyne.
-          The kiosk is the one screen in the product that belongs to the AGENCY
-          rather than to us — it carries their name at 74pt and stands in their
-          branch — so the only honest place for our mark is down here, quiet and
-          underneath. It is the real logo file rather than the word set in the UI
-          font: the wordmark is Cormorant italic, and a sans approximation of it
-          is the thing that reads as almost-right.
-
-          One accessibility label on the row, not two: a screen reader should say
-          "Powered by Lyne" once, not read the words and then announce an image
-          beside them. */}
-      <View
-        accessible
-        accessibilityRole="image"
-        accessibilityLabel="Powered by Lyne"
-        style={{
-          flexDirection: 'row', alignItems: 'center', gap: kx.wide ? kx.s(12) : 8,
-          marginTop: kx.wide ? kx.s(56) : 36,
-          opacity: 0.55,
-        }}
+      <StatusBar style="light" />
+      <LinearGradient
+        colors={[colors.dark, colors.accentDeep]}
+        start={{ x: 0, y: 0 }}
+        end={{ x: 1, y: 1 }}
+        style={{ flex: 1, paddingTop: topPad, paddingBottom: lift + (big ? kx.s(30) : 20) }}
       >
-        <Text style={{
-          fontFamily: font.semibold, fontSize: kx.wide ? kx.s(15) : 12,
-          color: colors.muted, letterSpacing: 0.4,
+        <View style={{
+          flexDirection: 'row', alignItems: 'center', gap: 14,
+          paddingHorizontal: big ? kx.s(40) : 22, paddingTop: big ? kx.s(26) : 16,
         }}>
-          Powered by
-        </Text>
-        <Image
-          source={require('../../../assets/lyne-logo-dark.png')}
-          /* The navy lockup, because the kiosk's background is light. The light
-             file is white and would vanish completely here. */
-          resizeMode="contain"
-          style={{ height: kx.wide ? kx.s(26) : 18, width: kx.wide ? kx.s(68) : 47 }}
-        />
-      </View>
+          <View style={{
+            width: big ? kx.s(54) : 40, height: big ? kx.s(54) : 40, borderRadius: big ? kx.s(17) : 13,
+            alignItems: 'center', justifyContent: 'center',
+            backgroundColor: ON_NAVY.fill, borderWidth: 1, borderColor: ON_NAVY.edge,
+          }}>
+            <Text style={{ fontFamily: font.extra, fontSize: big ? kx.s(23) : 17, color: ON_NAVY.ink }}>
+              {org.slice(0, 1).toUpperCase()}
+            </Text>
+          </View>
+          <View style={{ flex: 1, minWidth: 0 }}>
+            <Text numberOfLines={1} style={{ fontFamily: font.extra, fontSize: big ? kx.s(20) : 15, color: ON_NAVY.ink }}>{org}</Text>
+            <Text numberOfLines={1} style={{ fontFamily: font.semibold, fontSize: big ? kx.s(16) : 12.5, color: ON_NAVY.sub, marginTop: 2 }}>{branch}</Text>
+          </View>
+          <Text style={{ fontFamily: font.bold, fontSize: big ? kx.s(20) : 15, color: ON_NAVY.sub, fontVariant: ['tabular-nums'] }}>
+            {now.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}
+          </Text>
+        </View>
+
+        <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 28 }}>
+          <Text style={{ fontFamily: font.extra, fontSize: big ? kx.s(17) : 12.5, color: colors.accentOnDark, letterSpacing: 3 }}>
+            WELCOME
+          </Text>
+          <Text style={{
+            fontFamily: font.extra, fontSize: big ? kx.s(92) : 46, color: ON_NAVY.ink,
+            letterSpacing: -2, textAlign: 'center', marginTop: big ? kx.s(14) : 10, lineHeight: big ? kx.s(100) : 52,
+          }}>
+            Check In Here
+          </Text>
+          <Text style={{
+            fontFamily: font.semibold, fontSize: big ? kx.s(23) : 16, color: ON_NAVY.sub,
+            textAlign: 'center', marginTop: big ? kx.s(16) : 10, lineHeight: big ? kx.s(32) : 23,
+          }}>
+            {court ? 'For a hearing, a traffic ticket or the registry.' : 'For an appointment, or to join a line.'}
+          </Text>
+
+          <View style={{ marginTop: big ? kx.s(84) : 52 }}>
+            <TouchPulse size={ring} />
+          </View>
+
+          <Text style={{ fontFamily: font.extra, fontSize: big ? kx.s(30) : 20, color: ON_NAVY.ink, marginTop: big ? kx.s(76) : 46 }}>
+            Touch The Screen To Begin
+          </Text>
+        </View>
+
+        {lines.length > 0 && (
+          <View style={{ paddingHorizontal: big ? kx.s(40) : 22 }}>
+            <Text style={{ fontFamily: font.extra, fontSize: big ? kx.s(14) : 11.5, color: ON_NAVY.faint, letterSpacing: 2, marginBottom: big ? kx.s(12) : 8 }}>
+              {lines.length === 1 ? 'THE LINE RIGHT NOW' : 'LINES RIGHT NOW'}
+            </Text>
+            <View style={{ flexDirection: big ? 'row' : 'column', gap: big ? kx.s(14) : 10 }}>
+              {lines.map((s) => {
+                const waiting = num(s.waiting_count);
+                return (
+                  <View key={s.id} style={{
+                    flex: big ? 1 : undefined, borderRadius: big ? kx.s(24) : 18,
+                    paddingVertical: big ? kx.s(20) : 14, paddingHorizontal: big ? kx.s(24) : 16,
+                    backgroundColor: ON_NAVY.fill, borderWidth: 1, borderColor: ON_NAVY.edge,
+                    flexDirection: lines.length === 1 ? 'row' : 'column',
+                    alignItems: lines.length === 1 ? 'center' : 'flex-start',
+                    justifyContent: 'space-between', gap: 6,
+                  }}>
+                    <Text numberOfLines={1} style={{ fontFamily: font.extra, fontSize: big ? kx.s(22) : 16, color: ON_NAVY.ink, flexShrink: 1 }}>
+                      {s.name}
+                    </Text>
+                    {waiting === 0 ? (
+                      <Text style={{ fontFamily: font.semibold, fontSize: big ? kx.s(18) : 14, color: ON_NAVY.sub }}>
+                        No One Waiting
+                      </Text>
+                    ) : (
+                      <Text style={{ fontFamily: font.semibold, fontSize: big ? kx.s(18) : 14, color: ON_NAVY.sub }}>
+                        <Text style={{ fontFamily: font.extra, color: ON_NAVY.ink }}>{waiting}</Text> Waiting · About{' '}
+                        <Text style={{ fontFamily: font.extra, color: ON_NAVY.ink }}>{waitText(waitFor(s))}</Text>
+                      </Text>
+                    )}
+                  </View>
+                );
+              })}
+            </View>
+          </View>
+        )}
+
+        {/* Powered by Lyne. The kiosk belongs to the agency and stands in its
+            building, so our mark is small and last. The real logo file, the
+            white lockup on the navy ground; one label for the row, so a screen
+            reader says "Powered by Lyne" once. */}
+        <View
+          accessible
+          accessibilityRole="image"
+          accessibilityLabel="Powered by Lyne"
+          style={{
+            flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: big ? kx.s(12) : 8,
+            marginTop: big ? kx.s(30) : 20,
+          }}
+        >
+          <Text style={{ fontFamily: font.semibold, fontSize: big ? kx.s(15) : 12, color: ON_NAVY.faint, letterSpacing: 0.4 }}>
+            Powered by
+          </Text>
+          <Image
+            source={require('../../../assets/lyne-logo-light.png')}
+            resizeMode="contain"
+            style={{ height: big ? kx.s(26) : 18, width: big ? kx.s(68) : 47, opacity: 0.7 }}
+          />
+        </View>
+      </LinearGradient>
     </TouchableOpacity>
   );
 }
 
-function ChooseService({ services, onPick, onBack, kx, total = 3 }: {
-  services: ServiceSummary[]; onPick: (id: string) => void; onBack: () => void; kx: KioskScale; total?: number;
+function ChooseService({ services, onPick, onBack, kx, help, total = 3, court = false }: {
+  services: ServiceSummary[]; onPick: (id: string) => void; onBack: () => void; kx: KioskScale; help: string;
+  total?: number; court?: boolean;
 }) {
+  const enquiries = court ? undefined : services.find(s => /enquir|inquir/i.test(s.name));
+  const notSure = services.length < 2
+    ? undefined
+    : enquiries
+      ? `Not sure? Choose ${enquiries.name} and someone will point you the right way.`
+      : notSureAsk(help);
   return (
     <Frame
       kx={kx}
@@ -481,8 +674,65 @@ function ChooseService({ services, onPick, onBack, kx, total = 3 }: {
       title="What Are You Here For?"
       sub="Choose the service you need. The wait shown is live."
       onBack={onBack}
-      footNote="Not sure? Choose General Enquiries and someone will point you the right way."
+      footNote={notSure}
+      center={services.length <= 4}
     >
+      {kx.wide && kx.portrait ? (
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: kx.s(18) }}>
+          {services.map(s => {
+            const wait = waitFor(s);
+            const busy = wait >= BUSY_MINUTES;
+            const waiting = num(s.waiting_count);
+            return (
+              <TouchableOpacity
+                key={s.id}
+                onPress={() => { haptics.select(); onPick(s.id); }}
+                activeOpacity={0.85}
+                accessibilityRole="button"
+                accessibilityLabel={waiting ? `${s.name}. ${waiting} waiting, about ${waitText(wait)}.` : `${s.name}. No one waiting.`}
+                style={{
+                  width: services.length === 1 ? '100%' : '48.6%', minHeight: kx.s(250),
+                  backgroundColor: colors.surface, borderRadius: kx.s(28), borderWidth: 1.5, borderColor: colors.border,
+                  padding: kx.s(28), justifyContent: 'space-between', ...shadow.card,
+                }}
+              >
+                <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+                  <View style={{
+                    minWidth: kx.s(76), height: kx.s(76), paddingHorizontal: kx.s(12), borderRadius: kx.s(22),
+                    backgroundColor: colors.surfaceAlt, alignItems: 'center', justifyContent: 'center',
+                  }}>
+                    <Text style={{ fontFamily: font.extra, fontSize: kx.s(20), color: colors.accent, letterSpacing: 0.6 }}>
+                      {(s.ticket_prefix || s.name.slice(0, 3)).toUpperCase()}
+                    </Text>
+                  </View>
+                  <Ionicons name="arrow-forward-circle" size={kx.s(44)} color={colors.accent} />
+                </View>
+                <View style={{ marginTop: kx.s(20) }}>
+                  <Text numberOfLines={2} style={{ fontFamily: font.extra, fontSize: kx.s(28), color: colors.ink, letterSpacing: -0.6, lineHeight: kx.s(33) }}>
+                    {s.name}
+                  </Text>
+                  {!!s.description && (
+                    <Text numberOfLines={2} style={{ fontFamily: font.semibold, fontSize: kx.s(16), color: colors.muted, marginTop: kx.s(6), lineHeight: kx.s(22) }}>
+                      {s.description}
+                    </Text>
+                  )}
+                </View>
+                <View style={{
+                  flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between',
+                  marginTop: kx.s(20), paddingTop: kx.s(16), borderTopWidth: 1, borderTopColor: colors.borderSoft,
+                }}>
+                  <Text style={{ fontFamily: font.extra, fontSize: kx.s(30), color: busy ? colors.busy : colors.ink, letterSpacing: -0.6 }}>
+                    {waiting ? waitText(wait) : 'No Wait'}
+                  </Text>
+                  <Text style={{ fontFamily: font.bold, fontSize: kx.s(16), color: colors.muted }}>
+                    {waiting ? `${waiting} Waiting` : 'No One Waiting'}
+                  </Text>
+                </View>
+              </TouchableOpacity>
+            );
+          })}
+        </View>
+      ) : (
       <View style={{ gap: 12 }}>
         {services.map(s => {
           const wait = waitFor(s);
@@ -537,13 +787,16 @@ function ChooseService({ services, onPick, onBack, kx, total = 3 }: {
           );
         })}
       </View>
+      )}
     </Frame>
   );
 }
 
-function Confirm({ svc, onBack, onNext, kx, total = 3 }: {
+function Confirm({ svc, onBack, onNext, kx, total = 3, sector }: {
   svc: ServiceSummary; onBack: () => void; onNext: () => void; kx: KioskScale; total?: number;
+  sector?: string | null;
 }) {
+  const words = placeWords(sector);
   const SMS_READY = useContext(SmsReady);
   const wait = waitFor(svc);
   const waiting = num(svc.waiting_count);
@@ -552,8 +805,8 @@ function Confirm({ svc, onBack, onNext, kx, total = 3 }: {
 
   const Row = ({ icon, children }: { icon: keyof typeof Ionicons.glyphMap; children: React.ReactNode }) => (
     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 13 }}>
-      <Ionicons name={icon} size={22} color={colors.accent} />
-      <Text style={{ flex: 1, fontFamily: font.semibold, fontSize: kx.wide ? kx.s(17) : 14.5, color: colors.ink, lineHeight: 24 }}>
+      <Ionicons name={icon} size={kx.wide ? kx.s(26) : 22} color={colors.accent} />
+      <Text style={{ flex: 1, fontFamily: font.semibold, fontSize: kx.wide ? kx.s(20) : 14.5, color: colors.ink, lineHeight: kx.wide ? kx.s(28) : 24 }}>
         {children}
       </Text>
     </View>
@@ -567,34 +820,43 @@ function Confirm({ svc, onBack, onNext, kx, total = 3 }: {
       sub="Here's what the line looks like right now."
       onBack={onBack}
       primary={{ label: 'Join This Line', onPress: onNext }}
+      center
     >
-      <View style={{ flexDirection: kx.wide ? 'row' : 'column', gap: 18, alignItems: 'stretch' }}>
+      <View style={{ flexDirection: kx.wide && !kx.portrait ? 'row' : 'column', gap: kx.wide ? kx.s(20) : 18, alignItems: 'stretch' }}>
         <View style={{
-          backgroundColor: colors.dark, borderRadius: 24, padding: kx.wide ? kx.s(34) : 24,
-          alignItems: 'center', justifyContent: 'center', minWidth: kx.wide ? kx.s(260) : undefined,
+          backgroundColor: colors.dark, borderRadius: kx.wide ? kx.s(30) : 24, padding: kx.wide ? kx.s(40) : 24,
+          alignItems: 'center', justifyContent: 'center', minWidth: kx.wide && !kx.portrait ? kx.s(260) : undefined,
           ...shadow.hero,
         }}>
           <Text style={{ fontFamily: font.extra, fontSize: kx.wide ? kx.s(84) : 58, color: '#fff', letterSpacing: -2.4 }}>
-            {wait}<Text style={{ fontSize: kx.wide ? kx.s(28) : 20, color: 'rgba(255,255,255,.6)' }}> min</Text>
+            {!waiting
+              ? 'No Wait'
+              : wait < 60
+                ? <>{wait}<Text style={{ fontSize: kx.wide ? kx.s(28) : 20, color: 'rgba(255,255,255,.6)' }}> min</Text></>
+                : waitText(wait)}
           </Text>
           <Text style={{ fontFamily: font.bold, fontSize: 12.5, color: 'rgba(255,255,255,.6)', letterSpacing: 1.4, marginTop: 8 }}>
-            ESTIMATED WAIT
+            {waiting ? 'ESTIMATED WAIT' : 'YOU ARE NEXT'}
           </Text>
         </View>
 
         <View style={{
-          flex: 1, gap: 16, backgroundColor: colors.surface, borderRadius: 24,
-          borderWidth: 1, borderColor: colors.border, padding: kx.wide ? kx.s(28) : 20, justifyContent: 'center',
+          flex: kx.wide && !kx.portrait ? 1 : undefined, gap: kx.wide ? kx.s(20) : 16, backgroundColor: colors.surface, borderRadius: kx.wide ? kx.s(30) : 24,
+          borderWidth: 1, borderColor: colors.border, padding: kx.wide ? kx.s(32) : 20, justifyContent: 'center',
         }}>
           <Row icon="people-outline">
-            <Text style={{ fontFamily: font.extra }}>{waiting} {waiting === 1 ? 'person' : 'people'}</Text> ahead of you
+            {waiting
+              ? <><Text style={{ fontFamily: font.extra }}>{waiting} {waiting === 1 ? 'person' : 'people'}</Text> ahead of you</>
+              : <><Text style={{ fontFamily: font.extra }}>Nobody</Text> ahead of you</>}
           </Row>
-          <Row icon="time-outline">
-            Seen at about <Text style={{ fontFamily: font.extra }}>{seenBy.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}</Text>
-          </Row>
+          {!!waiting && (
+            <Row icon="time-outline">
+              Seen at about <Text style={{ fontFamily: font.extra }}>{seenBy.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}</Text>
+            </Row>
+          )}
           {open > 0 && (
             <Row icon="checkmark-circle-outline">
-              <Text style={{ fontFamily: font.extra }}>{open}</Text> {open === 1 ? 'window is' : 'windows are'} serving this line
+              {words.desksOpenCount(open)} for this line
             </Row>
           )}
           {wait >= BUSY_MINUTES && (
@@ -643,12 +905,12 @@ function Details({
       sub="Your name is called out and shown on the screen when it's your turn."
       onBack={onBack}
       primary={{ label: 'Get My Ticket', onPress: onDone, disabled: !ready, busy }}
-      footNote={!ready ? 'Enter your name, then choose how you want to be told' : undefined}
+      footNote={ready ? undefined : SMS_READY ? 'Enter your name, then choose how you want to be told' : 'Enter your name to get your ticket'}
     >
       <View style={{ gap: 16 }}>
         <View>
-          <Text style={{ fontFamily: font.bold, fontSize: 12.5, color: colors.muted, letterSpacing: 1.2, marginBottom: 8 }}>
-            YOUR NAME
+          <Text style={fieldLabel(kx)}>
+            Your Name
           </Text>
           {/* The web terminal drew its own keyboard because a lobby PC has no
               keyboard at all. An iPad raises the system one, which is bigger,
@@ -670,8 +932,8 @@ function Details({
         {healthcare && (
           <View style={{ flexDirection: kx.wide ? 'row' : 'column', gap: 12 }}>
             <View style={{ flex: kx.wide ? 0.45 : undefined }}>
-              <Text style={{ fontFamily: font.bold, fontSize: 12.5, color: colors.muted, letterSpacing: 1.2, marginBottom: 8 }}>
-                DATE OF BIRTH
+              <Text style={fieldLabel(kx)}>
+                Date Of Birth
               </Text>
               <TextInput
                 value={dob}
@@ -685,8 +947,8 @@ function Details({
               />
             </View>
             <View style={{ flex: 1 }}>
-              <Text style={{ fontFamily: font.bold, fontSize: 12.5, color: colors.muted, letterSpacing: 1.2, marginBottom: 8 }}>
-                REASON FOR YOUR VISIT
+              <Text style={fieldLabel(kx)}>
+                Reason For Your Visit
               </Text>
               <TextInput
                 value={reason}
@@ -702,8 +964,8 @@ function Details({
 
         {SMS_READY && (
         <View>
-          <Text style={{ fontFamily: font.bold, fontSize: 12.5, color: colors.muted, letterSpacing: 1.2, marginBottom: 8 }}>
-            HOW SHOULD WE TELL YOU?
+          <Text style={fieldLabel(kx)}>
+            How Should We Tell You?
           </Text>
           <View style={{ flexDirection: 'row', gap: 12 }}>
             {([
@@ -738,8 +1000,8 @@ function Details({
 
         {notify === 'sms' && (
           <View>
-            <Text style={{ fontFamily: font.bold, fontSize: 12.5, color: colors.muted, letterSpacing: 1.2, marginBottom: 8 }}>
-              MOBILE NUMBER
+            <Text style={fieldLabel(kx)}>
+              Mobile Number
             </Text>
             <TextInput
               value={phone}
@@ -820,7 +1082,6 @@ function CaseNumber({ reference, setReference, surname, setSurname, busy, error,
     backgroundColor: colors.surface, paddingHorizontal: 22,
     fontFamily: font.extra, fontSize: kx.wide ? kx.s(30) : 24, color: colors.ink,
   } as const;
-  const label = { fontFamily: font.bold, fontSize: kx.wide ? kx.s(15) : 13, color: colors.muted, marginBottom: 8 } as const;
   return (
     <Frame
       kx={kx}
@@ -830,7 +1091,7 @@ function CaseNumber({ reference, setReference, surname, setSurname, busy, error,
       onBack={onBack}
       primary={{ label: 'Check In', onPress: onDone, disabled: reference.trim().length < 4 || surname.trim().length < 2, busy }}
     >
-      <Text style={label}>Case Or Ticket Number</Text>
+      <Text style={fieldLabel(kx)}>Case Or Ticket Number</Text>
       <TextInput
         value={reference}
         onChangeText={(t) => setReference(t.slice(0, 40))}
@@ -842,7 +1103,7 @@ function CaseNumber({ reference, setReference, surname, setSurname, busy, error,
         accessibilityLabel="Your case or ticket number"
         style={{ ...field, letterSpacing: 2, textTransform: 'uppercase' }}
       />
-      <Text style={[label, { marginTop: 18 }]}>Your Surname</Text>
+      <Text style={[fieldLabel(kx), { marginTop: 18 }]}>Your Surname</Text>
       <TextInput
         value={surname}
         onChangeText={(t) => setSurname(t.slice(0, 60))}
@@ -864,9 +1125,9 @@ function CaseNumber({ reference, setReference, surname, setSurname, busy, error,
   );
 }
 
-function Ticket({ ticket, serviceName, notify, onDone, kx, court }: {
+function Ticket({ ticket, serviceName, notify, onDone, kx, help, court }: {
   ticket: WalkInTicket; serviceName: string; notify: Notify | null;
-  onDone: () => void; kx: KioskScale;
+  onDone: () => void; kx: KioskScale; help: string;
   /** Set for a hearing in its own courtroom: the courtroom replaces the wait
       estimate. A shared line keeps the line's ticket and wait. */
   court?: CourtInfo | null;
@@ -881,68 +1142,90 @@ function Ticket({ ticket, serviceName, notify, onDone, kx, court }: {
   useEffect(() => { if (left === 0) onDone(); }, [left, onDone]);
 
   const wait = Math.round(num(ticket.estimated_wait_minutes));
+  const big = kx.wide;
+  const upright = big && kx.portrait;
+  const radiusT = big ? kx.s(34) : 26;
+  const notch = big ? kx.s(34) : 24;
 
-  return (
-    <ScrollView contentContainerStyle={{ padding: kx.wide ? kx.s(44) : 22, flexGrow: 1, justifyContent: 'center' }}>
-      <View style={{ flexDirection: kx.wide ? 'row' : 'column', gap: 22, alignItems: 'stretch' }}>
-        <View style={{
-          flex: kx.wide ? kx.s(1) : undefined, backgroundColor: colors.dark, borderRadius: 28,
-          padding: kx.wide ? kx.s(40) : 28, alignItems: 'center', ...shadow.hero,
-        }}>
+  const facts: Array<[string, string]> = [
+    [court ? (court.matters_ahead === 1 ? 'Matter Ahead' : 'Matters Ahead') : 'Place In Line',
+      String(court ? court.matters_ahead : ticket.position)],
+    room ? ['Your Number Today', ticket.ticket_number] : ['Estimated Wait', wait ? waitText(wait) : 'No Wait'],
+    room ? ['Matter', room.reference] : ['Line', serviceName],
+  ];
+
+  /* The ticket itself, drawn as the stub a ticket printer hands out: the
+     number on navy, a torn edge, then the three facts the person needs. */
+  const stub = (
+    <View style={{ borderRadius: radiusT, ...shadow.hero, flex: big && !upright ? 1 : undefined }}>
+      <View style={{ borderRadius: radiusT, overflow: 'hidden', backgroundColor: colors.surface }}>
+        <View style={{ backgroundColor: colors.dark, alignItems: 'center', paddingTop: big ? kx.s(40) : 28, paddingBottom: big ? kx.s(34) : 24, paddingHorizontal: big ? kx.s(36) : 22 }}>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-            <Ionicons name="checkmark-circle" size={26} color={colors.accent} />
-            <Text style={{ fontFamily: font.extra, fontSize: kx.wide ? kx.s(19) : 16, color: '#fff' }}>
+            <Ionicons name="checkmark-circle" size={big ? kx.s(30) : 24} color={colors.accentOnDark} />
+            <Text style={{ fontFamily: font.extra, fontSize: big ? kx.s(23) : 16, color: '#fff' }}>
               {court ? "You're Checked In" : "You're In The Line"}
             </Text>
           </View>
-
           <Text numberOfLines={1} adjustsFontSizeToFit style={{
-            fontFamily: font.extra, fontSize: kx.wide ? kx.s(90) : 60, color: '#fff',
-            letterSpacing: -2.6, marginTop: 18, alignSelf: 'stretch', textAlign: 'center',
+            fontFamily: font.extra, fontSize: big ? kx.s(upright ? 150 : 96) : 64, color: '#fff',
+            letterSpacing: -3, marginTop: big ? kx.s(14) : 12, alignSelf: 'stretch', textAlign: 'center',
           }}>
             {room ? room.room : ticket.ticket_number}
           </Text>
           {room ? (
-            <Text style={{ fontFamily: font.bold, fontSize: kx.wide ? kx.s(20) : 16, color: 'rgba(255,255,255,.72)', marginTop: 6, textAlign: 'center' }}>
+            <Text style={{ fontFamily: font.bold, fontSize: big ? kx.s(22) : 16, color: 'rgba(255,255,255,.72)', marginTop: 4, textAlign: 'center' }}>
               {room.where.replace(`${room.room}, `, '')}
             </Text>
-          ) : null}
-          {!court && !!ticket.guest_name && (
-            <Text style={{ fontFamily: font.bold, fontSize: kx.wide ? kx.s(22) : 17, color: 'rgba(255,255,255,.72)', marginTop: 6 }}>
+          ) : !court && !!ticket.guest_name ? (
+            <Text style={{ fontFamily: font.bold, fontSize: big ? kx.s(24) : 17, color: 'rgba(255,255,255,.72)', marginTop: 4 }}>
               {ticket.guest_name}
             </Text>
-          )}
-
-          <View style={{ flexDirection: 'row', gap: kx.wide ? kx.s(54) : 34, marginTop: 26 }}>
-            <View style={{ alignItems: 'center' }}>
-              <Text style={{ fontFamily: font.extra, fontSize: kx.wide ? kx.s(34) : 26, color: '#fff' }}>
-                {court ? court.matters_ahead : ticket.position}
-              </Text>
-              <Text style={{ fontFamily: font.semibold, fontSize: 12.5, color: 'rgba(255,255,255,.55)', marginTop: 3 }}>
-                {court ? (court.matters_ahead === 1 ? 'Matter Ahead' : 'Matters Ahead') : 'Place In Line'}
-              </Text>
-            </View>
-            <View style={{ alignItems: 'center' }}>
-              <Text style={{ fontFamily: font.extra, fontSize: kx.wide ? kx.s(34) : 26, color: '#fff' }}>
-                {room ? ticket.ticket_number : `~${wait} min`}
-              </Text>
-              <Text style={{ fontFamily: font.semibold, fontSize: 12.5, color: 'rgba(255,255,255,.55)', marginTop: 3 }}>
-                {room ? 'Your Number Today' : 'Estimated Wait'}
-              </Text>
-            </View>
-          </View>
-
-          <Text style={{ fontFamily: font.semibold, fontSize: 13.5, color: 'rgba(255,255,255,.55)', marginTop: 22 }}>
-            {serviceName}
-          </Text>
+          ) : null}
         </View>
 
-        <View style={{ flex: kx.wide ? kx.s(1) : undefined, justifyContent: 'center', gap: 16 }}>
-          {ticket.triage_flag === 'possibly_urgent' && <UrgentNotice large={kx.wide} atHospital />}
-          <Text style={{ fontFamily: font.extra, fontSize: kx.wide ? kx.s(32) : 24, color: colors.ink, letterSpacing: -0.6 }}>
+        <View style={{ height: notch, justifyContent: 'center' }}>
+          <View style={{ position: 'absolute', left: -notch / 2, width: notch, height: notch, borderRadius: notch / 2, backgroundColor: colors.bg }} />
+          <View style={{ position: 'absolute', right: -notch / 2, width: notch, height: notch, borderRadius: notch / 2, backgroundColor: colors.bg }} />
+          <View style={{ flexDirection: 'row', gap: 7, marginHorizontal: notch }}>
+            {Array.from({ length: 28 }, (_, i) => (
+              <View key={i} style={{ flex: 1, height: 2, borderRadius: 1, backgroundColor: colors.border }} />
+            ))}
+          </View>
+        </View>
+
+        <View style={{ flexDirection: 'row', paddingHorizontal: big ? kx.s(26) : 14, paddingBottom: big ? kx.s(30) : 20, paddingTop: big ? kx.s(8) : 4 }}>
+          {facts.map(([label, value], i) => (
+            <View key={label} style={{
+              flex: 1, alignItems: 'center', paddingHorizontal: 6,
+              borderLeftWidth: i ? 1 : 0, borderLeftColor: colors.borderSoft,
+            }}>
+              <Text numberOfLines={1} adjustsFontSizeToFit style={{ fontFamily: font.extra, fontSize: big ? kx.s(30) : 20, color: colors.ink, letterSpacing: -0.5 }}>
+                {value}
+              </Text>
+              <Text style={{ fontFamily: font.bold, fontSize: big ? kx.s(14.5) : 11.5, color: colors.muted, marginTop: 4, textAlign: 'center' }}>
+                {label}
+              </Text>
+            </View>
+          ))}
+        </View>
+      </View>
+    </View>
+  );
+
+  return (
+    <ScrollView contentContainerStyle={{ padding: big ? kx.s(48) : 22, flexGrow: 1, justifyContent: 'center' }}>
+      <View style={{
+        flexDirection: big && !upright ? 'row' : 'column', gap: big ? kx.s(32) : 22, alignItems: 'stretch',
+        width: '100%', maxWidth: upright ? kx.s(760) : undefined, alignSelf: 'center',
+      }}>
+        {stub}
+
+        <View style={{ flex: big && !upright ? 1 : undefined, justifyContent: 'center', gap: big ? kx.s(18) : 16 }}>
+          {ticket.triage_flag === 'possibly_urgent' && <UrgentNotice large={big} atHospital />}
+          <Text style={{ fontFamily: font.extra, fontSize: big ? kx.s(38) : 24, color: colors.ink, letterSpacing: -0.8, textAlign: upright ? 'center' : 'left' }}>
             {room ? `Go To ${room.room} Now` : 'Keep This Number'}
           </Text>
-          <Text style={{ fontFamily: font.semibold, fontSize: kx.wide ? kx.s(17) : 14.5, color: colors.muted, lineHeight: 24 }}>
+          <Text style={{ fontFamily: font.semibold, fontSize: big ? kx.s(19) : 14.5, color: colors.muted, lineHeight: big ? kx.s(28) : 24, textAlign: upright ? 'center' : 'left' }}>
             {room
               ? `Wait outside ${room.room}. Matter ${room.reference} is called by its number when the court is ready for it, and shown on the screens.`
               : shared
@@ -954,15 +1237,15 @@ function Ticket({ ticket, serviceName, notify, onDone, kx, court }: {
 
           <View style={{
             flexDirection: 'row', gap: 12, backgroundColor: colors.surfaceAlt,
-            borderRadius: 18, padding: 18, alignItems: 'flex-start',
+            borderRadius: big ? kx.s(22) : 18, padding: big ? kx.s(20) : 18, alignItems: 'flex-start',
           }}>
-            <Ionicons name="time-outline" size={20} color={colors.accent} />
-            <Text style={{ flex: 1, fontFamily: font.semibold, fontSize: 13.5, color: colors.ink, lineHeight: 20 }}>
+            <Ionicons name="time-outline" size={big ? kx.s(22) : 20} color={colors.accent} />
+            <Text style={{ flex: 1, fontFamily: font.semibold, fontSize: big ? kx.s(16.5) : 13.5, color: colors.ink, lineHeight: big ? kx.s(24) : 20 }}>
               {room
                 ? 'If you have to step away, tell the courtroom clerk. A matter that is not answered may be stood down to later in the day.'
                 : shared
-                ? 'If you have to step away, tell the information desk. A number that is not answered when called may be moved to later in the day.'
-                : "If you miss your call, go to the front desk — you won't lose your place straight away."}
+                ? `If you have to step away, tell ${help}. A number that is not answered when called may be moved to later in the day.`
+                : `If you miss your call, tell ${help}. You won't lose your place straight away.`}
             </Text>
           </View>
 
@@ -973,19 +1256,63 @@ function Ticket({ ticket, serviceName, notify, onDone, kx, court }: {
             accessibilityLabel="Done, next person"
             style={{
               flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 10,
-              minHeight: 66, borderRadius: 20, backgroundColor: colors.accent,
+              minHeight: big ? kx.s(78) : 66, borderRadius: big ? kx.s(24) : 20, backgroundColor: colors.accent,
             }}
           >
-            <Ionicons name="refresh" size={20} color={colors.accentInk} />
-            <Text style={{ fontFamily: font.extra, fontSize: 17, color: colors.accentInk }}>Done — Next Person</Text>
+            <Ionicons name="checkmark" size={big ? kx.s(24) : 20} color={colors.accentInk} />
+            <Text style={{ fontFamily: font.extra, fontSize: big ? kx.s(21) : 17, color: colors.accentInk }}>Done — Next Person</Text>
           </TouchableOpacity>
 
-          <Text style={{ fontFamily: font.semibold, fontSize: 13, color: colors.muted, textAlign: 'center' }}>
+          <Text style={{ fontFamily: font.semibold, fontSize: big ? kx.s(15) : 13, color: colors.muted, textAlign: 'center' }}>
             Returning to the start in {left}s
           </Text>
         </View>
       </View>
     </ScrollView>
+  );
+}
+
+/** Shown after IDLE_ASK seconds untouched. Any touch keeps the person's place. */
+function StillThere({ left, kx, onStay, onLeave }: {
+  left: number; kx: KioskScale; onStay: () => void; onLeave: () => void;
+}) {
+  const big = kx.wide;
+  return (
+    <View style={{
+      position: 'absolute', top: 0, left: 0, right: 0, bottom: 0,
+      backgroundColor: 'rgba(12,24,38,0.55)', alignItems: 'center', justifyContent: 'center', padding: 28,
+    }}>
+      <View style={{
+        width: '100%', maxWidth: big ? kx.s(560) : 420, backgroundColor: colors.surface,
+        borderRadius: big ? kx.s(32) : 24, padding: big ? kx.s(40) : 26, alignItems: 'center', ...shadow.hero,
+      }}>
+        <Text style={{ fontFamily: font.extra, fontSize: big ? kx.s(40) : 26, color: colors.ink, letterSpacing: -0.8 }}>
+          Still There?
+        </Text>
+        <Text style={{ fontFamily: font.semibold, fontSize: big ? kx.s(19) : 15, color: colors.muted, textAlign: 'center', marginTop: 10, lineHeight: big ? kx.s(28) : 22 }}>
+          This screen starts over in {left} seconds, so the next person does not see your details.
+        </Text>
+        <TouchableOpacity
+          onPress={onStay}
+          accessibilityRole="button"
+          accessibilityLabel="I'm still here"
+          style={{
+            marginTop: big ? kx.s(28) : 20, alignSelf: 'stretch', minHeight: big ? kx.s(74) : 60,
+            borderRadius: big ? kx.s(22) : 18, backgroundColor: colors.accent, alignItems: 'center', justifyContent: 'center',
+          }}
+        >
+          <Text style={{ fontFamily: font.extra, fontSize: big ? kx.s(21) : 16, color: colors.accentInk }}>I'm Still Here</Text>
+        </TouchableOpacity>
+        <TouchableOpacity
+          onPress={onLeave}
+          accessibilityRole="button"
+          accessibilityLabel="Start over now"
+          style={{ marginTop: 12, minHeight: big ? kx.s(56) : 48, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 20 }}
+        >
+          <Text style={{ fontFamily: font.extra, fontSize: big ? kx.s(17) : 14, color: colors.accent }}>Start Over Now</Text>
+        </TouchableOpacity>
+      </View>
+    </View>
   );
 }
 
@@ -1026,6 +1353,7 @@ export default function KioskScreen() {
   const [answers, setAnswers] = useState<TriageAnswers>({});
   const healthcare = actor?.terms?.sector === 'healthcare';
   const courtHouse = actor?.terms?.sector === 'judiciary';
+  const help = placeWords(actor?.terms?.sector).helpDesk;
   const [caseRef, setCaseRef] = useState('');
   const [surname, setSurname] = useState('');
 
@@ -1089,7 +1417,7 @@ export default function KioskScreen() {
     },
     onError: (caught: unknown) => {
       haptics.error();
-      setError(caught instanceof Error ? caught.message : 'Could not check you in. See the front desk.');
+      setError(caught instanceof Error ? caught.message : `Could not check you in. Please see ${help}.`);
     },
   });
 
@@ -1115,6 +1443,20 @@ export default function KioskScreen() {
     },
   });
 
+  /* Nobody at the kiosk: a half-typed name or case number must not wait on the
+     screen for the next person. Touches and typing count as somebody there;
+     the welcome screen and the ticket (which resets itself) are exempt. */
+  const lastTouch = useRef(Date.now());
+  const [idleFor, setIdleFor] = useState(0);
+  const touched = useCallback(() => { lastTouch.current = Date.now(); setIdleFor(0); }, []);
+  const watching = step !== 'welcome' && step !== 'ticket';
+  useEffect(() => { touched(); }, [step, name, phone, dob, reason, answers, bookingCode, caseRef, surname, touched]);
+  useInterval(() => {
+    const idle = Math.floor((Date.now() - lastTouch.current) / 1000);
+    if (idle >= IDLE_RESET) { reset(); touched(); } else setIdleFor(idle);
+  }, watching ? 1000 : null);
+  const idleLeft = watching && idleFor >= IDLE_ASK ? IDLE_RESET - idleFor : null;
+
   /* Asked again every few minutes, so turning texts on or off reaches the kiosk. */
   const smsStatus = useQuery({
     queryKey: ['sms-status', actor?.branchId],
@@ -1134,20 +1476,25 @@ export default function KioskScreen() {
   const org = actor.businessName || 'Welcome';
   const branch = actor.branchName || '';
 
+  if (step === 'welcome') {
+    return (
+      <Welcome org={org} branch={branch} kx={kx} services={services} court={courtHouse}
+        onStart={() => { haptics.select(); setStep('choose'); }} />
+    );
+  }
+
   return (
     <SmsReady.Provider value={Boolean(smsStatus.data?.branch)}>
     <KeyboardAvoidingView
       behavior={Platform.OS === 'ios' ? 'padding' : undefined}
       style={{ flex: 1, backgroundColor: colors.bg, paddingTop: topPad }}
+      onStartShouldSetResponderCapture={() => { touched(); return false; }}
     >
-      <Chrome step={step} org={org} branch={branch} onHome={reset} withTriage={hasTriage} />
-
-      {step === 'welcome' && (
-        <Welcome org={org} branch={branch} kx={kx} onStart={() => setStep('choose')} />
-      )}
+      <StatusBar style="dark" />
+      <Chrome step={step} org={org} branch={branch} onHome={reset} withTriage={hasTriage} kx={kx} />
 
       {step === 'choose' && (
-        <Choose kx={kx} onBack={reset} court={courtHouse}
+        <Choose kx={kx} onBack={reset} court={courtHouse} help={help}
           onBooking={() => { setError(''); setStep(courtHouse ? 'case' : 'booking'); }}
           onJoin={() => setStep('service')} />
       )}
@@ -1165,8 +1512,10 @@ export default function KioskScreen() {
           </View>
         ) : (
           <ChooseService
+            help={help}
             total={healthcare ? 4 : 3}
-            services={services}
+            services={walkInServices(services, courtHouse)}
+            court={courtHouse}
             kx={kx}
             onBack={() => setStep('choose')}
             onPick={(id) => { setServiceId(id); setStep('confirm'); }}
@@ -1175,7 +1524,7 @@ export default function KioskScreen() {
       )}
 
       {step === 'confirm' && selected && (
-        <Confirm svc={selected} kx={kx} total={hasTriage ? 4 : 3} onBack={() => setStep('service')}
+        <Confirm svc={selected} kx={kx} total={hasTriage ? 4 : 3} sector={actor.terms?.sector} onBack={() => setStep('service')}
           onNext={() => setStep(hasTriage ? 'triage' : 'details')} />
       )}
 
@@ -1232,8 +1581,13 @@ export default function KioskScreen() {
           serviceName={issued.serviceName}
           notify={notify}
           kx={kx}
+          help={help}
           onDone={reset}
         />
+      )}
+
+      {idleLeft !== null && (
+        <StillThere left={idleLeft} kx={kx} onStay={touched} onLeave={reset} />
       )}
     </KeyboardAvoidingView>
     </SmsReady.Provider>

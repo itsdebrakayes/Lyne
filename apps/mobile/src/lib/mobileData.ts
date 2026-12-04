@@ -139,6 +139,13 @@ export interface SavedBusiness {
   saved_at: string;
 }
 
+/** The lines a person can walk up and join. At a court a courtroom with
+ *  sittings takes its matters from the published list, so it is reached by
+ *  case number, never picked as a walk-in line. */
+export function walkInServices(services: ServiceSummary[], court: boolean): ServiceSummary[] {
+  return court ? services.filter((s) => !Number(s.listed_only)) : services;
+}
+
 export function queueStatus(waitMinutes: number): QueueStatus {
   if (waitMinutes >= 40) return 'busy';
   if (waitMinutes >= 15) return 'moderate';

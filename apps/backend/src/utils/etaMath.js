@@ -39,4 +39,23 @@ function projectedWaitMinutes({ ahead, perServiceMinutes, counters }) {
   return Math.round((inLine / lanes) * perPerson);
 }
 
-module.exports = { projectedWaitMinutes, MIN_SERVICE_MINUTES };
+/**
+ * Today's minutes per person at one service in one branch, as an SQL
+ * expression: the figure the live screens project with (the branch list, the
+ * join screen, the board). A new ticket's first estimate uses it too, so the
+ * number on the ticket is the number the person then sees on every screen.
+ * `service`, `branch` and `base` are SQL expressions for the service id, the
+ * branch id and the service's own typical minutes.
+ */
+function serviceMinutesTodaySql(service, branch, base) {
+  return `COALESCE((
+    SELECT AVG(TIMESTAMPDIFF(MINUTE, COALESCE(qt.started_serving_at, qt.called_at, qt.joined_at), qt.completed_at))
+      FROM queue_tickets qt
+      JOIN queues qm ON qm.id = qt.queue_id
+     WHERE qm.service_id = ${service} AND qm.branch_id = ${branch}
+       AND qm.queue_date = CURDATE()
+       AND qt.status = 'served' AND qt.completed_at IS NOT NULL
+  ), ${base})`;
+}
+
+module.exports = { projectedWaitMinutes, serviceMinutesTodaySql, MIN_SERVICE_MINUTES };

@@ -42,6 +42,10 @@ When you add a feature, add its row. When a fix touches a row, re-walk it.
 | Kiosk header | Always visible | Lyne mark and a live clock ticking each second; no organisation name until the kiosk reads its branch from the API |
 | Reset for next person | Ticket screen countdown | Returns to the start screen once at zero, exactly once |
 | Court check-in | Kiosk at a court → Touch To Begin → I Have A Case Or Ticket Number → case number + surname | Ticket names the courtroom in large type, where it is, matters ahead and "Go To Court No. 9 Now" |
+| Start screen | Kiosk idle | Full-screen navy "Check In Here", a pulsing touch mark, "Touch The Screen To Begin", each line's waiting count and wait, "Powered by Lyne"; a touch anywhere opens What Brings You In Today? |
+| Upright layout | Kiosk iPad in portrait (a floor stand) | The choices and the service tiles stack top to bottom and fill the screen; buttons sit at the bottom within reach |
+| Wait on the ticket | Check in to a shared line (Traffic Court) | The ticket's Estimated Wait matches the line's "About N min" on the start screen (it said 4 h 28 min against 22 min before 4 Dec 2026) |
+| Still There? | Leave a half-finished check-in untouched | "Still There?" at 60 s with a countdown; I'm Still Here keeps the details; at 80 s it starts over with the fields empty |
 
 ## Admin desktop (`apps/admin-desktop`, Electron, Mac universal + Windows)
 

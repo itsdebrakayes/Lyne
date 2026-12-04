@@ -143,6 +143,7 @@ Expo / React Native. Bundle id and package are both **`com.lyne.mobile`**, URL s
 - **Rate Lyne** in Settings > Support: the store's own rating sheet, or the store page.
 - The Notifications screen says when notifications are off and opens the phone's Settings.
 - Free in version 1; the premium screens exist but `PAYMENTS_ENABLED` is false and everyone has every feature.
+- **Kiosk** (`screens/kiosk/KioskScreen.tsx`, signed in as a `kiosk_clerk`): the entrance iPad, laid out as a freestanding self-service kiosk. It waits on a full-screen navy **Check In Here / Touch The Screen To Begin** page that shows each line's waiting count and wait right now. A touch anywhere opens the choices (stacked top to bottom when the screen stands upright, side by side on its side), and the check-in ends on a ticket stub (number or courtroom, matters or people ahead, estimated wait) that returns to the start by itself. A header with a step bar and **Start Over** is on every step. Nobody touching a half-finished check-in for 60 seconds brings up **Still There?**; at 80 seconds it starts over, so the next person never sees the last one's details. Sizes scale with the screen (`useKioskScale` in `lib/stage.ts`).
 
 Builds are made with EAS ([§17](#17-mobile-releases-app-store-and-google-play)).
 
@@ -222,7 +223,7 @@ The public marketing site: product information, the organisation quote estimator
 
 - **Auth split.** Supabase handles sign-up, sign-in, password reset and email confirmation. The API verifies the Supabase JWT on every protected request, then looks up the matching MySQL user or staff record and its role.
 - **Tenancy.** Every organisation is a `businesses` row. Each staff route checks business, branch, queue and ticket ownership (`middleware/tenantAccess.js`). A large organisation can also be given its own deployment and database; the tenant checks are a second line of defence, not the only one.
-- **One wait formula.** The wait a customer sees is `people ahead ÷ open counters × minutes per person` (`utils/etaMath.js`), refined by the wait model where there is history. The same number appears on every screen.
+- **One wait formula.** The wait a customer sees is `people ahead ÷ open counters × minutes per person` (`utils/etaMath.js`), where minutes per person is today's average service time for that service at that branch, or the service's base time before anyone is served (`serviceMinutesTodaySql`). A ticket's estimate when it is issued (`utils/ticketSlot.js`) uses the same formula, so the kiosk ticket and the line's figure on the start screen agree. The wait model refines it later where there is history. The same number appears on every screen.
 
 ---
 

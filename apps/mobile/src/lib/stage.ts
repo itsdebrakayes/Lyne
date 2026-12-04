@@ -124,6 +124,9 @@ export function useKioskScale() {
   const scale = Math.max(0.85, Math.min(1.5, short / 800));
   return {
     wide: width >= 700,
+    /** Standing upright: a floor kiosk, or an iPad in a portrait stand. Choices
+        stack top to bottom instead of sitting side by side. */
+    portrait: height >= width,
     scale,
     /** Scale a size that was tuned for the baseline tablet. */
     s: (n: number) => Math.round(n * scale),
