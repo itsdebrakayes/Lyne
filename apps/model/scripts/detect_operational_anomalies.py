@@ -13,6 +13,14 @@ morning — not three months later in a quarterly review.
 
 Outputs `operational_anomalies` insight per business (recent, ranked by severity).
 
+Each anomaly is a set of facts: `metric_key` (avg_wait, avg_service,
+no_show_rate, volume, completion_rate), `value`, `expected`, `date`, `z_score`,
+`severity` and `branch_name`. The admin writes the title and sentence from those
+facts in the organisation's own words (apps/admin-desktop/src/dashboard/
+anomalyWords.ts), so a court reads "Did Not Attend" where a tax office reads
+"No-Show". `title`, `message`, `sigma_label` and `metric` are the government
+English that admin builds released before 4 Dec 2026 print as they come.
+
 Usage:
     python scripts/detect_operational_anomalies.py [--write-db]
 """
@@ -192,17 +200,19 @@ def build_insights(df):
                         continue
                     if bad_dir == "lower" and a["z_score"] > 0:
                         continue
+                    value = round(a["value"], 1)
                     anomalies.append({
                         "branch_id": branch_id,
                         "branch_name": branch_name,
+                        "metric_key": col,
                         "metric": label,
                         "date": a["date"],
-                        "value": round(a["value"], 1),
+                        "value": value,
                         "expected": a["expected"],
                         "z_score": a["z_score"],
                         "severity": a["severity"],
                         "message": plain_message(branch_name, label, col,
-                                                 a["value"], a["expected"], a["date"]),
+                                                 value, a["expected"], a["date"]),
                         "title": headline(branch_name, label, a["z_score"]),
                         # How far from normal, in the branch's own history — the
                         # deck says "2.3 sigma above your normal Tuesday" and it

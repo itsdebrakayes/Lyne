@@ -9,6 +9,7 @@
 import type { ExecTabData } from './ExecTabsQX';
 import { num, titleCase, insightData } from '../insights';
 import { GOVERNMENT_TERMS, lower, type SectorTerms } from '@/hooks/useSectorTerms';
+import { anomalyWords } from '../anomalyWords';
 
 const CODE = (name: string) => (titleCase(name) || '')
   .replace(/^Kingston — /, '')
@@ -227,20 +228,21 @@ export function buildExecData(i: ExecLiveInput): ExecTabData {
   const anomalies = insightData(i.preds, 'operational_anomalies');
   const movers = (Array.isArray(anomalies?.anomalies) ? anomalies.anomalies : [])
     .slice(0, 4)
-    .map((x: any) => ({
-      /* The model writes a title now. titleCase is left off it deliberately —
-         it arrives already cased as a sentence ("Cross Roads: Wait Time Is
-         Higher Than Usual"), and running it through titleCase again mangles
-         the hyphenates. Only the fallback needs casing. */
-      name: String(x.title || titleCase(String(x.branch_name || 'Change'))),
-      /* The sigma is what makes the claim checkable — "unusual" on its own is
-         an assertion, "2.3 sigma from this branch's normal" is a measurement
-         somebody can argue with. */
-      detail: [String(x.message || ''), String(x.sigma_label || '')].filter(Boolean).join(' '),
-      dir: (x.direction === 'better' ? 'good' : 'bad') as 'good' | 'bad',
-      arrow: (x.direction === 'better' ? 'down' : 'up') as 'up' | 'down',
-      delta: String(x.delta_label || ''),
-    }));
+    .map((x: any) => {
+      const said = anomalyWords(x, words);
+      return {
+        name: said.title,
+        /* The sigma is what makes the claim checkable — "unusual" on its own is
+           an assertion, "2.3 sigma from this branch's normal" is a measurement
+           somebody can argue with. */
+        detail: [said.sentence, said.sigma].filter(Boolean).join(' '),
+        /* The model reports a measure only when it moved the way that needs
+           looking at; the arrow says which way that was. */
+        dir: 'bad' as const,
+        arrow: said.arrow,
+        delta: '',
+      };
+    });
 
   /* ── weekday shape, from the same daily rows ── */
   const DOW_LABELS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];

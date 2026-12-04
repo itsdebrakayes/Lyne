@@ -3,6 +3,9 @@
  * Manager and Executive dashboards. The predictive_results rows arrive via the
  * shared useDashboardData() hook; these helpers pull the chartable pieces out.
  */
+import { lower, type SectorTerms } from '@/hooks/useSectorTerms';
+import { anomalyWords } from './anomalyWords';
+
 export type Pred = { insight_type: string; insight_data?: unknown; branch_name?: string; generated_at?: string };
 
 // One notifications-bell item. `id` is a STABLE signature of the underlying
@@ -80,13 +83,15 @@ export function deriveOpsAlerts(
   preds: Pred[],
   productivity: { slowdowns?: any[]; idle?: any[] } | null,
   opts: {
+    /** The organisation's words, so a court's bell says "this court" and "appearances". */
+    terms: SectorTerms;
     opsTab?: string; targetsTab?: string; max?: number;
     /** The reader's own "Alerts To Me" preferences (Settings tab). Absent means
      *  "no preference saved" — show everything, which is what this did before
      *  the preferences existed. `idleAfterMinutes: null` is a real choice
      *  ("never"), so it must be distinguished from undefined. */
     prefs?: { idleAfterMinutes?: number | null; lineOverTarget?: 'on' | 'off' };
-  } = {},
+  },
 ): AlertItem[] {
   const opsTab = opts.opsTab ?? 'overview';
   const targetsTab = opts.targetsTab ?? 'targets';
@@ -121,11 +126,12 @@ export function deriveOpsAlerts(
   // 3) Chronic operational anomalies (per branch, from the worker).
   const anom = insightData(preds, 'operational_anomalies');
   for (const a of (Array.isArray(anom?.anomalies) ? anom.anomalies : []).slice(0, 6)) {
+    const said = anomalyWords(a, opts.terms);
     alerts.push({
-      id: `anom:${a.branch_name}:${a.metric}:${a.date}`,
+      id: `anom:${a.branch_name}:${a.metric_key || a.metric}:${a.date}`,
       tone: a.severity === 'critical' ? 'crit' : 'warn',
-      title: `${a.branch_name}: ${a.metric} unusual`,
-      body: a.message || `${a.metric} broke from this branch's norm.`,
+      title: `${a.branch_name}: ${lower(said.label)} unusual`,
+      body: said.sentence || `${said.label} broke from this ${lower(opts.terms.location.one)}'s norm.`,
       tab: opsTab,
     });
   }

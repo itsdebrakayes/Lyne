@@ -379,9 +379,9 @@ The model worker (`apps/model/scripts/live_worker.py`) runs these on boot and ev
 | Staffing | `recommend_staffing.py` | Erlang-C queueing (not ML): how many counters keep the wait under a target |
 | No-show risk | `predict_no_show.py` | Gradient boosting classifier, with SHAP reasons per prediction |
 | Target attainment | `forecast_targets.py` | Trend projection |
-| Anomalies | `detect_operational_anomalies.py` | z-score against the normal for that day and hour |
+| Anomalies | `detect_operational_anomalies.py` | z-score of each branch's daily figures against its own last 120 days |
 
-Each writes to `predictive_results` with freshness metadata the dashboards show. The admin "Update now" button triggers a run. Predictions can be switched off platform-wide, per organisation and per user (migration 030). No persisted model artifacts or drift monitoring yet; real accuracy needs real organisations' history.
+Each writes to `predictive_results` with freshness metadata the dashboards show. The anomaly insight carries facts, not finished sentences: each anomaly has a `metric_key` (`avg_wait`, `avg_service`, `no_show_rate`, `volume`, `completion_rate`), `value`, `expected`, `date`, `z_score`, `severity` and `branch_name`, and the admin words it in the organisation's vocabulary in one place, `apps/admin-desktop/src/dashboard/anomalyWords.ts` (the Trends tab's Why It Moved, the bell and the Overview's Needs Attention all use it). Government wording is what the model itself wrote before; its `title`, `message` and `sigma_label` are still sent for admin builds released before 4 Dec 2026. The admin "Update now" button triggers a run. Predictions can be switched off platform-wide, per organisation and per user (migration 030). No persisted model artifacts or drift monitoring yet; real accuracy needs real organisations' history.
 
 ---
 

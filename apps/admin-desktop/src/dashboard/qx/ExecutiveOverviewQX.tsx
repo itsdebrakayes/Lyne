@@ -13,6 +13,8 @@ import {
   IconBtn, Status, Focus, Note, Heatmap, Chip, Select, RefreshIcon, avatarStyle, initials,
 } from '@/design/ui';
 import { num, fmtN, titleCase, insightData } from '../insights';
+import { anomalyWords } from '../anomalyWords';
+import { useSectorTerms } from '@/hooks/useSectorTerms';
 import { DateWindow, labelFor, previousWindow, shiftDays } from '../dateWindow';
 
 const BRANCH_GRID = 'minmax(0,2.2fr) minmax(0,1.2fr) 84px 96px 96px';
@@ -64,6 +66,7 @@ export type ExecOverviewData = {
 export function ExecutiveOverviewQX(d: ExecOverviewData) {
   // Branch scope for the chart — "all" plus every branch we have a score for.
   const [scope, setScope] = useState('all');
+  const terms = useSectorTerms();
   const {
     win,
     summary, rawSummary, week, served, completed, noShows, avgWait, target, managers, branches,
@@ -150,6 +153,7 @@ export function ExecutiveOverviewQX(d: ExecOverviewData) {
 
   const anomalies = insightData(preds, 'operational_anomalies');
   const worstAnomaly = (Array.isArray(anomalies?.anomalies) ? anomalies.anomalies : [])[0];
+  const worstSaid = worstAnomaly ? anomalyWords(worstAnomaly, terms) : null;
 
   const health = useMemo(() => {
     const waitScore = Math.max(0, Math.min(1, targetWait / Math.max(1, avgWait)));
@@ -242,9 +246,9 @@ export function ExecutiveOverviewQX(d: ExecOverviewData) {
                 title={titleCase(`${branchRows[0]?.name || 'A branch'} Needs The Most Help`)}
                 body={`${branchRows[0]?.waiting ?? 0} waiting, ${branchRows[0]?.wait ?? 0} min average.`} />
             ) : null}
-            {worstAnomaly ? (
-              <Note icon={Clock} tone="warn" title={titleCase(`${worstAnomaly.branch_name}: ${worstAnomaly.metric} Is Unusual`)}
-                body={worstAnomaly.message} />
+            {worstSaid ? (
+              <Note icon={Clock} tone="warn" title={titleCase(`${worstAnomaly.branch_name}: ${worstSaid.label} Is Unusual`)}
+                body={worstSaid.sentence} />
             ) : null}
             {!totalWaiting && !worstAnomaly ? <div className="qx-empty">Nothing needs attention right now.</div> : null}
           </div>

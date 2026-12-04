@@ -112,7 +112,8 @@ export default function ExecutiveDashboard() {
   const [asking, setAsking] = useState(false);
   const org = d.admin?.staffRecord.business_name || 'Your Business';
   const preds = d.predictions as any[];
-  const alerts = useMemo(() => deriveOpsAlerts(preds, d.productivity), [preds, d.productivity]);
+  const terms = useSectorTerms();
+  const alerts = useMemo(() => deriveOpsAlerts(preds, d.productivity, { terms }), [preds, d.productivity, terms]);
 
   const summary = useMemo(() => dailyRollup(d.summary), [d.summary]);
   // The period pills drive the reporting window for real — every headline number
@@ -295,7 +296,6 @@ export default function ExecutiveDashboard() {
   const windowRows = useMemo(() => rowsIn(summary, win), [summary, win]);
   const prevRows = useMemo(() => rowsIn(summary, prevWin), [summary, prevWin]);
 
-  const terms = useSectorTerms();
   const liveTabData = useMemo(() => buildExecData({
     summary, windowRows, prevRows,
     rawSummary: d.summary as any[], week, served, completed, noShows, avgWait,
