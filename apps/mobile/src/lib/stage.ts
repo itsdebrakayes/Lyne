@@ -128,6 +128,10 @@ export function useKioskScale() {
         stack top to bottom instead of sitting side by side. */
     portrait: height >= width,
     scale,
+    /** How much longer the long edge is than a 4:3 iPad's, from 1 (an iPad)
+        to 4/3 (a 16:9 floor stand). Lets a picture use height a tall screen
+        has spare, where type is already as wide as the screen allows. */
+    stretch: Math.min(4 / 3, Math.max(1, Math.max(width, height) / short / (4 / 3))),
     /** Scale a size that was tuned for the baseline tablet. */
     s: (n: number) => Math.round(n * scale),
   };
