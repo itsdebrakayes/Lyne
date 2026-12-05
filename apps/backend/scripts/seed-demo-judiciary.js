@@ -11,8 +11,9 @@
  * they came.
  *
  * Builds, relative to TODAY so it can be re-run the morning of a demo:
- *   - Pearson Specter, a fictional court, its Justice Row Traffic Court, and one
- *     line per courtroom (Court No. 1 to 6) plus the Registry;
+ *   - Pearson Specter, a fictional court, its Justice Row Traffic Court with one
+ *     line for its courtrooms (Court No. 1 to 6), and the Justice Row Registry,
+ *     a separate office down the road with its own walk-in line;
  *   - a staff row for every job in the court, the pearson.*@uselyne.com
  *     sign-ins linked to them, and the courtroom clerks at their desks today;
  *   - six weeks of the court's list, four back and one ahead, one row per
@@ -106,6 +107,10 @@ const hm = (min) => `${pad2(Math.floor(min / 60))}:${pad2(min % 60)}`;
 /* ── the organisation ─────────────────────────────────────────────────── */
 const BIZ = 'jud-biz-0001';
 const BRANCH = 'jud-brn-king';
+/* The registry is its own office, not a desk inside the traffic court, so the
+   court's kiosk and lobby screen show the court's line and nothing else. */
+const REGISTRY_BRANCH = 'jud-brn-registry';
+const COURT_NAME = 'Justice Row Traffic Court';
 const KEY = 'jud-key-registry';
 
 /* One line for the whole court, the way a tax office runs one line for a
@@ -142,8 +147,8 @@ const STAFF = [
     'Harvey Specter', 'Jessica Pearson', 'Kerry-Ann Dunmore', 'Jermaine Kilbride', 'Sophia Everleigh', 'Louis Litt',
   ][i], role: 'role-staff-001', room: r.key, login: CLERK_LOGINS[r.key] })),
   ...RELIEF.map((r, i) => ({ id: `jud-stf-relief-${r.key}`, code: `JUD-CLK-${pad2(ROOMS.length + i + 1)}`, name: r.name,
-    role: 'role-staff-001', service: 'jud-svc-reg', relief: true, onBreak: Boolean(r.onBreak) })),
-  { id: 'jud-stf-registrar', code: 'JUD-REG-01', name: 'Mike Ross', role: 'role-supervisor-001', service: 'jud-svc-reg',
+    role: 'role-staff-001', service: LINE.service, relief: true, onBreak: Boolean(r.onBreak) })),
+  { id: 'jud-stf-registrar', code: 'JUD-REG-01', name: 'Mike Ross', role: 'role-supervisor-001', service: LINE.service,
     login: 'pearson.supervisor@uselyne.com' },
   { id: 'jud-stf-admin', code: 'JUD-ADM-01', name: 'Rachel Zane', role: 'role-mgr-001', login: 'pearson.administrator@uselyne.com' },
   { id: 'jud-stf-admin2', code: 'JUD-ADM-02', name: 'Harold Gunderson', role: 'role-mgr-001', login: 'pearson.administrator2@uselyne.com' },
@@ -280,13 +285,13 @@ function relist(due, matter, date, lastFriday) {
 /* ── the list, as the registry's spreadsheet export ───────────────────── */
 function listCsv(monday, schedule) {
   const q = (v) => `"${String(v).replace(/"/g, '""')}"`;
-  const lines = ['Court Date,Courtroom,Ticket Number,Motorist,Matter,Stage'];
+  const lines = ['Court Date,Court,Courtroom,Ticket Number,Motorist,Matter,Stage'];
   for (let i = 0; i < 5; i += 1) {
     const day = addDays(monday, i);
     const block = schedule.find((s) => s.day === day);
     if (!block) continue;
     for (const e of block.entries) {
-      lines.push([day, LINE.name, e.matter.ref, e.matter.motorist, e.matter.title, e.hearing].map(q).join(','));
+      lines.push([day, COURT_NAME, LINE.name, e.matter.ref, e.matter.motorist, e.matter.title, e.hearing].map(q).join(','));
     }
   }
   return lines.join('\n');
@@ -317,7 +322,7 @@ async function main() {
   try {
     /* Start clean. Queues take their tickets (and outcomes) with them; sittings
        take their lists and registrations. */
-    await conn.query("DELETE FROM queues WHERE branch_id = ?", [BRANCH]);
+    await conn.query('DELETE FROM queues WHERE branch_id IN (?)', [[BRANCH, REGISTRY_BRANCH]]);
     await conn.query('DELETE FROM hearing_outcomes WHERE business_id = ?', [BIZ]);
     await conn.query('DELETE FROM scheduled_sessions WHERE business_id = ?', [BIZ]);
     await conn.query('DELETE FROM list_feed_imports WHERE business_id = ?', [BIZ]);
@@ -335,10 +340,18 @@ async function main() {
     await conn.query(
       `INSERT INTO branches (id, business_id, name, address, city, parish, country_code, phone, latitude, longitude,
          opening_time, closing_time, open_days, is_main_branch, is_active)
-       VALUES (?, ?, 'Justice Row Traffic Court', '12 Justice Row', 'Kingston', 'Kingston', 'JM', '(876) 555-0190',
+       VALUES (?, ?, ?, '12 Justice Row', 'Kingston', 'Kingston', 'JM', '(876) 555-0190',
          17.968300, -76.792500, '09:00:00', '16:00:00', '1,2,3,4,5', TRUE, TRUE)
        ON DUPLICATE KEY UPDATE name = VALUES(name), address = VALUES(address), is_active = TRUE`,
-      [BRANCH, BIZ]
+      [BRANCH, BIZ, COURT_NAME]
+    );
+    await conn.query(
+      `INSERT INTO branches (id, business_id, name, address, city, parish, country_code, phone, latitude, longitude,
+         opening_time, closing_time, open_days, is_main_branch, is_active)
+       VALUES (?, ?, 'Justice Row Registry', '40 Justice Row', 'Kingston', 'Kingston', 'JM', '(876) 555-0191',
+         17.970100, -76.790900, '08:30:00', '16:00:00', '1,2,3,4,5', FALSE, TRUE)
+       ON DUPLICATE KEY UPDATE name = VALUES(name), address = VALUES(address), is_active = TRUE`,
+      [REGISTRY_BRANCH, BIZ]
     );
     for (const s of [LINE, REGISTRY]) {
       await conn.query(
@@ -352,12 +365,13 @@ async function main() {
       );
     }
     await conn.query('DELETE FROM services WHERE business_id = ? AND id NOT IN (?)', [BIZ, [LINE.service, REGISTRY.service]]);
-    for (const [i, c] of [...ROOMS.map((r) => ({ ...r, line: LINE })), { ...REGISTRY, line: REGISTRY }].entries()) {
+    for (const [i, c] of [...ROOMS.map((r) => ({ ...r, line: LINE, at: BRANCH })), { ...REGISTRY, line: REGISTRY, at: REGISTRY_BRANCH }].entries()) {
       await conn.query(
         `INSERT INTO counters (id, branch_id, service_id, counter_number, label, is_active)
          VALUES (?, ?, ?, ?, ?, TRUE)
-         ON DUPLICATE KEY UPDATE service_id = VALUES(service_id), counter_number = VALUES(counter_number), label = VALUES(label), is_active = TRUE`,
-        [c.counter, BRANCH, c.line.service, i + 1, c.name]
+         ON DUPLICATE KEY UPDATE branch_id = VALUES(branch_id), service_id = VALUES(service_id),
+           counter_number = VALUES(counter_number), label = VALUES(label), is_active = TRUE`,
+        [c.counter, c.at, c.line.service, i + 1, c.name]
       );
     }
     /* A sign-in belongs to one staff row only: free these from any other row
@@ -402,7 +416,7 @@ async function main() {
       );
     }
     for (const st of STAFF.filter((x) => x.relief)) {
-      await conn.query('INSERT IGNORE INTO staff_services (staff_id, service_id, proficiency) VALUES (?, ?, \'primary\')', [st.id, REGISTRY.service]);
+      await conn.query('INSERT IGNORE INTO staff_services (staff_id, service_id, proficiency) VALUES (?, ?, \'primary\')', [st.id, LINE.service]);
       await conn.query('UPDATE staff_shifts SET clocked_out_at = NOW(), on_break_since = NULL WHERE staff_id = ? AND clocked_out_at IS NULL', [st.id]);
       await conn.query(
         `INSERT INTO staff_shifts (id, staff_id, branch_id, counter_id, clocked_in_at, on_break_since)
@@ -494,7 +508,8 @@ async function main() {
     return calledAgo(i) + 30 + (i % 5) * 12;
   };
   const SAT_FOR = 200;
-  const todayEntries = schedule.find((b) => b.day === today).entries;
+  /* A weekend has no sitting: the history is written and today is left empty. */
+  const todayEntries = schedule.find((b) => b.day === today)?.entries || [];
   const longest = Math.max(SAT_FOR, ...todayEntries.map((e, i) => (e.plan && e.plan !== 'none' ? todayArrival({ e, i }) : 0)));
   const [[opened]] = await pool.query(
     'SELECT TIMESTAMPDIFF(MINUTE, TIMESTAMP(session_date, starts_at), NOW()) AS since FROM scheduled_sessions WHERE id = ?',
@@ -740,6 +755,25 @@ async function main() {
   );
   await refreshAnalyticsSummaries(35, { businessId: BIZ });
 
+  /* The court's lobby screen. Kept across runs, so a TV left on its link keeps
+     working; a court calls people by name, so it shows full names and says
+     each call twice. It is the hall's one voice: any other screen there that
+     shows every line is set to a chime (routes/display.js keeps it so). */
+  const [[hall]] = await pool.query(
+    "SELECT id, token FROM lobby_displays WHERE branch_id = ? AND name = 'Waiting Hall' AND revoked_at IS NULL LIMIT 1", [BRANCH]);
+  const hallToken = hall?.token || crypto.randomBytes(32).toString('base64url');
+  const hallId = hall?.id || crypto.randomUUID();
+  if (hall) {
+    await pool.query("UPDATE lobby_displays SET names = 'full', say_times = 2 WHERE id = ?", [hallId]);
+  } else {
+    await pool.query(
+      `INSERT INTO lobby_displays (id, business_id, branch_id, names, say_times, name, token)
+       VALUES (?, ?, ?, 'full', 2, 'Waiting Hall', ?)`,
+      [hallId, BIZ, BRANCH, hallToken]);
+  }
+  await pool.query('UPDATE lobby_displays SET say_times = 0 WHERE branch_id = ? AND id <> ? AND revoked_at IS NULL', [BRANCH, hallId]);
+
+  console.log(`Lobby screen (Waiting Hall): /display/${hallToken}`);
   console.log(`Seeded ${schedule.length} sittings' worth of lists, ${tickets} check-ins and ${outcomes} recorded outcomes.`);
   console.log(`Today (${today}): one ${LINE.name} line, called by ${ROOMS.map((r) => r.name).join(', ')}. Next week (from ${nextMonday}) is in draft.`);
   if (customerId) console.log(`${customerEmail} holds a place in the ${LINE.name} line today and a matter adjourned last week.`);
