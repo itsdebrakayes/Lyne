@@ -224,7 +224,7 @@ router.post('/tickets/:id/outcome', requireAuth, requireStaffRole(...COURTROOM_C
           [Number(last.p) + 1, ticket.id]
         );
         await conn.query(
-          'INSERT INTO queue_events (id, ticket_id, previous_status, new_status, changed_by_staff_id, notes) VALUES (?, ?, ?, ?, ?, ?)',
+          'INSERT INTO queue_events (id, ticket_id, previous_status, new_status, triggered_by_staff_id, notes) VALUES (?, ?, ?, ?, ?, ?)',
           [uuidv4(), ticket.id, ticket.status, 'waiting', req.dbStaff?.id || null, `Stood down${label ? `: ${label}` : ''}`]
         );
         pendingPush = await notifyTicketUser(conn, ticket, 'queue_update',
