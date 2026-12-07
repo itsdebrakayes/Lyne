@@ -17,7 +17,7 @@
  */
 import type { ElementType } from 'react';
 import {
-  BarChart3, Building2, CalendarClock, ClipboardCheck, Clock3, FileText, FolderSearch, Gavel, Grid3x3, Hand,
+  BarChart3, Building2, CalendarCheck, CalendarClock, ClipboardCheck, Clock3, FileText, FolderSearch, Gavel, Grid3x3, Hand,
   Headphones, LayoutGrid, MonitorPlay, ScrollText, Settings, Target, TrendingUp, UserCheck, Users,
 } from 'lucide-react';
 import type { QxNav } from '@/design/ui';
@@ -48,6 +48,7 @@ const ITEM = {
   courtUsers: (): CourtItem => ({ key: 'customers', label: (t) => t.visitor.many, icon: Users, group: 'Main',
     sub: (t) => `Everyone who came to court: the parties, witnesses and attorneys. Find a ${lower(t.visitor.one)} by name or matter.` }),
   clerks: (sub: string): CourtItem => ({ key: 'staff', label: (t) => t.staff.many, icon: UserCheck, group: 'Main', sub: fixed(sub) }),
+  endOfDay: (sub: string): CourtItem => ({ key: 'endofday', label: fixed('End Of Day'), icon: CalendarCheck, group: 'Analyse', view: 'day', sub: fixed(sub) }),
   statistics: (sub: string): CourtItem => ({ key: 'statistics', label: fixed('Statistics'), icon: BarChart3, group: 'Analyse', view: 'stats', sub: fixed(sub) }),
   busy: (sub: CourtItem['sub']): CourtItem => ({ key: 'busy', label: fixed('Busy Times'), icon: Grid3x3, group: 'Analyse', sub }),
   targets: (sub: string): CourtItem => ({ key: 'targets', label: fixed('Targets'), icon: Target, group: 'Analyse', sub: fixed(sub) }),
@@ -61,9 +62,10 @@ const COURT_NAV: Record<CourtsRole, CourtItem[]> = {
     ITEM.overview((_t, place) => `Every court at ${place}, today.`),
     { key: 'branches', label: (t) => t.location.many, icon: Building2, group: 'Main',
       sub: (t) => `Every ${lower(t.location.one)}: who is sitting, who came, and how long they waited.` },
-    { key: 'managers', label: (t) => `${t.roles.manager}s`, icon: UserCheck, group: 'Main',
+    { key: 'managers', label: (t) => t.manager.many, icon: UserCheck, group: 'Main',
       sub: (t) => `Who runs each ${lower(t.location.one)}, and how it is doing.` },
     ITEM.courtrooms('Courtrooms Now', 'Every courtroom sitting at this moment, across every court.'),
+    ITEM.endOfDay('Today across every court: what was listed, who came, how every matter ended, and each courtroom.'),
     ITEM.statistics('The Chief Justice\'s measures, counted as each hearing ends.'),
     { key: 'trends', label: fixed('Trends'), icon: TrendingUp, group: 'Analyse', sub: fixed('How each court is moving, week by week.') },
     ITEM.busy((t) => `When ${lower(t.visitor.many)} arrive, by court and hour.`),
@@ -81,6 +83,7 @@ const COURT_NAV: Record<CourtsRole, CourtItem[]> = {
     ITEM.courtUsers(),
     { key: 'readiness', label: fixed('Readiness'), icon: ClipboardCheck, group: 'Main',
       sub: (t) => `What ${lower(t.visitor.many)} must bring to court.` },
+    ITEM.endOfDay('Today at this court: what was listed, who came, how every matter ended and why, and what each courtroom did.'),
     ITEM.statistics('The Chief Justice\'s measures for this court, counted as each hearing ends.'),
     ITEM.busy((t) => `When ${lower(t.visitor.many)} arrive, by courtroom and hour.`),
     ITEM.targets('What this court is held to, and how far off it is.'),
@@ -174,6 +177,24 @@ export function courtFaq(t: SectorTerms) {
       a: `The share of matters due to be heard that went ahead on their date. A matter adjourned counts against it; one disposed of or continued to its next stage counts for it. Statistics shows it against the Judiciary's minimum and the Chief Justice's target.` },
     { q: 'What Happens When Nobody Answers For A Matter?',
       a: `The ${lower(t.staff.one)} records what the court did: adjourned, with the reason and the next date, or stood down. That is what goes back to the court's own record, and it is how Statistics counts attendance.` },
+  ];
+}
+
+/** What a Registry Supervisor asks most, in place of the desk questions. */
+export function courtSupervisorFaq(t: SectorTerms) {
+  const room = lower(t.counter.one);
+  const clerk = lower(t.staff.one);
+  const users = lower(t.visitor.many);
+  const assignment = navLabel('supervisor', t, 'desks', `${t.staff.one} Assignment`);
+  return [
+    { q: `How Do I Put A ${t.staff.one} In A ${t.counter.one}?`,
+      a: `On ${assignment}, tap the ${clerk} and then tap the ${room}. Dragging works the same way, but tapping is the reliable one on a tablet. The change takes effect on the next matter called, so nobody is interrupted mid-hearing.` },
+    { q: `What Does Between Matters Mean?`,
+      a: `The ${clerk} is in the ${room} and its list is not finished, but nobody is before the court. If it lasts while ${users} are waiting, it is the first thing worth checking: the judge may have risen, or the next matter may not have answered.` },
+    { q: `Can I Leave A ${t.counter.one} Without A ${t.staff.one}?`,
+      a: `Only one that is not sitting. A ${room} sitting with no ${clerk} shows on ${navLabel('supervisor', t, 'overview', 'Overview')} and on the ${t.roles.manager}'s Overview, with how many ${users} are waiting for it.` },
+    { q: 'Who Sees What I Change Here?',
+      a: `${t.staff.one} assignments are visible to your ${t.roles.manager} and appear on the screens ${users} see straight away. Nothing here changes anyone’s roster or pay.` },
   ];
 }
 

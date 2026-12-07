@@ -91,7 +91,7 @@ async function waitingRecords(businessId, limit) {
             t.called_at, t.started_serving_at
        FROM hearing_outcomes o
        JOIN scheduled_sessions ss ON ss.id = o.session_id
-       JOIN queue_tickets t ON t.id = o.ticket_id
+       LEFT JOIN queue_tickets t ON t.id = o.ticket_id
        LEFT JOIN branches br ON br.id = ss.branch_id
        LEFT JOIN staff rec ON rec.id = o.recorded_by
        LEFT JOIN staff caller ON caller.id = t.served_by_staff_id

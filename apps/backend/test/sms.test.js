@@ -40,6 +40,8 @@ test('every called alert names Lyne, says how to stop, and fits one segment', ()
     { ticket: 'ACC-1060', branch: 'The Extremely Long Named Branch Of The Organisation On The Northern Coast Of Jamaica Near The Airport And The Hotels', stop: 'AB23CD45' },
     { ticket: 'TEL-001', branch: 'Kingston — Half Way Tree', stop: 'AB23CD45' },
     { ticket: 'TEL-001', branch: null },
+    { ticket: 'T-012', branch: 'Justice Row Traffic Court', counter: 'Court No. 3', stop: 'AB23CD45' },
+    { ticket: 'ACC-1060', branch: 'The Extremely Long Named Branch Of The Organisation On The Northern Coast', counter: 'Window 12 - General Enquiries And Everything Else Besides', stop: 'AB23CD45' },
   ];
   for (const s of samples) {
     const text = calledMessage(s);
@@ -47,6 +49,13 @@ test('every called alert names Lyne, says how to stop, and fits one segment', ()
     assert.match(text, /Stop texts/);
     assert.equal(fitsOneSegment(text), true, text);
   }
+});
+
+test('the called text says which window or courtroom called the person', () => {
+  assert.match(calledMessage({ ticket: 'T-012', branch: 'Justice Row Traffic Court', counter: 'Court No. 3' }), /Go to Court No\. 3\./);
+  assert.match(calledMessage({ ticket: 'TEL-001', branch: 'Half Way Tree' }), /Go to the counter\./);
+  const long = calledMessage({ ticket: 'ACC-1060', branch: 'B'.repeat(200), counter: 'Window 12', stop: 'AB23CD45' });
+  assert.match(long, /Go to Window 12\./);
 });
 
 test('a stop code is short, readable, and not guessable by counting', () => {

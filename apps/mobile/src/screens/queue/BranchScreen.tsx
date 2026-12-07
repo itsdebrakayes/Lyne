@@ -7,7 +7,7 @@ import { colors, font, shadow, initials, statusFromWait, statusMeta, branchOpenI
 import { useNavBarLift, useTopPad } from '../../lib/insets';
 import { useRefresh } from '../../lib/useRefresh';
 import api from '../../lib/apiClient';
-import { BranchSummary, SavedBusiness, ServiceSummary } from '../../lib/mobileData';
+import { BranchSummary, SavedBusiness, ServiceSummary, walkInServices } from '../../lib/mobileData';
 import { useContentColumn, useContentColumnInner } from '../../lib/stage';
 import { RootStackParamList } from '../../navigation/AppNavigator';
 import { ErrorCard, SkeletonCard } from '../../components/Feedback';
@@ -133,7 +133,7 @@ export default function BranchScreen() {
   const branch = branchQuery.data;
   const branches = branchesQuery.data || [];
   const services = useMemo(
-    () => (servicesQuery.data || []).filter((s) => !(isCourt && Number(s.listed_only))),
+    () => walkInServices(servicesQuery.data || [], isCourt),
     [servicesQuery.data, isCourt]);
 
   /* What can be booked at this branch: appointments, Saturday banking, a

@@ -1,7 +1,9 @@
 /**
- * Lobby "Now Serving" screens (migration 052), against a REAL MySQL server:
- * who may create one, what its link shows (numbers and counters, never a name),
- * that it is embeddable, and that switching it off kills the link.
+ * Lobby "Now Serving" screens (migrations 052, 063), against a REAL MySQL
+ * server: who may create one, what its link shows (numbers and counters; a
+ * name only when its manager turned names on, and never for a restricted court
+ * matter), that two screens showing the same calls never both speak, that it
+ * is embeddable, and that switching it off kills the link.
  *
  *   npm run test:db     (local Docker MySQL; creates and deletes rows "lbt-*")
  */
@@ -32,6 +34,9 @@ let baseUrl;
 async function cleanup() {
   for (const biz of [A, B]) {
     await pool.query('DELETE FROM lobby_displays WHERE business_id = ?', [biz]);
+    await pool.query('DELETE FROM session_cause_list WHERE session_id = ?', [`${biz}-sitting`]);
+    await pool.query('DELETE FROM session_registrations WHERE session_id = ?', [`${biz}-sitting`]);
+    await pool.query('DELETE FROM scheduled_sessions WHERE id = ?', [`${biz}-sitting`]);
     await pool.query('DELETE FROM queue_tickets WHERE queue_id LIKE ?', [`${biz}-q%`]);
     await pool.query('DELETE FROM queues WHERE id LIKE ?', [`${biz}-q%`]);
     await pool.query('DELETE FROM audit_logs WHERE business_id = ?', [biz]);
@@ -70,6 +75,25 @@ async function seedOrg(biz, label) {
        (?, ?, 'PH-009', 'LBT003', ?, NULL, NULL, NULL, 3, 'waiting', NULL, NULL),
        (?, ?, 'RD-001', 'LBT004', ?, NULL, NULL, NULL, 1, 'waiting', NULL, NULL)`,
     [`${biz}-t1`, `${biz}-q1`, seal('Secret Person'), seal('+18765550111'), `${biz}-ctr`, `${biz}-t2`, `${biz}-q1`, seal('Another Person'), `${biz}-t3`, `${biz}-q1`, seal('Third Person'), `${biz}-t4`, `${biz}-q2`, seal('Fourth Person')]
+  );
+}
+
+/* Puts a ticket on a court list as a restricted matter. */
+async function restrict(biz, ticketId) {
+  await pool.query(
+    `INSERT INTO scheduled_sessions (id, business_id, branch_id, service_id, name, session_date, starts_at, capacity)
+     VALUES (?, ?, ?, ?, 'Court 2', CURDATE(), '09:30:00', 50)`,
+    [`${biz}-sitting`, biz, `${biz}-branch`, `${biz}-svc1`]
+  );
+  await pool.query(
+    `INSERT INTO session_registrations (id, session_id, queue_ticket_id, registration_code, reference, status)
+     VALUES (?, ?, ?, 'LBTREG', 'CR-2026-77', 'checked_in')`,
+    [`${biz}-reg`, `${biz}-sitting`, ticketId]
+  );
+  await pool.query(
+    `INSERT INTO session_cause_list (id, session_id, reference, reference_key, list_flags)
+     VALUES (?, ?, 'CR-2026-77', 'CR202677', 'restricted')`,
+    [`${biz}-cl`, `${biz}-sitting`]
   );
 }
 
@@ -136,15 +160,60 @@ test('a lobby screen shows numbers and counters by private link, and nothing els
   assert.equal(pharmacy.waiting, 2);
   assert.deepEqual(pharmacy.next, ['PH-008', 'PH-009']);
   assert.equal(feed.body.lines.find((l) => l.service === 'Radiology').waiting, 1);
-  for (const secret of ['Secret Person', 'Another Person', '8765550111', 'private reason', 'LBT001', 'Bravo', A]) {
+  for (const secret of ['Secret Person', 'Secret P', 'Another Person', '8765550111', 'private reason', 'LBT001', 'Bravo', A]) {
     assert.ok(!feed.text.includes(secret), `the feed must not contain ${secret}`);
   }
+  assert.equal(made.body.names, 'off', 'a new screen shows no names');
+  assert.equal(feed.body.say_times, 2, 'and says each call twice');
+  assert.match(feed.body.page, /^[0-9a-f]{12}$/, 'the page version, so a screen reloads only on a new version');
+
+  // ── Names: only a manager of the branch turns them on, and it is audit-logged.
+  const patch = (uid, body) => call(uid, 'PATCH', `/api/displays/${made.body.id}`, body);
+  assert.equal((await patch(`${A}-clerk-uid`, { names: 'short' })).status, 403);
+  assert.equal((await patch(`${B}-mgr-uid`, { names: 'short' })).status, 403, 'another organisation');
+  assert.equal((await patch(`${A}-mgr-uid`, { names: 'everyone' })).status, 400);
+  assert.equal((await patch(`${A}-mgr-uid`, {})).status, 400);
+  assert.equal((await patch(`${A}-mgr-uid`, { say_times: 4 })).status, 400);
+  const named = await patch(`${A}-mgr-uid`, { names: 'short', say_times: 0 });
+  assert.equal(named.status, 200, named.text);
+  assert.equal(named.body.names, 'short');
+  assert.equal(named.body.say_times, 0);
+  const shortFeed = await call(null, 'GET', `/api/display/${token}`);
+  assert.equal(shortFeed.body.serving[0].name, 'Secret P.');
+  assert.equal(shortFeed.body.say_times, 0);
+  for (const secret of ['Secret Person', '8765550111', 'private reason', 'LBT001', 'Another Person']) {
+    assert.ok(!shortFeed.text.includes(secret), `a screen with names must still not contain ${secret}`);
+  }
+  assert.equal((await patch(`${A}-mgr-uid`, { names: 'full' })).status, 200);
+  assert.equal((await call(null, 'GET', `/api/display/${token}`)).body.serving[0].name, 'Secret Person');
+
+  // ── A restricted matter on a court list is never named, whatever the screen says.
+  await restrict(A, `${A}-t1`);
+  forget(token);
+  const sealedFeed = await call(null, 'GET', `/api/display/${token}`);
+  assert.equal(sealedFeed.body.serving[0].ticket, 'PH-007');
+  assert.equal(sealedFeed.body.serving[0].name, undefined);
+  assert.ok(!sealedFeed.text.includes('Secret'), 'no part of a restricted name');
 
   // ── A screen for one line shows that line only.
   const one = await create(`${A}-mgr-uid`, { branch_id: `${A}-branch`, name: 'Radiology Door', service_id: `${A}-svc2` });
   const oneFeed = await call(null, 'GET', `/api/display/${one.body.path.split('/').pop()}`);
   assert.deepEqual(oneFeed.body.lines.map((l) => l.service), ['Radiology']);
   assert.deepEqual(oneFeed.body.serving, []);
+
+  // ── Two screens that can show the same call never both speak.
+  assert.equal(one.body.say_times, 2, 'nothing else at the branch speaks, so it does');
+  const voice = (id, say) => call(`${A}-mgr-uid`, 'PATCH', `/api/displays/${id}`, { say_times: say });
+  const hallVoice = await voice(made.body.id, 3);
+  assert.equal(hallVoice.status, 200, hallVoice.text);
+  assert.deepEqual(hallVoice.body.silenced, ['Radiology Door'], 'the hall shows every line, so the door goes quiet');
+  assert.equal((await call(null, 'GET', `/api/display/${one.body.path.split('/').pop()}`)).body.say_times, 0, 'and its link says so at once');
+  const pharmacyDoor = await create(`${A}-mgr-uid`, { branch_id: `${A}-branch`, name: 'Pharmacy Door', service_id: `${A}-svc1` });
+  assert.equal(pharmacyDoor.body.say_times, 0, 'a new screen beside one that speaks starts with a chime');
+  assert.deepEqual((await voice(one.body.id, 1)).body.silenced, ['Main Hall']);
+  assert.deepEqual((await voice(pharmacyDoor.body.id, 2)).body.silenced, [], 'two doors for two different lines may both speak');
+  const voices = Object.fromEntries((await call(`${A}-mgr-uid`, 'GET', `/api/displays?branch_id=${A}-branch`)).body.displays.map((d) => [d.name, d.say_times]));
+  assert.deepEqual(voices, { 'Main Hall': 0, 'Radiology Door': 1, 'Pharmacy Door': 2 });
 
   // ── The page: served for a well-formed link, embeddable, no inline script.
   const page = await call(null, 'GET', `/display/${token}`);
@@ -156,13 +225,17 @@ test('a lobby screen shows numbers and counters by private link, and nothing els
   assert.ok(!/<script(?![^>]*\bsrc=)[^>]*>/.test(page.text), 'no inline script');
   assert.equal((await call(null, 'GET', '/display/not-a-token')).status, 404);
   assert.equal((await call(null, 'GET', '/display/display.js')).status, 200);
+  assert.match(page.headers.get('content-security-policy'), /font-src 'self'/);
+  assert.equal((await call(null, 'GET', '/display/lyne-logo.png')).status, 200);
+  assert.equal((await call(null, 'GET', '/display/fonts/Manrope-800ExtraBold.ttf')).status, 200);
+  assert.equal((await call(null, 'GET', '/display/fonts/..%2Fdisplay.js')).status, 404);
 
   // ── Unknown link: 404, and the same for a made-up one of the right shape.
   assert.equal((await call(null, 'GET', `/api/display/${'x'.repeat(43)}`)).status, 404);
 
   // ── Listing: the branch's own screens only.
   const list = await call(`${A}-mgr-uid`, 'GET', `/api/displays?branch_id=${A}-branch`);
-  assert.equal(list.body.displays.length, 2);
+  assert.equal(list.body.displays.length, 3);
   assert.equal((await call(`${B}-mgr-uid`, 'GET', `/api/displays?branch_id=${A}-branch`)).status, 403);
 
   // ── Switched off: next door cannot, the manager can, and the link dies at once.
@@ -172,5 +245,10 @@ test('a lobby screen shows numbers and counters by private link, and nothing els
   forget();
 
   const [audit] = await pool.query("SELECT action FROM audit_logs WHERE business_id = ? AND action LIKE 'lobby_display_%' ORDER BY created_at, action", [A]);
-  assert.deepEqual(audit.map((a) => a.action).sort(), ['lobby_display_created', 'lobby_display_created', 'lobby_display_revoked']);
+  assert.deepEqual(audit.map((a) => a.action).sort(), [
+    'lobby_display_created', 'lobby_display_created', 'lobby_display_created',
+    'lobby_display_names_full', 'lobby_display_names_short', 'lobby_display_revoked',
+    'lobby_display_say_times_0', 'lobby_display_say_times_0', 'lobby_display_say_times_0',
+    'lobby_display_say_times_1', 'lobby_display_say_times_2', 'lobby_display_say_times_3',
+  ]);
 });

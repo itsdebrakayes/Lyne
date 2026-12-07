@@ -82,6 +82,17 @@ const pool = mysql.createPool({
    * waits, and the anomaly detector duly reported it as a crisis.
    */
   timezone:           'local',
+  /**
+   * A DATE is a calendar day, so it leaves the database as "YYYY-MM-DD".
+   *
+   * Without this the driver made each one a JS Date at midnight in the
+   * process zone, and JSON sent it as that instant in UTC. In Jamaica
+   * (UTC-5) "2026-12-03" became "2026-12-03T05:00:00.000Z" and the first ten
+   * characters were the right day. In any zone east of UTC it became
+   * "2026-12-02T22:00:00.000Z", and every chart, summary and day key read the
+   * day before. DATETIME and TIMESTAMP are instants and stay Dates.
+   */
+  dateStrings:        ['DATE'],
   ...(ssl ? { ssl } : {}),
 });
 

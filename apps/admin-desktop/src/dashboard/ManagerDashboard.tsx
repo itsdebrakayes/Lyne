@@ -9,7 +9,7 @@ import MessageComposer from '../components/MessageComposer';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   LayoutGrid, Users, Waypoints, Grid3x3, Target, FileText, Settings, Headphones,
-  AlertTriangle, TrendingUp, Clock, Info, ChevronDown, Mail, Phone, ClipboardCheck, CalendarClock,
+  AlertTriangle, Clock, Info, ChevronDown, Mail, Phone, ClipboardCheck, CalendarClock,
   UserSearch,
 } from 'lucide-react';
 import api from '@/lib/apiClient';
@@ -20,18 +20,18 @@ import { useTour } from '../hooks/useTour';
 import { useDashboardData, type ChannelMix, type ProductivitySignals } from '../hooks/useDashboardData';
 import { Sparkline, Area, Card, Rec, Empty, type NavItem } from './kit';
 import { num, fmtN, pct, titleCase, insightData, demandBranches, dailyRollup, clockLabel, timeLabel, deriveOpsAlerts } from './insights';
-import { ReportDoc, ReportSection, ReportKpis, ReportTable } from './report';
 import { CalendarDays, MapPin } from 'lucide-react';
 import { Shell as QxShell, Head as QxHead, Pills as QxPills, RefreshIcon as QxRefresh, Freshness, greetingFor } from '@/design/ui';
-import { MgrCourtClerks, MgrDataProvider, MgrOverviewQX, mgrTab, MGR_TAB_HEAD } from './qx/MgrTabsQX';
+import { MgrCourtClerks, MgrCourtOverview, MgrDataProvider, MgrOverviewQX, mgrTab, MGR_TAB_HEAD } from './qx/MgrTabsQX';
 import { buildMgrData } from './qx/mgrLiveData';
 import { labelFor, makeWindow, rowsIn, shiftDays, today, windowDaysOf } from './dateWindow';
 import { DateWindowChip } from './DateWindowChip';
 import { ManagerReadinessWorkspace, type ReadinessService } from '../components/dashboard/ReadinessWorkspace';
 import { SessionsWorkspace } from '../components/dashboard/SessionsWorkspace';
 import { CourtsTab } from '../components/dashboard/CourtsWorkspace';
-import { CourtOverview } from '../components/dashboard/CourtOverview';
+import { AskLyne, AskLyneButton, AskLyneCard } from '../components/dashboard/AskLyne';
 import { courtFaq, courtHead, courtViewFor, isCourt, navFor } from '../components/dashboard/courtNav';
+import { useCourtFloor } from '../components/dashboard/useCourtFloor';
 import { CustomerCasesWorkspace } from '../components/dashboard/CustomerCasesWorkspace';
 import { CustomerDirectory } from '../components/dashboard/CustomerDirectory';
 import { parseDateOnly } from '../lib/dates';
@@ -101,6 +101,7 @@ export default function ManagerDashboard() {
   // Contextual search — only on tabs with a list to filter.
   const [q, setQ] = useState('');
   const [theme, setTheme] = useState<'light' | 'dark'>('light');
+  const [asking, setAsking] = useState(false);
   /* The pills were decorative: `period` was written by the control and read by
      nothing, and the chip beside it printed a hardcoded today that never
      changed. Every headline number came from `last` — one single day — so there
@@ -184,11 +185,13 @@ export default function ManagerDashboard() {
   // The bell honours this manager's own "Alerts To Me" choices, so turning a
   // threshold up genuinely quietens the feed rather than only being remembered.
   const alerts = useMemo(() => deriveOpsAlerts(preds, d.productivity, {
+    terms,
+    branchId: d.branchId,
     prefs: {
       idleAfterMinutes: d.branchSettings?.alerts.idle_after_minutes,
       lineOverTarget: d.branchSettings?.alerts.line_over_target,
     },
-  }), [preds, d.productivity, d.branchSettings]);
+  }), [preds, d.productivity, d.branchSettings, d.branchId, terms]);
 
   /* Served per hour today against the same hours yesterday. Today runs from the
      first hour anybody was served to the latest; yesterday is cut to those same
@@ -329,8 +332,9 @@ export default function ManagerDashboard() {
 
   const worstLine = [...liveData.services].sort((a, b) => b.wait - a.wait)[0];
 
-  const notify = useNotifications();
+  const notify = useNotifications({ alerts, onNav: setTab, userKey: d.admin?.staffRecord.id });
   const court = isCourt(terms);
+  const floor = useCourtFloor(d.businessId, d.branchId, court);
   const courtView = courtViewFor('manager', terms, tab);
   const head = courtHead('manager', terms, tab, branchName);
   /* Court screens carry their own period controls, or are "today" by nature. */
@@ -348,15 +352,8 @@ export default function ManagerDashboard() {
       notify={notify}
       account={{ name: d.admin?.name || terms.roles.manager, role: terms.roles.manager, email: d.admin?.staffRecord.email, onSignOut: logout }}
       search={SEARCHABLE[tab] ? { value: q, onChange: setQ, placeholder: SEARCHABLE[tab] } : undefined}
-      context={<><MapPin size={13} /><span>{branchName}</span><b>· {liveData.services.length} {terms.service.many}</b></>}
-      railCard={court ? (
-        <div className="qx-railcard">
-          <small>Right Now</small>
-          <b>{fmtN(waitingNow)} {terms.visitor.many} Waiting</b>
-          <p>{worstLine && worstLine.waiting ? `${worstLine.name} has the longest wait.` : 'Nobody is waiting to be called.'}</p>
-          <button type="button" onClick={() => setTab('courtrooms')}>Open {terms.service.many}</button>
-        </div>
-      ) : (
+      context={<><MapPin size={13} /><span>{branchName}</span><b>· {court ? `${floor.data?.totals.courtrooms ?? '–'} ${terms.counter.many}` : `${liveData.services.length} ${terms.service.many}`}</b></>}
+      railCard={court ? <AskLyneCard onAsk={() => setAsking(true)} /> : (
         <div className="qx-railcard">
           <small>Right Now</small>
           <b>{fmtN(waitingNow)} People Are In Line</b>
@@ -387,19 +384,21 @@ export default function ManagerDashboard() {
             {ownPeriod
               ? <span className="qx-datechip"><CalendarDays size={14} />{todayLabel}</span>
               : <DateWindowChip window={tab === 'cases' ? caseWin : win} onChange={setAnchor} />}
+            {court && tab !== 'settings' ? <AskLyneButton onAsk={() => setAsking(true)} /> : null}
             <button type="button" className="qx-btn ghost" onClick={() => d.refreshAll()}><QxRefresh size={14} />Update</button>
           </>}
         />
       }
     >
       {tour.running ? <Spotlight steps={TOURS.manager} onDone={tour.finish} /> : null}
+      {asking ? <AskLyne businessId={d.businessId} branchId={d.branchId} scopeName={branchName} theme={theme} onClose={() => setAsking(false)} /> : null}
       <MgrDataProvider value={{ ...liveData, report: { period: reportPeriod, setPeriod: setReportPeriod, evidence: reportEvidence.data, failed: reportEvidence.isError },
         onAskSupervisor: askSupervisor, askState, askError,
         onSaveBranchTargets: saveBranchTargets, targetsSaveState: tgtState, targetsSaveError: tgtError,
         targetsSetBy: d.branchTargets?.set_by_name ?? null, targetsSetAt: d.branchTargets?.updated_at ?? null,
         settings: d.branchSettings, onSaveBranchSettings: saveBranchSettings, onSaveAlertPrefs: saveAlertPrefs,
         settingsSaveState: setState, settingsSaveError: setError }}>
-        {tab === 'overview' ? (court ? <CourtOverview role="manager" businessId={d.businessId} branchId={d.branchId} onNav={setTab} /> : <MgrOverviewQX onNav={setTab} />)
+        {tab === 'overview' ? (court ? <MgrCourtOverview businessId={d.businessId} branchId={d.branchId} onNav={setTab} /> : <MgrOverviewQX onNav={setTab} />)
           : courtView ? <CourtsTab role="manager" view={courtView} businessId={d.businessId} branchId={d.branchId} />
           : tab === 'readiness' ? <ManagerReadinessWorkspace businessId={d.businessId} branchId={d.branchId} services={readinessServices.data || []} />
             : tab === 'sessions' ? <SessionsWorkspace businessId={d.businessId} branchId={d.branchId} />
@@ -675,31 +674,6 @@ export function StaffingCard({ preds, branchId, span }: { preds: any[]; branchId
   );
 }
 
-export function ImproveCard({ preds, span }: { preds: any[]; span: number }) {
-  const ta = insightData(preds, 'target_attainment');
-  const metrics: any[] = Array.isArray(ta?.metrics) ? ta.metrics : [];
-  const off = metrics.filter((m) => m.status !== 'on_track');
-  const anomalies: any[] = (insightData(preds, 'operational_anomalies')?.anomalies) || [];
-  const LABEL: Record<string, string> = { avg_wait_minutes: 'Average Wait', completion_rate_pct: 'Completion Rate', no_show_rate_pct: 'No-Show Rate' };
-  return (
-    <Card span={span} title="What To Improve" cap="Ranked By Impact On Your Targets">
-      {off.length || anomalies.length ? (
-        <>
-          {off.map((m) => (
-            <Rec key={m.metric} tone={m.status === 'off_track' ? 'crit' : 'warn'} icon={<Target size={16} />}
-              title={`${LABEL[m.metric] || titleCase(m.metric)} is ${m.status === 'off_track' ? 'off track' : 'at risk'}`}
-              body={`Now ${m.current}, projected ${m.projected} against a target of ${m.target}.`}
-              target={<>Trend: <b>{titleCase(m.trend)}</b></>} />
-          ))}
-          {anomalies.slice(0, 2).map((a, i) => (
-            <Rec key={`a${i}`} tone="warn" icon={<TrendingUp size={16} />} title={`${titleCase(a.branch_name)} · ${titleCase(a.metric)} broke from the norm`} body={`${a.value} on ${a.date} vs a typical ${a.expected}.`} />
-          ))}
-        </>
-      ) : <Rec tone="info" icon={<Info size={16} />} title="On track across your targets" body="No at-risk metrics or unusual days right now." />}
-    </Card>
-  );
-}
-
 export function TargetsCard({ target, last, completed, total, noShows, span, big, title, cap, goalLabel = 'Company' }: { target: any; last: any; completed: number; total: number; noShows: number; span: number; big?: boolean; title?: string; cap?: string; goalLabel?: string }) {
   const rows = [
     { label: 'Average Wait', actual: Math.round(num(last.avg_wait_time_minutes)), goal: num(target.target_wait_minutes), unit: ' min', lowerBetter: true },
@@ -889,128 +863,6 @@ export function ServicesTable({ services, target }: { services: any[]; target: n
         </tbody>
       </table></div>
     </Card>
-  );
-}
-
-const dayLabel = (d: any) => (d ? new Date(d).toLocaleDateString([], { month: 'short', day: 'numeric' }) : '—');
-
-/** Plain-language reading of a period — the "so what" under each chart. */
-export function periodBlurb(rows: any[], target: any, scope: string) {
-  if (!rows.length) return 'No activity recorded for this period yet.';
-  const served = rows.reduce((t, s) => t + num(s.total_visitors), 0);
-  const done = rows.reduce((t, s) => t + num(s.completed_count), 0);
-  const wait = rows.reduce((t, s) => t + num(s.avg_wait_time_minutes), 0) / rows.length;
-  const best = rows.reduce((b: any, s: any) => (!b || num(s.total_visitors) > num(b.total_visitors) ? s : b), null);
-  const goal = num(target?.target_wait_minutes) || 20;
-  const doneP = Math.round((done / Math.max(1, served)) * 100);
-  const over = Math.round(wait - goal);
-  const waitSentence = over > 0
-    ? `the average wait was ${Math.round(wait)} minutes — ${over} above the ${goal}-minute target`
-    : `the average wait was ${Math.round(wait)} minutes, inside the ${goal}-minute target`;
-  return `${scope} served ${fmtN(served)} customers over ${rows.length} day${rows.length === 1 ? '' : 's'} `
-    + `(${fmtN(Math.round(served / rows.length))} a day on average), busiest on ${dayLabel(best?.summary_date)} `
-    + `with ${fmtN(num(best?.total_visitors))}. ${doneP}% of visits were completed and ${waitSentence}.`;
-}
-
-export function ReportsTab({ summary, last, completed, total, noShows, scope, services = [], target = {}, preds = [], branches = [] }: {
-  summary: any[]; last: any; completed: number; total: number; noShows: number; scope: string;
-  services?: any[]; target?: any; preds?: any[]; branches?: any[];
-}) {
-  const served = summary.reduce((t, s) => t + num(s.total_visitors), 0) || total;
-  const done = summary.reduce((t, s) => t + num(s.completed_count), 0) || completed;
-  const ns = summary.reduce((t, s) => t + num(s.no_show_count), 0) || noShows;
-  const from = dayLabel(summary[0]?.summary_date);
-  const to = dayLabel(summary[summary.length - 1]?.summary_date);
-
-  const ta = insightData(preds, 'target_attainment');
-  const offTrack: any[] = (Array.isArray(ta?.metrics) ? ta.metrics : []).filter((m: any) => m.status !== 'on_track');
-  const anomalies: any[] = (insightData(preds, 'operational_anomalies')?.anomalies) || [];
-  const LABEL: Record<string, string> = {
-    avg_wait_minutes: 'Average wait', completion_rate_pct: 'Completion rate', no_show_rate_pct: 'No-show rate',
-  };
-
-  return (
-    <div className="qa-grid">
-      <ReportDoc
-        title={`${scope} Performance Report`}
-        subtitle={`${from} – ${to}`}
-        meta={`Generated ${new Date().toLocaleDateString([], { day: 'numeric', month: 'long', year: 'numeric' })} · Lyne`}
-        filename={`Lyne-${scope}-Report-${to.replace(/\s/g, '')}`}
-      >
-        <ReportSection heading="Summary">
-          <ReportKpis items={[
-            ['Customers served', fmtN(served)],
-            ['Completed', `${fmtN(done)} · ${pct((done / Math.max(1, served)) * 100)}`],
-            ['Average wait', `${Math.round(num(last.avg_wait_time_minutes))} min`],
-            ['No-shows', `${fmtN(ns)} · ${pct((ns / Math.max(1, served)) * 100)}`],
-          ]} />
-        </ReportSection>
-
-        <ReportSection heading="Customers served per day" blurb={periodBlurb(summary, target, scope)}>
-          {/* The report's own `summary` IS its period — every KPI above is
-              summed over it — so the chart shows all of it. Slicing the last
-              seven days off meant a 30-day report printed a 7-day chart under
-              30-day totals, with a footer reading "Period · 7 Days". */}
-          <ServedChart summary={summary} windowRows={summary} />
-        </ReportSection>
-
-        {services.length ? (
-          <ReportSection
-            heading="Service breakdown"
-            blurb={`${services.length} services ran in this period. Anything marked over target is where customers waited longest.`}
-          >
-            <ReportTable
-              head={['Service', 'Served', 'Completed', 'Avg wait', 'vs target']}
-              rows={services.map((s: any) => {
-                const w = Math.round(num(s.avg_wait_minutes));
-                const goal = num(target?.target_wait_minutes) || 20;
-                return [
-                  titleCase(s.service_name), fmtN(num(s.total_visits)),
-                  pct((num(s.completed) / Math.max(1, num(s.total_visits))) * 100),
-                  `${w} min`, w > goal ? 'Over' : 'On target',
-                ];
-              })}
-            />
-          </ReportSection>
-        ) : null}
-
-        {branches.length ? (
-          <ReportSection heading="Branch breakdown" blurb="Ranked by overall performance score, out of 100.">
-            <ReportTable
-              head={['Branch', 'Manager', 'Score', 'Avg wait', 'Completion']}
-              rows={branches.map((b: any) => [
-                titleCase(b.branch_name), titleCase(b.manager_name),
-                Math.round(num(b.manager_score)), `${Math.round(num(b.avg_wait_minutes))} min`,
-                `${Math.round(num(b.completion_rate))}%`,
-              ])}
-            />
-          </ReportSection>
-        ) : null}
-
-        <ReportSection
-          heading="What to improve"
-          blurb={offTrack.length || anomalies.length
-            ? 'Ranked by impact on your targets. Each item is measured against the goals you set.'
-            : 'Nothing is off track against your targets for this period.'}
-        >
-          {offTrack.map((m: any) => (
-            <p key={m.metric} className="blurb">
-              <b>{LABEL[m.metric] || titleCase(m.metric)} is {m.status === 'off_track' ? 'off track' : 'at risk'}.</b>{' '}
-              Now {m.current}, projected {m.projected} against a target of {m.target}. Trend: {titleCase(m.trend)}.
-            </p>
-          ))}
-          {anomalies.slice(0, 3).map((a: any, i: number) => (
-            <p key={`a${i}`} className="blurb">
-              <b>{titleCase(a.branch_name)} · {titleCase(a.metric)} broke from the norm.</b>{' '}
-              {a.value} on {a.date} against a typical {a.expected}.
-            </p>
-          ))}
-          {!offTrack.length && !anomalies.length ? (
-            <p className="blurb">No at-risk metrics or unusual days were detected in this period.</p>
-          ) : null}
-        </ReportSection>
-      </ReportDoc>
-    </div>
   );
 }
 

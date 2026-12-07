@@ -168,7 +168,7 @@ export function Shell({
             <input
               value={search?.value ?? ''}
               onChange={(e) => search?.onChange(e.target.value)}
-              placeholder={search?.placeholder || 'Search branches, staff, services…'}
+              placeholder={search?.placeholder || 'Search'}
               aria-label="Search"
               disabled={!search}
             />
@@ -235,6 +235,8 @@ export type QxNotify = {
   loading?: boolean;
   onRead?: (id: string) => void;
   onReadAll?: () => void;
+  /** What lands here, in this organisation's words, said when nothing has. */
+  emptyHint?: string;
 };
 
 function NotifyBell({ count, notify }: { count: number; notify?: QxNotify }) {
@@ -281,7 +283,7 @@ function NotifyBell({ count, notify }: { count: number; notify?: QxNotify }) {
                  empty bell reads as calm rather than broken. */
               <div className="qx-notifyempty">
                 <b>You are all caught up</b>
-                <span>Alerts about lines going over target, counters stalling, and requests from your team land here.</span>
+                <span>{notify?.emptyHint ?? 'Alerts about lines going over target, counters stalling, and requests from your team land here.'}</span>
               </div>
             ) : items.map((n) => (
               <button key={n.id} type="button"
@@ -377,9 +379,11 @@ export function Head({ title, sub, live, right }: { title: ReactNode; sub?: stri
   );
 }
 
-export function Pills({ options, value, onChange }: { options: Array<[string, string]>; value: string; onChange: (v: string) => void }) {
+export function Pills({ options, value, onChange, label = 'Period' }: {
+  options: Array<[string, string]>; value: string; onChange: (v: string) => void; label?: string;
+}) {
   return (
-    <div className="qx-pills" role="group" aria-label="Period">
+    <div className="qx-pills" role="group" aria-label={label}>
       {options.map(([k, l]) => (
         <button key={k} type="button" className={value === k ? 'on' : ''} aria-pressed={value === k} onClick={() => onChange(k)}>{l}</button>
       ))}
@@ -919,6 +923,53 @@ export function Focus({ eyebrow, title, body, stats, action, tone, span }: {
         </div>
       ) : null}
       {action ? <button type="button" className="qx-btn" onClick={action.onClick} disabled={action.disabled}>{action.label}</button> : null}
+    </div>
+  );
+}
+
+/* ─────────────────────── against the target ─────────────────────── */
+/**
+ * Each figure on a scale that holds both it and its target, with the target
+ * marked. A ratio clamped to 100 would draw every met target as a full bar, so
+ * three metrics inside target would look identical; the 25% headroom keeps a
+ * value sitting exactly on target from filling the track. A metric nobody has
+ * set a target for says so instead of being measured against a made-up one.
+ */
+export type TargetBar = {
+  key: string; label: string; now: number | null; target: number | null;
+  unit: string; goodWhen: 'up' | 'down';
+  /** Replaces "Target N" under the bar, e.g. where the target comes from. */
+  note?: string;
+};
+
+export function TargetBars({ rows }: { rows: TargetBar[] }) {
+  const fmt = (v: number, unit: string) => `${v}${unit === '%' ? '%' : ` ${unit}`}`;
+  return (
+    <div className="qx-sbreak">
+      {rows.map((t) => {
+        const has = t.target !== null && t.now !== null;
+        const ok = !has || (t.goodWhen === 'down' ? t.now! <= t.target! : t.now! >= t.target!);
+        const scale = Math.max(t.now ?? 0, t.target ?? 0, 0.1) * 1.25;
+        const p = t.now === null ? 0 : Math.max(0, Math.min(100, (t.now / scale) * 100));
+        const tp = t.target === null ? null : Math.max(0, Math.min(100, (t.target / scale) * 100));
+        return (
+          <div key={t.key}>
+            <div className="r">
+              <span>{t.label}</span>
+              <b style={{ color: !has ? 'var(--c-text)' : ok ? 'var(--c-good)' : 'var(--c-bad)' }}>
+                {t.now === null ? '—' : fmt(t.now, t.unit)}
+              </b>
+            </div>
+            <div className={`qx-bar${tp === null ? '' : ' tgt'}`} style={tp === null ? undefined : { ['--tgt' as string]: `${tp}%` }}
+              title={t.target === null ? 'No Target Set' : `Target ${fmt(t.target, t.unit)}`}>
+              <i style={{ width: `${p}%`, background: ok ? 'var(--c-primary)' : 'var(--c-bad)' }} />
+            </div>
+            <div style={{ fontSize: 10.5, color: 'var(--c-faint)', fontWeight: 700, marginTop: 3 }}>
+              {t.note ?? (t.target === null ? 'No Target Set' : `Target ${fmt(t.target, t.unit)}`)}
+            </div>
+          </div>
+        );
+      })}
     </div>
   );
 }

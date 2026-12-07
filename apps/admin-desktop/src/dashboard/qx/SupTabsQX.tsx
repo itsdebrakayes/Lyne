@@ -16,18 +16,22 @@
  * every list guarded for empty.
  */
 import { createContext, useContext, useMemo, useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import api from '@/lib/apiClient';
 import {
   AlertTriangle, CheckCircle2, ChevronDown, Clock, Coffee, Headphones, Mail,
-  MessageSquare, Users, Zap, PlayCircle, CalendarClock } from 'lucide-react';
+  MessageSquare, Users, PlayCircle, CalendarClock } from 'lucide-react';
 import {
   Card, Stat, Chart, Table, Row, InlineSearch, Status, Focus, Note, Heatmap,
   Chip, Ring, Selection, avatarStyle, initials,
 } from '@/design/ui';
 import { Seg, Bars, EmptyTab } from './ExecTabsQX';
 import { replayTour } from '../../hooks/useTour';
-import { lower, useSectorTerms } from '@/hooks/useSectorTerms';
-import { CourtClerks } from '../../components/dashboard/CourtClerks';
-import { navLabel } from '../../components/dashboard/courtNav';
+import { deskIsLine, deskWord, lower, useSectorTerms } from '@/hooks/useSectorTerms';
+import { CourtClerks, type Clerk } from '../../components/dashboard/CourtClerks';
+import { CourtOverview } from '../../components/dashboard/CourtOverview';
+import { isCourt, navLabel } from '../../components/dashboard/courtNav';
+import { AssignBoard, type BoardDesk, type BoardPerson, type BoardToday } from '../../components/dashboard/AssignBoard';
 
 /* ══════════════════════ types ══════════════════════ */
 export type SupDesk = {
@@ -36,6 +40,14 @@ export type SupDesk = {
   waiting: number; servedToday: number;
   /** the person seated here is on a break, so the window is closed */
   onBreak?: boolean;
+  /** The line this desk serves. */
+  serviceId?: string | null;
+  /** Longest wait to be called each half hour today, on this desk's line. */
+  bars?: Array<{ at: string; minutes: number }>;
+  /** The ticket called to this desk now, if any. */
+  nowServing?: string | null;
+  /** When this desk last called someone, e.g. "10:17". */
+  lastCalled?: string | null;
 };
 export type SupStaff = {
   id: string; name: string; deskId: string | null; desk: string;
@@ -94,6 +106,10 @@ export type SupTabData = {
   /** Trend behind each headline stat. The approved board has a sparkline under
       every one of the four, so they are part of the data contract, not decoration. */
   sparks: { waiting: number[]; wait: number[]; served: number[]; covered: number[] };
+  /** The wait target in minutes; null when none is set. */
+  waitTarget: number | null;
+  /** False until the desks feed has answered, so an empty list is not read as "none". */
+  desksLoaded: boolean;
 };
 
 /* ══════════════════════ fixtures ══════════════════════ */
@@ -147,6 +163,8 @@ export const SUP_FIXTURES: SupTabData = {
   assigned: {}, onAssign: () => {},
   sectionNames: [...new Set(FX_DESKS.map((x) => x.svc))],
   sparks: { waiting: [4, 7, 11, 14, 16, 17], wait: [24, 29, 33, 37, 39, 41], served: [6, 19, 37, 61, 80, 96], covered: [5, 5, 4, 4, 3, 3] },
+  waitTarget: 30,
+  desksLoaded: true,
   window: { label: 'Today', days: 1, visitors: 112, completed: 96, noShows: 9 },
 };
 
@@ -157,6 +175,8 @@ export const SUP_EMPTY: SupTabData = {
   assigned: {}, onAssign: () => {},
   sectionNames: [],
   sparks: { waiting: [], wait: [], served: [], covered: [] },
+  waitTarget: null,
+  desksLoaded: true,
 };
 
 const SupCtx = createContext<SupTabData>(SUP_FIXTURES);
@@ -180,199 +200,118 @@ const SUP_STATE_KIND: Record<SupStaff['state'], 'free' | 'neutral' | 'soon' | 'b
 };
 
 /* ══════════════════════ 1 · DESK ASSIGNMENT ══════════════════════ */
-/**
- * The full board: every service in this section, every counter that belongs to
- * it, and everyone who could sit at one. This is the screen a supervisor plans
- * the shift on, so it gets the width — the desks are the point, not a sidebar.
- *
- * BOTH input methods, on purpose. Dragging is what people reach for with a
- * mouse; tapping is the only thing that works on a tablet on the floor, because
- * HTML drag-and-drop does not fire on touch. Same outcome either way.
- *
- * AVAILABILITY IS COLOUR-CODED, and it answers one question — can I put this
- * person on a desk?
- *   green  free to cover    can be placed
- *   grey   serving          busy, working normally
- *   amber  on break / due   NOT placeable, and that is the point of the colour
- *   red    idle with queue  needs attention now
- */
-const PLACEABLE: SupStaff['state'][] = ['unassigned', 'serving', 'idle'];
-
 const STATE_CLASS: Record<SupStaff['state'], string> = {
   unassigned: 'is-free', serving: 'is-serving', break: 'is-break', idle: 'is-idle', off: 'is-off',
 };
 
-export function SupDesksTab() {
+/** /hearings/floor, the parts this board reads. */
+type FloorRoom = { service_id: string | null; counter_id: string | null; room: string; shared_line: boolean;
+  listed: number; waiting: number; in_court: number; dealt_with: number; not_arrived: number; now_hearing: string | null };
+type Floor = { totals: { listed: number; waiting: number; dealt_with: number; not_arrived: number }; rooms: FloorRoom[] };
+
+/**
+ * Clerk Assignment in a court, Desk Assignment elsewhere: the approved board
+ * (AssignBoard), fed from the live desks, people and, in a court, the floor.
+ */
+export function SupDesksTab({ businessId, branchId }: { businessId?: string | null; branchId?: string | null }) {
   const w = useSectorTerms();
   const d = useSup();
   const staffNow = useStaffWithDesks(d);
-  const [picked, setPicked] = useState<string | null>(null);
-  const [dropTarget, setDropTarget] = useState<string | null>(null);
-  /* Assignments come from the CONTEXT, which writes them to the database. This
-     board used to keep its own copy, which is why a move made here appeared on
-     the Section Board but never the other way round — two boards, two truths. */
-
-  /* Every hook must run on every render — this useMemo used to sit BELOW the
-     empty-state guard, so when the guard fired React saw fewer hooks than the
-     previous render and tore the tree down. That is the black screen: live data
-     arrives after first paint, so the guard fires once and then stops firing. */
-  const byService = useMemo(() => {
-    const m = new Map<string, SupDesk[]>();
-    for (const dk of d.desks) m.set(dk.svc, [...(m.get(dk.svc) || []), dk]);
-    return [...m.entries()];
-  }, [d.desks]);
+  const court = isCourt(w);
+  const floor = useQuery({
+    queryKey: ['court-floor', businessId, branchId],
+    queryFn: () => api.get<Floor>(`/hearings/floor?business_id=${businessId}${branchId ? `&branch_id=${branchId}` : ''}`),
+    enabled: court && Boolean(businessId),
+    refetchInterval: 15_000,
+  });
 
   if (!d.desks.length) {
-    return <EmptyTab title={`No Desks In This ${w.section.one} Yet`}
-      body={`Desks are configured when the ${lower(w.location.one)} is set up. Once they exist you can assign people to them here, and the board will show where the holes are.`} />;
+    if (!d.desksLoaded) return null;
+    return <EmptyTab title={`No ${w.window.many} In This ${w.section.one} Yet`}
+      body={`${w.window.many} are set up with the ${lower(w.location.one)}. Once they exist you can put people on them here, and the board will show where the holes are.`} />;
   }
 
-  /** Who is on a desk, from the shared (database-backed) assignments. */
-  const staffAt = (deskId: string) => {
-    const id = deskId in d.assigned ? d.assigned[deskId]
-      : d.desks.find((x) => x.id === deskId)?.staffId ?? null;
-    return id ? staffNow.find((s) => s.id === id) || null : null;
-  };
+  const target = d.waitTarget;
+  const roomOf = (dk: SupDesk) => floor.data?.rooms.find((r) => r.counter_id === dk.id)
+    || floor.data?.rooms.find((r) => !r.counter_id && r.service_id && r.service_id === dk.serviceId) || null;
+  const byId = new Map(staffNow.map((s) => [s.id, s]));
 
-  const place = (deskId: string, staffId: string) => {
-    const person = staffNow.find((s) => s.id === staffId);
-    // Someone on a break is not available — the amber is not decoration.
-    if (!person || !PLACEABLE.includes(person.state)) return;
-    for (const dk of d.desks) if (staffAt(dk.id)?.id === staffId) d.onAssign(dk.id, null);
-    d.onAssign(deskId, staffId);
-    setPicked(null);
-    setDropTarget(null);
-  };
+  const desks: BoardDesk[] = d.desks.map((dk) => {
+    const staffId = dk.id in d.assigned ? d.assigned[dk.id] : dk.staffId;
+    const who = staffId ? byId.get(staffId) : undefined;
+    const bars = (dk.bars || []).map((b) => b.minutes);
+    const longest = bars[bars.length - 1] || 0;
+    const room = court ? roomOf(dk) : null;
+    const stopped = who?.state === 'idle';
+    const waitWords = `Longest wait ${longest} min · ${dk.waiting} waiting`;
+    return {
+      id: dk.id,
+      label: dk.label,
+      group: dk.svc,
+      staffId: who ? who.id : null,
+      waiting: room ? room.waiting : dk.waiting,
+      done: room ? room.dealt_with : dk.servedToday,
+      listed: room && !room.shared_line ? room.listed : undefined,
+      bars,
+      barLabels: (dk.bars || []).map((b) => b.at),
+      now: room
+        ? (room.now_hearing ? `Hearing ${room.now_hearing}` : !room.shared_line && room.listed && room.dealt_with >= room.listed ? 'List finished for today' : room.waiting ? `${room.waiting} waiting to be called` : 'Nobody waiting')
+        : (dk.nowServing ? `Serving ${dk.nowServing}` : dk.waiting ? `${dk.waiting} waiting in this line` : 'Nobody waiting'),
+      flag: stopped ? 'overrun' : who?.state === 'break' ? 'behind' : undefined,
+      problem: stopped ? (who?.note || `Nobody called since ${dk.lastCalled || 'opening'} · ${dk.waiting} waiting`)
+        : who?.state === 'break' ? `${who.name} is on a break · ${dk.waiting} waiting`
+          : waitWords,
+      says: stopped ? `has called nobody since ${dk.lastCalled || 'opening'}, with ${dk.waiting} waiting`
+        : who?.state === 'break' ? `is closed while ${who.name} is on a break`
+          : `has had someone waiting ${longest} min`,
+    };
+  });
 
-  const clear = (deskId: string) => d.onAssign(deskId, null);
+  const people: BoardPerson[] = staffNow.map((s) => ({
+    id: s.id,
+    name: s.name,
+    state: s.state === 'off' ? 'off' : s.state === 'break' ? 'break' : 'available',
+    note: s.state === 'break' ? 'On a break' : s.state === 'off' ? 'Not in today' : s.onSince !== '—' ? `In since ${s.onSince}` : 'Free now',
+  }));
 
-  const roster = staffNow.filter((s) => s.state !== 'off');
-  /* Someone on a break is not covering their desk. A new person placed on it is. */
-  const isCovered = (x: SupDesk) => Boolean(staffAt(x.id)) && staffAt(x.id)?.state !== 'break';
-  const covered = d.desks.filter(isCovered).length;
-  const empty = d.desks.length - covered;
-  const uncoveredWithQueue = d.desks.filter((x) => !isCovered(x) && x.waiting > 0);
-  const placedIds = new Set(d.desks.map((x) => staffAt(x.id)?.id).filter(Boolean));
-  const free = roster.filter((s) => !placedIds.has(s.id) && PLACEABLE.includes(s.state));
-
+  const today: BoardToday = court && floor.data
+    ? {
+        title: `${floor.data.totals.listed} Matters Listed Today`, note: d.branchName,
+        parts: [
+          { label: w.served, n: floor.data.totals.dealt_with, color: 'var(--c-primary)' },
+          { label: 'Before The Court', n: floor.data.rooms.reduce((t, r) => t + r.in_court, 0), color: 'var(--c-primary-bright)' },
+          { label: 'Waiting', n: floor.data.totals.waiting, color: 'var(--c-second)' },
+          { label: 'Not Arrived', n: floor.data.totals.not_arrived, color: 'var(--c-faint)' },
+        ],
+      }
+    : (() => {
+        const served = d.desks.reduce((t, x) => t + x.servedToday, 0);
+        const being = d.desks.filter((x) => x.nowServing).length;
+        const waiting = d.desks.reduce((t, x) => t + x.waiting, 0);
+        return {
+          title: `${served + being + waiting} ${w.visitor.many} Today`, note: d.sectionName,
+          parts: [
+            { label: w.served, n: served, color: 'var(--c-primary)' },
+            { label: 'Being Served', n: being, color: 'var(--c-primary-bright)' },
+            { label: 'Waiting', n: waiting, color: 'var(--c-second)' },
+          ],
+        };
+      })();
 
   return (
-    <div className="qx-grid">
-      <Stat span={3} icon={CheckCircle2} tone={empty ? 'warn' : 'primary'}
-        label="Desks Covered" value={`${covered} of ${d.desks.length}`}
-        foot={empty ? `${empty} ${empty === 1 ? 'desk' : 'desks'} sitting empty` : 'Every desk has someone on it'} />
-      <Stat span={3} icon={AlertTriangle} tone={uncoveredWithQueue.length ? 'bad' : 'primary'}
-        label="Empty With A Queue" value={uncoveredWithQueue.length}
-        chip={uncoveredWithQueue.length ? { dir: 'bad', text: 'Now' } : { dir: 'flat', text: 'Clear' }}
-        foot={uncoveredWithQueue.length
-          // Naming every desk overflowed the card once a branch had 25 of them.
-          ? `${uncoveredWithQueue.slice(0, 2).map((x) => x.label).join(', ')}${uncoveredWithQueue.length > 2 ? ` and ${uncoveredWithQueue.length - 2} more` : ''}`
-          : 'No one is waiting on an empty desk'} />
-      <Stat span={3} icon={Coffee} label="Free To Cover" value={free.length}
-        foot={free.length ? 'Can be placed on any desk' : 'Everyone available is on a desk'} />
-      <Stat span={3} icon={Clock} label="Shift" value={`${d.shiftFrom} – ${d.shiftTo}`}
-        foot={`${d.sectionName} · ${d.branchName}`} />
-
-      {/* ── the people ── */}
-      <Card span={12} title={<>Who Is In {`This ${w.section.one}`}<span className="qx-count">{roster.length}</span></>}
-        cap={picked
-          ? 'Now choose a desk below — or drag them onto one'
-          : 'Drag someone onto a desk, or tap them and then tap the desk. Green can be placed; amber cannot.'}>
-        <div className="qs-pool">
-          {roster.map((s) => {
-            const canPlace = PLACEABLE.includes(s.state);
-            const on = picked === s.id;
-            const at = d.desks.find((dk) => staffAt(dk.id)?.id === s.id);
-            return (
-              <button key={s.id} type="button"
-                className={`qs-person ${STATE_CLASS[s.state]}`}
-                aria-pressed={on}
-                disabled={!canPlace}
-                draggable={canPlace}
-                onDragStart={(e) => { e.dataTransfer.setData('text/plain', s.id); setPicked(s.id); }}
-                onDragEnd={() => { setPicked(null); setDropTarget(null); }}
-                onClick={() => setPicked(on ? null : s.id)}
-                title={canPlace ? undefined : 'On a break — not available to place'}>
-                <span className="qx-av" style={avatarStyle(s.name)}>{initials(s.name)}</span>
-                <span className="nm">
-                  <b title={s.name}>{s.name}</b>
-                  <small>{SUP_STATE_LABEL[s.state]}{at ? ` · ${at.label}` : ''}</small>
-                </span>
-                {s.breakDue ? <Chip dir="warn" arrow="none">Break Due</Chip> : null}
-              </button>
-            );
-          })}
-        </div>
-        <div className="qs-key">
-          <span><i style={{ background: 'var(--c-free)' }} />Free to cover — can be placed</span>
-          <span><i style={{ background: 'var(--c-line-2)' }} />Serving — working normally</span>
-          <span><i style={{ background: 'var(--c-warn)' }} />On break or due one — cannot be placed</span>
-          <span><i style={{ background: 'var(--c-bad)' }} />Idle while people wait — needs you</span>
-        </div>
-      </Card>
-
-      {/* ── the desks, every service, full width ── */}
-      <Card span={12} title={`Every Desk In This ${w.section.one}`}
-        cap={`A desk is only flagged when people are actually waiting for it — an empty desk on a quiet ${lower(w.service.one)} costs nothing.`}
-        tools={<span className="qx-tag">Saved As You Go</span>}>
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-          {byService.map(([svc, desks]) => {
-            const svcCovered = desks.filter((x) => staffAt(x.id)).length;
-            const svcWaiting = desks.reduce((t, x) => t + x.waiting, 0);
-            return (
-              <div className="qs-lane" key={svc}>
-                <div className="qs-lanetop">
-                  <span className="qx-av" style={avatarStyle(svc)}>{initials(svc)}</span>
-                  <div style={{ minWidth: 0 }}>
-                    <b>{svc}</b>
-                    <small>{svcCovered} of {desks.length} desks covered · {svcWaiting} waiting</small>
-                  </div>
-                  <Chip dir={svcCovered < desks.length && svcWaiting > 0 ? 'bad' : 'flat'} arrow="none">
-                    {svcCovered}/{desks.length}
-                  </Chip>
-                </div>
-                <div className="qs-grid">
-                  {desks.map((dk) => {
-                    const who = staffAt(dk.id);
-                    const away = who?.state === 'break';
-                    const alert = (!who || away) && dk.waiting > 0;
-                    const isDrop = dropTarget === dk.id;
-                    return (
-                      <button key={dk.id} type="button"
-                        className={`qs-slot${who ? ' filled' : ''}${alert ? ' alert' : ''}${isDrop ? ' drop' : ''}`}
-                        aria-label={who ? `${dk.label}, ${who.name}` : `${dk.label}, empty`}
-                        onClick={() => (picked ? place(dk.id, picked) : who ? clear(dk.id) : undefined)}
-                        onDragOver={(e) => { e.preventDefault(); setDropTarget(dk.id); }}
-                        onDragLeave={() => setDropTarget((t) => (t === dk.id ? null : t))}
-                        onDrop={(e) => { e.preventDefault(); const id = e.dataTransfer.getData('text/plain'); if (id) place(dk.id, id); }}
-                        title={picked ? 'Tap to place them here' : who ? 'Tap to take them off this desk' : undefined}>
-                        <span className="lbl">
-                          <b>{dk.label}</b>
-                          <small style={alert ? { color: 'var(--c-bad)' } : undefined}>{dk.waiting} waiting</small>
-                        </span>
-                        {who ? (
-                          <span className="who">
-                            <span className="qx-av" style={avatarStyle(who.name)}>{initials(who.name)}</span>
-                            <span className="nm" title={who.name}>{who.name}</span>
-                          </span>
-                        ) : (
-                          <span className="none">{alert ? 'Empty — people waiting' : 'Empty'}</span>
-                        )}
-                        {who ? <span className="none" style={away ? { color: 'var(--c-warn)' } : undefined}>{away ? `On Break · ${w.window.one} Closed` : `${dk.servedToday} seen today`}</span> : null}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-            );
-          })}
-        </div>
-        <div style={{ marginTop: 14 }}>
-          <Note icon={Zap} title="Changes Save Immediately"
-            body="A move is recorded as you make it and is visible on every screen, including the person's own. It takes effect on their next call, so nobody mid-conversation is interrupted." />
-        </div>
-      </Card>
-    </div>
+    <AssignBoard
+      words={{
+        staff: w.staff.one, staffMany: w.staff.many, desk: w.window.one, deskMany: w.window.many,
+        on: court ? 'In' : 'On', allChips: `All ${deskIsLine(w) ? w.window.many : w.service.many}`,
+        served: w.served, section: w.section.one, sectionMany: w.section.many, place: d.branchName,
+        across: `Across The ${w.location.one}`, byDesk: deskIsLine(w),
+      }}
+      target={target}
+      desks={desks}
+      people={people}
+      today={today}
+      onAssign={d.onAssign}
+    />
   );
 }
 
@@ -471,6 +410,8 @@ export function SupStaffTab() {
 export function SupBusyTab({ onNav }: { onNav: (k: string) => void }) {
   const w = useSectorTerms();
   const d = useSup();
+  const desk = deskWord(w);
+  const label = d.periodLabel ?? 'Today';
   const perHour = d.hours.map((_, i) => d.deskHeat.reduce((t, r) => t + (r[i] ?? 0), 0));
   const open = perHour.filter((v) => v > 0);
   const peak = open.length ? perHour.indexOf(Math.max(...open)) : -1;
@@ -478,16 +419,16 @@ export function SupBusyTab({ onNav }: { onNav: (k: string) => void }) {
 
   if (!d.deskHeat.length || !d.hours.length || peak < 0) {
     return <EmptyTab title={`No Pattern For This ${w.section.one} Yet`}
-      body="A few days of visits are needed before an hourly pattern is worth reading. Once there is enough, this shows when to have every desk covered and when a break costs nothing." />;
+      body={`A few days of ${lower(w.visit.many)} are needed before an hourly pattern is worth reading. Once there is enough, this shows when to have every ${lower(desk.one)} covered and when a break costs nothing.`} />;
   }
 
   return (
     <div className="qx-grid">
       <Stat span={4} icon={Clock} tone="bad" label="Busiest Hour" value={d.hours[peak]}
-        chip={{ dir: 'bad', text: 'Peak' }} foot={`${perHour[peak]} people join this ${lower(w.section.one)} in that hour`} />
+        chip={{ dir: 'bad', text: 'Peak' }} foot={`${perHour[peak]} ${lower(w.arrive.past)} during that hour · ${label}`} />
       <Stat span={4} icon={Coffee} label="Best Hour For Breaks" value={d.hours[quiet]}
         foot="Quietest hour — send people then and it costs nothing" />
-      <Stat span={4} icon={Users} label={`Desks In This ${w.section.one}`} value={d.desks.length}
+      <Stat span={4} icon={Users} label={`${desk.many} In This ${w.section.one}`} value={d.desks.length}
         foot={`${d.desks.filter((x) => x.staffId).length} covered right now`} />
 
       {/* The period window, and the only place on this dashboard where the
@@ -500,21 +441,21 @@ export function SupBusyTab({ onNav }: { onNav: (k: string) => void }) {
         <>
           <Stat span={4} icon={CheckCircle2} label={`${w.served} · ${d.window.label}`}
             value={d.window.completed}
-            foot={d.window.days > 1 ? `Across ${d.window.days} days` : 'Finished at a desk today'} />
-          <Stat span={4} icon={Users} label={`Joined The Line · ${d.window.label}`}
+            foot={d.window.days > 1 ? `Across ${d.window.days} days` : `Finished at a ${lower(desk.one)} today`} />
+          <Stat span={4} icon={Users} label={`${w.arrive.past} · ${d.window.label}`}
             value={d.window.visitors}
             foot={d.window.visitors > d.window.completed
-              ? `${d.window.visitors - d.window.completed} did not finish at a desk`
-              : `Everyone who joined was ${lower(w.served)}`} />
+              ? `${d.window.visitors - d.window.completed} did not finish at a ${lower(desk.one)}`
+              : `Everyone who ${lower(w.arrive.past)} was ${lower(w.served)}`} />
           <Stat span={4} icon={Clock}
             tone={d.window.visitors > 0 && d.window.noShows / d.window.visitors > 0.1 ? 'bad' : 'primary'}
-            label={`No-Shows · ${d.window.label}`}
+            label={`${w.noShow.many} · ${d.window.label}`}
             value={d.window.noShows}
             chip={d.window.visitors > 0
               ? { dir: d.window.noShows / d.window.visitors > 0.1 ? 'bad' : 'good',
                   text: `${Math.round((d.window.noShows / d.window.visitors) * 100)}%` }
               : undefined}
-            foot="Called but not at the desk" />
+            foot={`Called but not at the ${lower(desk.one)}`} />
         </>
       ) : (
         /* Absent is not the same as zero, and it is not the same as nothing
@@ -526,12 +467,12 @@ export function SupBusyTab({ onNav }: { onNav: (k: string) => void }) {
         <Card span={12} title="No Completed Days In This Window">
           <Note icon={CalendarClock}
             title="Nothing finished in this range yet"
-            body={`A day is totalled after it ends, so today's figures appear once the day is rolled up. The ${w.section.one} Board is live and unaffected — choose 7 Days or 30 Days to see finished days.`} />
+            body={`A day is totalled after it ends, so today's figures appear once the day is rolled up. The ${navLabel('supervisor', w, 'overview', `${w.section.one} Board`)} is live and unaffected — choose 7 Days or 30 Days to see finished days.`} />
         </Card>
       )}
 
       <Card span={12} title={`When This ${w.section.one} Is Busy`}
-        cap="Visits per hour by desk. Cover the darkest cells; the pale ones are safe for breaks.">
+        cap={`${w.visit.many} per hour · ${label}. Cover the darkest cells; the pale ones are safe for breaks.`}>
         {/* Rows are SECTIONS, not desks. A section is the service (TRN); a desk
             is one counter inside it (TRN-1). Demand belongs to the service —
             listing TRN-1..TRN-4 separately said nothing a supervisor can act on. */}
@@ -539,19 +480,19 @@ export function SupBusyTab({ onNav }: { onNav: (k: string) => void }) {
           data={heatData(d.deskHeat)} display={d.deskHeat} unit="" />
       </Card>
 
-      <Card span={8} title="Through The Shift" cap={`Everyone joining this ${lower(w.section.one)}'s line, by hour`}>
+      <Card span={8} title="Through The Shift" cap={`People who ${lower(w.arrive.past)}, by hour, in this ${lower(w.section.one)} · ${label}`}>
         <div className="qx-chartfill">
-          <Chart values={perHour} labels={d.hours} label="Average Day" unit="joins" h={230} />
+          <Chart values={perHour} labels={d.hours} label={label} unit={lower(w.visit.many)} h={230} />
         </div>
       </Card>
 
       <div className="qx-stack s4">
         <Focus eyebrow="Do This Next"
-          title={`Have Every Desk Covered By ${d.hours[peak]}`}
+          title={`Have Every ${desk.one} Covered By ${d.hours[peak]}`}
           body={`${d.hours[peak]} is when this ${lower(w.section.one)} is busiest. ${d.hours[quiet]} is the lightest hour, which is when breaks should go so nobody is away at the peak.`}
           stats={[{ label: 'Peak Hour', value: d.hours[peak], dir: 'bad' }, { label: 'Send Breaks', value: d.hours[quiet], dir: 'good' }]}
           action={{ label: `Open ${navLabel('supervisor', w, 'desks', 'Desk Assignment')}`, onClick: () => onNav('desks') }} />
-        <Card title={`Busiest ${w.service.many}`} cap="Visits per day across the shift">
+        <Card title={`Busiest ${w.service.many}`} cap={`${w.visit.many} · ${label}`}>
           <Bars items={d.sectionNames.map((n, i) => ({ name: n, value: d.deskHeat[i]?.reduce((t, v) => t + v, 0) || 0 }))} />
         </Card>
       </div>
@@ -565,10 +506,11 @@ export function SupTargetsTab() {
   const d = useSup();
   if (!d.targets.length) {
     return <EmptyTab title={`No Targets For This ${w.section.one} Yet`}
-      body={`Targets are set by your ${lower(w.roles.manager)} and executive. Once they are in place this shows what this ${lower(w.section.one)} is held to and how far off it is.`} />;
+      body={`Targets are set by your ${lower(w.roles.manager)} and ${lower(w.roles.executive)}. Once they are in place this shows what this ${lower(w.section.one)} is held to and how far off it is.`} />;
   }
   const isMet = (t: SupTargetRow) => (t.goodWhen === 'down' ? t.now <= t.target : t.now >= t.target);
   const met = d.targets.filter(isMet).length;
+  const desk = deskWord(w);
 
   return (
     <div className="qx-grid">
@@ -626,10 +568,10 @@ export function SupTargetsTab() {
         </Card>
         <Note icon={met === d.targets.length ? CheckCircle2 : AlertTriangle}
           tone={met === d.targets.length ? undefined : 'warn'}
-          title={met === d.targets.length ? 'Every Target Met' : 'Desk Cover Is The Usual Cause'}
+          title={met === d.targets.length ? 'Every Target Met' : `${desk.one} Cover Is The Usual Cause`}
           body={met === d.targets.length
-            ? 'This section is inside every number it is held to.'
-            : `Wait time in a ${lower(w.section.one)} almost always traces back to a desk sitting empty at the peak hour rather than to how fast anyone is working.`} />
+            ? `This ${lower(w.section.one)} is inside every number it is held to.`
+            : `Wait time in a ${lower(w.section.one)} almost always traces back to a ${lower(desk.one)} sitting empty at the peak hour rather than to how fast anyone is working.`} />
       </div>
     </div>
   );
@@ -649,7 +591,7 @@ export function SupSupportTab() {
   return (
     <div className="qx-grid">
       <Card span={8} title={<>Common Questions<span className="qx-count">{shown.length}</span></>}
-        cap="The things supervisors ask most"
+        cap={`The things ${lower(w.roles.supervisor)}s ask most`}
         tools={<InlineSearch value={q} onChange={setQ} placeholder="Search Help…" />}>
         {!d.faq.length ? <div className="qx-empty">Help topics are on their way.</div> : null}
         {d.faq.length && !shown.length ? <div className="qx-empty">Nothing matches “{q}”.</div> : null}
@@ -664,9 +606,9 @@ export function SupSupportTab() {
       </Card>
 
       <div className="qx-stack s4">
-        <Card title="Ask Your Manager" cap={`For anything set above this ${lower(w.section.one)}`}>
+        <Card title={`Ask Your ${w.manager.one}`} cap={`For anything set above this ${lower(w.section.one)}`}>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 9 }}>
-            <button type="button" className="qx-btn"><MessageSquare size={14} />Message Your Manager</button>
+            <button type="button" className="qx-btn"><MessageSquare size={14} />{`Message Your ${w.manager.one}`}</button>
             {/* A real mailto, where this was a <button> with no onClick — four dead
                 controls sat on this panel. The phone row is gone rather than
                 relabelled: "(876) 555-0142" is a fabricated number (555 is a
@@ -684,8 +626,8 @@ export function SupSupportTab() {
         <Card title={`This ${w.section.one}`} cap="Useful when reporting a problem">
           <div className="qx-setrow"><div><b>{w.section.one}</b></div><span className="qx-tag">{d.sectionName}</span></div>
           <div className="qx-setrow"><div><b>{w.location.one}</b></div><span className="qx-tag">{d.branchName}</span></div>
-          <div className="qx-setrow"><div><b>Supervisor</b></div><span className="qx-tag">{d.supervisorName}</span></div>
-          <div className="qx-setrow"><div><b>Desks</b></div><span className="qx-tag">{d.desks.length}</span></div>
+          <div className="qx-setrow"><div><b>{w.roles.supervisor}</b></div><span className="qx-tag">{d.supervisorName}</span></div>
+          <div className="qx-setrow"><div><b>{deskWord(w).many}</b></div><span className="qx-tag">{d.desks.length}</span></div>
         </Card>
       </div>
     </div>
@@ -695,7 +637,6 @@ export function SupSupportTab() {
 /* ══════════════════════ resolver ══════════════════════ */
 export function supTab(tab: string, onNav: (k: string) => void) {
   switch (tab) {
-    case 'desks': return <SupDesksTab />;
     case 'staff': return <SupStaffTab />;
     case 'busy': return <SupBusyTab onNav={onNav} />;
     case 'targets': return <SupTargetsTab />;
@@ -741,7 +682,7 @@ function useStaffWithDesks(d: SupTabData) {
     }
     return d.staff.map((s) => {
       const desk = deskOf.get(String(s.id));
-      if (desk) return { ...s, desk, deskId: desk, state: s.state === 'idle' ? 'idle' : 'serving' as SupStaff['state'] };
+      if (desk) return { ...s, desk, deskId: desk, state: (s.state === 'off' || s.state === 'break' || s.state === 'idle' ? s.state : 'serving') as SupStaff['state'] };
       // Off the roster stays off; everyone else without a desk is free to cover.
       if (s.state === 'off' || s.state === 'break') return s;
       return { ...s, desk: '—', deskId: null, state: 'unassigned' as SupStaff['state'] };
@@ -750,16 +691,20 @@ function useStaffWithDesks(d: SupTabData) {
 }
 
 /** The Clerks screen in a court: the same people and desks, read as courtrooms. */
-export function SupCourtClerks({ businessId, branchId }: { businessId?: string | null; branchId?: string | null }) {
+function useSupClerks(): Clerk[] {
   const d = useSup();
-  const staffNow = useStaffWithDesks(d);
-  return (
-    <CourtClerks role="supervisor" businessId={businessId} branchId={branchId}
-      clerks={staffNow.map((s) => ({
-        id: s.id, name: s.name, room: s.desk === '—' ? null : s.desk, since: s.onSince, dealt: s.seen,
-        present: s.state === 'off' ? 'off' : s.state === 'break' ? 'break' : 'on',
-      }))} />
-  );
+  return useStaffWithDesks(d).map((s) => ({
+    id: s.id, name: s.name, room: s.desk === '—' ? null : s.desk, since: s.onSince, dealt: s.seen,
+    present: s.state === 'off' ? 'off' : s.state === 'break' ? 'break' : 'on',
+  }));
+}
+
+export function SupCourtClerks({ businessId, branchId }: { businessId?: string | null; branchId?: string | null }) {
+  return <CourtClerks role="supervisor" businessId={businessId} branchId={branchId} clerks={useSupClerks()} />;
+}
+
+export function SupCourtOverview({ businessId, branchId, onNav }: { businessId?: string | null; branchId?: string | null; onNav: (k: string) => void }) {
+  return <CourtOverview role="supervisor" businessId={businessId} branchId={branchId} onNav={onNav} clerks={useSupClerks()} />;
 }
 
 export function SupOverviewQX({ onNav }: { onNav: (k: string) => void }) {

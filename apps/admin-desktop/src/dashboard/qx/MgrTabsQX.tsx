@@ -23,15 +23,16 @@ import { TargetHistory } from './TargetHistory';
 import { ClosuresPanel } from '../../components/dashboard/ClosuresPanel';
 import { LobbyScreensPanel } from '../../components/dashboard/LobbyScreensPanel';
 import { BranchTwoFactorPanel, MicrosoftAccountPanel } from '../../components/dashboard/TwoFactorPanel';
+import { SettingsMenu } from '../../components/dashboard/SettingsMenu';
 import { createContext, useContext, useMemo, useState } from 'react';
 import { deskIsLine, useSectorTerms, lower, type SectorTerms } from '@/hooks/useSectorTerms';
 import {
-  AlertTriangle, ArrowRight, Check, CheckCircle2, ChevronDown, Clock, Coffee, Download,
-  FileText, Headphones, Mail, MessageSquare, Plus, TrendingUp, UserX, Users, Waypoints, Zap, PlayCircle,
+  AlertTriangle, ArrowRight, Bell, Building2, CalendarOff, Check, CheckCircle2, ChevronDown, Clock, Coffee, Download,
+  FileText, Headphones, KeyRound, Mail, MessageSquare, MonitorPlay, Plus, ShieldCheck, TrendingUp, UserX, Users, Waypoints, Zap, PlayCircle,
 } from 'lucide-react';
 import {
   Card, Stat, Chart, Table, Row, InlineSearch, IconBtn, Status, Focus, Note, Heatmap,
-  Funnel, LegendToggle,
+  Funnel, LegendToggle, TargetBars,
   Chip, Select, Ring, avatarStyle, initials,
 } from '@/design/ui';
 import { Seg, Bars, Toggle, EmptyTab } from './ExecTabsQX';
@@ -40,7 +41,8 @@ import { fmtN } from '../insights';
 import { replayTour } from '../../hooks/useTour';
 import { buildBranchReportDoc, stripPageMarks, type Edition } from '../branchReportDoc';
 import { ReportDownloadButtons, ReportPreview } from './ReportExport';
-import { CourtClerks } from '../../components/dashboard/CourtClerks';
+import { CourtClerks, type Clerk } from '../../components/dashboard/CourtClerks';
+import { CourtOverview } from '../../components/dashboard/CourtOverview';
 import { navLabel } from '../../components/dashboard/courtNav';
 
 /* ══════════════════════ window cover ══════════════════════
@@ -369,15 +371,20 @@ export function MgrStaffTab() {
 }
 
 /** The Clerks screen in a court: the same people and desks, read as courtrooms. */
-export function MgrCourtClerks({ businessId, branchId }: { businessId?: string | null; branchId?: string | null }) {
+function useMgrClerks(): Clerk[] {
   const d = useMgr();
-  return (
-    <CourtClerks role="manager" businessId={businessId} branchId={branchId}
-      clerks={d.staff.map((s) => ({
-        id: s.id, name: s.name, room: s.counter === '—' ? null : s.counter, since: s.since, dealt: s.seen,
-        present: s.state === 'off' ? 'off' : s.state === 'break' ? 'break' : 'on',
-      }))} />
-  );
+  return d.staff.map((s) => ({
+    id: s.id, name: s.name, room: s.counter === '—' ? null : s.counter, since: s.since, dealt: s.seen,
+    present: s.state === 'off' ? 'off' : s.state === 'break' ? 'break' : 'on',
+  }));
+}
+
+export function MgrCourtClerks({ businessId, branchId }: { businessId?: string | null; branchId?: string | null }) {
+  return <CourtClerks role="manager" businessId={businessId} branchId={branchId} clerks={useMgrClerks()} />;
+}
+
+export function MgrCourtOverview({ businessId, branchId, onNav }: { businessId?: string | null; branchId?: string | null; onNav: (k: string) => void }) {
+  return <CourtOverview role="manager" businessId={businessId} branchId={branchId} onNav={onNav} clerks={useMgrClerks()} />;
 }
 
 /* ══════════════════════ 2 · SERVICES ══════════════════════ */
@@ -511,15 +518,15 @@ export function MgrBusyTab({ onNav }: { onNav: (k: string) => void }) {
     ? operating.reduce((a, b) => (b.v < a.v ? b : a)).i : -1;
 
   if (!d.svcHeat.length || !d.hours.length || peak < 0) {
-    return <EmptyTab title={`No Visits · ${label}`}
-      body={`Nobody joined a line at ${here} in this period. Choose a longer period, or step back to an earlier one with the arrows on the date.`} />;
+    return <EmptyTab title={`No ${t.visit.many} · ${label}`}
+      body={`Nobody ${lower(t.arrive.past)} at ${here} in this period. Choose a longer period, or step back to an earlier one with the arrows on the date.`} />;
   }
 
   return (
     <div className="qx-grid">
       <Stat span={3} icon={TrendingUp} tone="bad" label="Busiest Hour" value={d.hours[peak]}
         chip={{ dir: 'bad', text: 'Peak' }}
-        foot={`${fmtN(perHour[peak])} joined in that hour · ${label}`} />
+        foot={`${fmtN(perHour[peak])} ${lower(t.arrive.past)} during that hour · ${label}`} />
       <Stat span={3} icon={Coffee} label="Best Hour For Breaks" value={d.hours[quiet]}
         foot="Quietest open hour — schedule cover changes here" />
       {/* The KPI value was the three-letter code with the real name demoted to
@@ -527,25 +534,25 @@ export function MgrBusyTab({ onNav }: { onNav: (k: string) => void }) {
           the number that earns the ranking underneath. */}
       <Stat span={3} icon={Waypoints} tone="bad" label={`Heaviest ${t.service.one}`}
         value={heaviest ? heaviest.name : '—'}
-        foot={heaviest ? `${fmtN(heaviest.visits)} visits · ${label}` : `No ${lower(t.service.many)} yet`} />
+        foot={heaviest ? `${fmtN(heaviest.visits)} ${lower(t.visit.many)} · ${label}` : `No ${lower(t.service.many)} yet`} />
       <Stat span={3} icon={Clock} label="Open" value={`${d.openFrom} – ${d.openTo}`}
         foot="Remote joining opens five minutes before the doors" />
 
       <Card span={12} title="When The Pressure Lands Here"
-        cap={`Visits per hour by ${lower(t.service.one)} · ${label}. Staff the darkest cells; the pale ones are safe for breaks and training.`}>
+        cap={`${t.visit.many} per hour by ${lower(t.service.one)} · ${label}. Staff the darkest cells; the pale ones are safe for breaks and training.`}>
         <Heatmap rowLabels={d.heatRows ?? []} colLabels={d.hours}
           data={heatData(d.svcHeat)} display={d.svcHeat} unit="" />
       </Card>
 
-      <Card span={multiDay ? 8 : 12} title="Through The Day" cap={`Everyone joining a line at ${here}, by hour · ${label}`}>
+      <Card span={multiDay ? 8 : 12} title="Through The Day" cap={`People who ${lower(t.arrive.past)} at ${here}, by hour · ${label}`}>
         <div className="qx-chartfill">
-          <Chart values={perHour} labels={d.hours} label={label} unit="joins" h={230} />
+          <Chart values={perHour} labels={d.hours} label={label} unit={lower(t.visit.many)} h={230} />
         </div>
       </Card>
 
       <div className={multiDay ? 'qx-stack s4' : 'qx-stack s12'}>
         {multiDay ? (
-          <Card title="Which Day Is Heaviest" cap={`Visits per weekday · ${label}`}>
+          <Card title="Which Day Is Heaviest" cap={`${t.visit.many} per weekday · ${label}`}>
             <Bars items={d.dow.labels.map((l, i) => ({ name: l, value: d.dow.values[i] }))} />
           </Card>
         ) : null}
@@ -795,108 +802,124 @@ export function MgrSettingsTab() {
   const helperOn = d.settings?.branch.line_helper_enabled !== false;
   const idleAfter = d.settings?.alerts.idle_after_minutes ?? null;
   const lineAlert = d.settings?.alerts.line_over_target ?? 'on';
+  const saveError = d.settingsSaveState === 'error' ? (
+    <div className="qx-note t-bad" style={{ marginTop: 10 }}>
+      <b>Not saved.</b> {d.settingsSaveError || 'Try again.'}
+    </div>
+  ) : null;
+
+  const place = terms.location.one;
+  const general = (
+    <Card span={12} title={`This ${place}`} cap={`Shown to ${lower(terms.visitor.many)} in the Lyne app and on the lobby kiosk`}>
+      <div style={{ display: 'flex', flexDirection: 'column' }}>
+        <div className="qx-setrow"><div><b>{place} Name</b><small>How {lower(terms.visitor.many)} see it when choosing where to go.</small></div><span className="qx-tag">{d.branchName}</span></div>
+        <div className="qx-setrow"><div><b>Opening Hours</b><small>Also decides when remote joining opens, five minutes before the doors.</small></div><span className="qx-tag">{d.openFrom} – {d.openTo}</span></div>
+        <div className="qx-setrow"><div><b>{terms.service.many} Offered</b><small>Configured centrally. Contact your {lower(terms.roles.executive)} to add or remove one.</small></div><span className="qx-tag">{d.services.length} {terms.service.many}</span></div>
+        {/* Where each service is its own room (a court's courtrooms), this row would repeat the one above. */}
+        {terms.counter.many !== terms.service.many ? (
+          <div className="qx-setrow"><div><b>{terms.counter.many}</b><small>Physical {lower(terms.window.many)} available at this {lower(place)}.</small></div><span className="qx-tag">{d.services.reduce((t, s) => t + s.counters, 0)} {terms.counter.many}</span></div>
+        ) : null}
+      </div>
+      <div style={{ marginTop: 13 }}>
+        <Note icon={AlertTriangle} title="These Are Set Centrally"
+          body={`${place} details drive what ${lower(terms.visitor.many)} see in the app, so they are changed by your ${lower(terms.roles.executive)} rather than on the floor. The other sections are yours to control.`} />
+      </div>
+    </Card>
+  );
+  const floor = (
+    <Card span={12} title="On The Floor" cap={`Settings you control for this ${lower(place)}`}>
+      {deskIsLine(terms) ? null : (
+        <div className="qx-setrow">
+          <div>
+            <b>Allow Overflow Onto Any {terms.window.one}</b>
+            <small>When a line is long, let a free clerk call from it even if it is not their usual {lower(terms.service.one)}. Applies to this {lower(place)} only.</small>
+          </div>
+          <Toggle on={overflowOn} label="Allow overflow"
+            disabled={saving || !d.onSaveBranchSettings}
+            onClick={() => d.onSaveBranchSettings?.({ allow_overflow: !overflowOn })} />
+        </div>
+      )}
+      {/* THE OFF SWITCH FOR LINE HELPER.
+          It ships on at every branch, which is the launch decision — so
+          this is how a branch turns it off, and it has to be a toggle on
+          the tab the manager already uses rather than a SQL statement
+          somebody runs against production. The moment an agency objects to
+          a ticket being held for somebody who is not in the building, the
+          person they tell can act on it. */}
+      <div className="qx-setrow">
+        <div>
+          <b>Let Lyne Hold A Place For {terms.visitor.many}</b>
+          <small>
+            Line Helper joins the line for a {lower(terms.visitor.one)} at a time they agree, and tells them
+            when to leave home. If they are called before they arrive, their place passes to
+            the next person — up to three turns, then the ticket ends. Switch this off and
+            this {lower(place)} stops offering it.
+          </small>
+        </div>
+        <Toggle on={helperOn} label="Line Helper"
+          disabled={saving || !d.onSaveBranchSettings}
+          onClick={() => d.onSaveBranchSettings?.({ line_helper_enabled: !helperOn })} />
+      </div>
+
+      {/* Each text costs money, so this is off until a manager turns it on, and
+          only people who said yes are ever texted. */}
+      <div className="qx-setrow">
+        <div>
+          <b>Text {terms.visitor.many} When Called</b>
+          <small>{d.settings?.branch.sms_available
+            ? `Sends one text to ${lower(terms.visitor.many)} who asked for it, from the kiosk or the app. Each text is charged.`
+            : 'Texting is not switched on for Lyne yet. Until then everyone is notified in the app.'}</small>
+        </div>
+        <Toggle on={Boolean(d.settings?.branch.text_when_called)} label="Text when called"
+          disabled={saving || !d.onSaveBranchSettings || !d.settings?.branch.sms_available}
+          onClick={() => d.onSaveBranchSettings?.({ text_when_called: !d.settings?.branch.text_when_called })} />
+      </div>
+      {/* Disabled, not fake: the kiosk has no printer driver. */}
+      <div className="qx-setrow">
+        <div>
+          <b>Lobby Kiosk Prints Tickets</b>
+          <small>Needs a receipt printer at the kiosk. Until then the clerk reads the number out.</small>
+        </div>
+        <Toggle on={false} label="Kiosk printing" disabled
+          title="No kiosk printer is connected yet"
+          onClick={() => undefined} />
+      </div>
+      {saveError}
+    </Card>
+  );
+  const alerts = (
+    <Card span={12} title="Alerts To Me" cap={`Yours alone — another ${lower(terms.roles.manager)} here can choose differently`}>
+      <div className="qx-setrow">
+        <div><b>Someone Idle While People Wait</b><small>A {lower(terms.counter.one)} that has called nobody for a sustained stretch.</small></div>
+        <Select label="Idle alert" value={idleAfter === null ? 'off' : String(idleAfter)}
+          onChange={(v) => d.onSaveAlertPrefs?.({ idle_after_minutes: v === 'off' ? null : Number(v) })}
+          options={[['10', 'After 10 min'], ['20', 'After 20 min'], ['off', 'Never']]} />
+      </div>
+      <div className="qx-setrow">
+        <div><b>A Line Goes Over Target</b><small>Alerts you when a {lower(terms.service.one)} passes the wait time this {lower(place)} is held to.</small></div>
+        {/* "Hourly Summary" was offered here and could never work — there is
+            no digest/batching anywhere in the system. On or off is the truth. */}
+        <Select label="Line alert" value={lineAlert}
+          onChange={(v) => d.onSaveAlertPrefs?.({ line_over_target: v === 'off' ? 'off' : 'on' })}
+          options={[['on', 'As It Happens'], ['off', 'Never']]} />
+      </div>
+      {saveError}
+    </Card>
+  );
 
   return (
-    <div className="qx-grid">
-      <ClosuresPanel span={12} />
-      <BranchTwoFactorPanel span={12} />
-      <MicrosoftAccountPanel span={12} />
-      <LobbyScreensPanel span={12} services={d.services.map((sv) => ({ id: sv.id, name: sv.name }))} />
-      <Card span={7} title={`This ${terms.location.one}`} cap={`Shown to ${lower(terms.visitor.many)} in the Lyne app and on the lobby kiosk`}>
-        <div style={{ display: 'flex', flexDirection: 'column' }}>
-          <div className="qx-setrow"><div><b>{terms.location.one} Name</b><small>How {lower(terms.visitor.many)} see it when choosing where to go.</small></div><span className="qx-tag">{d.branchName}</span></div>
-          <div className="qx-setrow"><div><b>Opening Hours</b><small>Also decides when remote joining opens, five minutes before the doors.</small></div><span className="qx-tag">{d.openFrom} – {d.openTo}</span></div>
-          <div className="qx-setrow"><div><b>{terms.service.many} Offered</b><small>Configured centrally. Contact your {lower(terms.roles.executive)} to add or remove one.</small></div><span className="qx-tag">{d.services.length} {terms.service.many}</span></div>
-          <div className="qx-setrow"><div><b>{terms.counter.many}</b><small>Physical {lower(terms.window.many)} available at this {lower(terms.location.one)}.</small></div><span className="qx-tag">{d.services.reduce((t, s) => t + s.counters, 0)} {terms.counter.many}</span></div>
-        </div>
-        <div style={{ marginTop: 13 }}>
-          <Note icon={AlertTriangle} title="These Are Set Centrally"
-            body={`${terms.location.one} details drive what ${lower(terms.visitor.many)} see in the app, so they are changed by your ${lower(terms.roles.executive)} rather than on the floor. Everything below is yours to control.`} />
-        </div>
-      </Card>
-
-      <div className="qx-stack s5">
-        <Card title="On The Floor" cap={`Settings you control for this ${lower(terms.location.one)}`}>
-          {deskIsLine(terms) ? null : (
-            <div className="qx-setrow">
-              <div>
-                <b>Allow Overflow Onto Any {terms.window.one}</b>
-                <small>When a line is long, let a free clerk call from it even if it is not their usual {lower(terms.service.one)}. Applies to this {lower(terms.location.one)} only.</small>
-              </div>
-              <Toggle on={overflowOn} label="Allow overflow"
-                disabled={saving || !d.onSaveBranchSettings}
-                onClick={() => d.onSaveBranchSettings?.({ allow_overflow: !overflowOn })} />
-            </div>
-          )}
-          {/* THE OFF SWITCH FOR LINE HELPER.
-              It ships on at every branch, which is the launch decision — so
-              this is how a branch turns it off, and it has to be a toggle on
-              the tab the manager already uses rather than a SQL statement
-              somebody runs against production. The moment an agency objects to
-              a ticket being held for somebody who is not in the building, the
-              person they tell can act on it. */}
-          <div className="qx-setrow">
-            <div>
-              <b>Let Lyne Hold A Place For {terms.visitor.many}</b>
-              <small>
-                Line Helper joins the line for a {lower(terms.visitor.one)} at a time they agree, and tells them
-                when to leave home. If they are called before they arrive, their place passes to
-                the next person — up to three turns, then the ticket ends. Switch this off and
-                this {lower(terms.location.one)} stops offering it.
-              </small>
-            </div>
-            <Toggle on={helperOn} label="Line Helper"
-              disabled={saving || !d.onSaveBranchSettings}
-              onClick={() => d.onSaveBranchSettings?.({ line_helper_enabled: !helperOn })} />
-          </div>
-
-          {/* Each text costs money, so this is off until a manager turns it on, and
-              only people who said yes are ever texted. */}
-          <div className="qx-setrow">
-            <div>
-              <b>Text {terms.visitor.many} When Called</b>
-              <small>{d.settings?.branch.sms_available
-                ? `Sends one text to ${lower(terms.visitor.many)} who asked for it, from the kiosk or the app. Each text is charged.`
-                : 'Texting is not switched on for Lyne yet. Until then everyone is notified in the app.'}</small>
-            </div>
-            <Toggle on={Boolean(d.settings?.branch.text_when_called)} label="Text when called"
-              disabled={saving || !d.onSaveBranchSettings || !d.settings?.branch.sms_available}
-              onClick={() => d.onSaveBranchSettings?.({ text_when_called: !d.settings?.branch.text_when_called })} />
-          </div>
-          {/* Disabled, not fake: the kiosk has no printer driver. */}
-          <div className="qx-setrow">
-            <div>
-              <b>Lobby Kiosk Prints Tickets</b>
-              <small>Needs a receipt printer at the kiosk. Until then the clerk reads the number out.</small>
-            </div>
-            <Toggle on={false} label="Kiosk printing" disabled
-              title="No kiosk printer is connected yet"
-              onClick={() => undefined} />
-          </div>
-        </Card>
-        <Card title="Alerts To Me" cap="Yours alone — another manager here can choose differently">
-          <div className="qx-setrow">
-            <div><b>Someone Idle While People Wait</b><small>A {lower(terms.counter.one)} that has called nobody for a sustained stretch.</small></div>
-            <Select label="Idle alert" value={idleAfter === null ? 'off' : String(idleAfter)}
-              onChange={(v) => d.onSaveAlertPrefs?.({ idle_after_minutes: v === 'off' ? null : Number(v) })}
-              options={[['10', 'After 10 min'], ['20', 'After 20 min'], ['off', 'Never']]} />
-          </div>
-          <div className="qx-setrow">
-            <div><b>A Line Goes Over Target</b><small>Alerts you when a {lower(terms.service.one)} passes the wait time this {lower(terms.location.one)} is held to.</small></div>
-            {/* "Hourly Summary" was offered here and could never work — there is
-                no digest/batching anywhere in the system. On or off is the truth. */}
-            <Select label="Line alert" value={lineAlert}
-              onChange={(v) => d.onSaveAlertPrefs?.({ line_over_target: v === 'off' ? 'off' : 'on' })}
-              options={[['on', 'As It Happens'], ['off', 'Never']]} />
-          </div>
-          {d.settingsSaveState === 'error' ? (
-            <div className="qx-note t-bad" style={{ marginTop: 10 }}>
-              <b>Not saved.</b> {d.settingsSaveError || 'Try again.'}
-            </div>
-          ) : null}
-        </Card>
-      </div>
-    </div>
+    <SettingsMenu
+      scope={{ name: d.branchName || place, sub: `${d.services.length} ${d.services.length === 1 ? terms.service.one : terms.service.many}` }}
+      sections={[
+        { key: 'general', group: `This ${place}`, label: 'General', icon: Building2, find: 'name opening hours address', body: general },
+        { key: 'floor', group: `This ${place}`, label: 'On The Floor', icon: Users, find: 'overflow line helper text sms kiosk printer', body: floor },
+        { key: 'closures', group: `This ${place}`, label: 'Closures And Outages', icon: CalendarOff, find: 'holiday close outage day off', body: <ClosuresPanel span={12} /> },
+        { key: 'screens', group: `This ${place}`, label: 'Lobby Screens', icon: MonitorPlay, find: 'tv now serving signage display kiosk', body: <LobbyScreensPanel span={12} services={d.services.map((sv) => ({ id: sv.id, name: sv.name }))} /> },
+        { key: 'twofactor', group: 'Security', label: 'Two-Factor Sign-In', icon: ShieldCheck, find: '2fa authenticator code password', body: <BranchTwoFactorPanel span={12} /> },
+        { key: 'microsoft', group: 'Security', label: 'Microsoft Account', icon: KeyRound, find: 'sign in single sign-on sso outlook', body: <MicrosoftAccountPanel span={12} /> },
+        { key: 'alerts', group: 'You', label: 'Alerts To Me', icon: Bell, find: 'notifications idle over target', body: alerts },
+      ]}
+    />
   );
 }
 
@@ -1130,39 +1153,9 @@ export function MgrOverviewQX({ onNav }: { onNav: (k: string) => void }) {
 
         <Card title="Today Against Your Target" cap="The targets this branch is held to">
           {!d.targets.length ? <div className="qx-empty">No targets set yet.</div> : (
-            <div className="qx-sbreak">
-              {d.targets.slice(0, 3).map((t) => {
-                const eff = t.branch ?? t.company;
-                const ok = t.goodWhen === 'down' ? t.now <= eff : t.now >= eff;
-                /* Draw the VALUE on a scale that holds both it and the target,
-                   with the target marked. The old maths was a ratio clamped to
-                   100 — so every metric that met its target rendered a full bar,
-                   and three metrics in a row looked identical no matter how far
-                   inside target they were. A bar that is always full is not a
-                   bar. Scale headroom is 25% so a value sitting exactly on
-                   target does not fill the track. */
-                const scale = Math.max(t.now, eff, 0.1) * 1.25;
-                const p = Math.max(0, Math.min(100, (t.now / scale) * 100));
-                const tp = Math.max(0, Math.min(100, (eff / scale) * 100));
-                return (
-                  <div key={t.key}>
-                    <div className="r">
-                      <span>{t.label}</span>
-                      <b style={{ color: ok ? 'var(--c-good)' : 'var(--c-bad)' }}>
-                        {t.now}{t.unit === '%' ? '%' : ` ${t.unit}`}
-                      </b>
-                    </div>
-                    <div className="qx-bar tgt" style={{ ['--tgt' as string]: `${tp}%` }}
-                      title={`Target ${eff}${t.unit === '%' ? '%' : ` ${t.unit}`}`}>
-                      <i style={{ width: `${p}%`, background: ok ? 'var(--c-primary)' : 'var(--c-bad)' }} />
-                    </div>
-                    <div style={{ fontSize: 10.5, color: 'var(--c-faint)', fontWeight: 700, marginTop: 3 }}>
-                      Target {eff}{t.unit === '%' ? '%' : ` ${t.unit}`}
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
+            <TargetBars rows={d.targets.slice(0, 3).map((t) => ({
+              key: t.key, label: t.label, now: t.now, target: t.branch ?? t.company, unit: t.unit, goodWhen: t.goodWhen,
+            }))} />
           )}
         </Card>
       </div>

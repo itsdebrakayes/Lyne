@@ -4,8 +4,17 @@
 
    Every value from the server is written with textContent, never as HTML.
 
+   A new call (or a Call Again from the desk) takes over the whole screen: the
+   number, the name if this screen shows names, and where to go, said aloud as
+   many times as the screen is set to (say_times; 0 is a chime only).
+
+   Calls never talk over each other. They wait in one line, in the order they
+   were made (to the millisecond), and each one is shown, chimed and said in
+   full before the next begins, however many desks call at once. Two copies of
+   this page on one device take turns as well (see withVoice).
+
    Options in the page address:
-     ?sound=0     no chime when a number is called
+     ?sound=0     no chime and no voice
      ?lines=0     hide the Waiting column (a screen that only calls numbers) */
 (function () {
   'use strict';
@@ -16,6 +25,13 @@
   var soundOn = !/[?&]sound=0\b/.test(query);
   var showLines = !/[?&]lines=0\b/.test(query);
 
+  var CALL_MS = 9000;          // how long a call stays up when it is not spoken
+  var AFTER_SPEECH_MS = 1800;  // and how long after its last saying ends
+  var CHIME_MS = 900;          // the chime finishes before the voice starts
+  var BETWEEN_SAYINGS_MS = 700;
+  var GAP_MS = 450;            // the screen is clear this long between two calls
+  var STALE_MS = 5 * 60 * 1000;   // a call this old when its turn comes is not said
+
   var el = function (id) { return document.getElementById(id); };
   var make = function (tag, cls, text) {
     var node = document.createElement(tag);
@@ -25,45 +41,249 @@
   };
   var clear = function (node) { while (node.firstChild) node.removeChild(node.firstChild); };
 
-  var known = {};          // tickets already shown as called, so a chime plays once
+  var known = {};          // calls already announced: ticket|called_at
   var firstLoad = true;
   var failures = 0;
   var refreshMs = 5000;
+  var pageVersion = null;
+  var sayTimes = 2;
   var audio = null;
+  var unlocked = false;
+  var hushed = false;
+  var calls = [];          // not yet started, in the order they were made
+  var busy = false;        // a call is on screen; no other starts until it ends
+  var skew = 0;            // the server's clock minus this one
+  var startedAt = Date.now();
 
   if (!showLines) {
     var linesSection = document.querySelector('.lines');
     if (linesSection) linesSection.style.display = 'none';
   }
 
+  /* ── clock ─────────────────────────────────────────────────────────── */
+  var DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+  var MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
   function tick() {
     var d = new Date();
     var h = d.getHours(); var m = d.getMinutes();
-    var suffix = h >= 12 ? 'pm' : 'am';
+    var suffix = h >= 12 ? 'PM' : 'AM';
     h = h % 12; if (h === 0) h = 12;
     el('clock').textContent = h + ':' + (m < 10 ? '0' : '') + m + ' ' + suffix;
+    el('date').textContent = DAYS[d.getDay()] + ', ' + MONTHS[d.getMonth()] + ' ' + d.getDate();
+    /* A television left on for days reloads once a night, at 3 a.m., when
+       nobody is waiting, rather than on a timer in the middle of the day. */
+    if (d.getHours() === 3 && Date.now() - startedAt > 20 * 60 * 60 * 1000) window.location.reload();
+  }
+
+  /* ── sound ─────────────────────────────────────────────────────────── */
+  function audioContext() {
+    if (audio) return audio;
+    var Ctx = window.AudioContext || window.webkitAudioContext;
+    if (!Ctx) return null;
+    try { audio = new Ctx(); } catch (e) { audio = null; }
+    return audio;
+  }
+
+  /* Most browsers keep a page silent until someone touches it. A signage
+     player set to allow sound never shows the prompt; a plain browser shows it
+     until somebody taps the screen or presses OK on the remote once. */
+  function checkSound() {
+    var ctx = soundOn ? audioContext() : null;
+    unlocked = Boolean(ctx && ctx.state === 'running');
+    el('sound').className = 'sound' + (soundOn && ctx && !unlocked ? ' show' : '');
+  }
+
+  function unlock() {
+    if (!soundOn) return;
+    var ctx = audioContext();
+    if (ctx && ctx.state === 'suspended' && ctx.resume) {
+      try { ctx.resume().then(checkSound, checkSound); } catch (e) { /* older: resume() returns nothing */ }
+    }
+    if (!hushed && window.speechSynthesis && window.SpeechSynthesisUtterance) {
+      hushed = true;
+      try {
+        var hush = new window.SpeechSynthesisUtterance(' ');
+        hush.volume = 0;
+        window.speechSynthesis.speak(hush);
+      } catch (e) { /* a screen that cannot speak still chimes and shows the call */ }
+    }
+    window.setTimeout(checkSound, 300);
   }
 
   function chime() {
-    if (!soundOn) return;
+    var ctx = soundOn ? audioContext() : null;
+    if (!ctx) return;
     try {
-      var Ctx = window.AudioContext || window.webkitAudioContext;
-      if (!Ctx) return;
-      audio = audio || new Ctx();
-      if (audio.state === 'suspended' && audio.resume) audio.resume();
-      var now = audio.currentTime;
+      if (ctx.state === 'suspended' && ctx.resume) ctx.resume();
+      var now = ctx.currentTime;
       [[660, 0], [880, 0.22]].forEach(function (note) {
-        var osc = audio.createOscillator(); var gain = audio.createGain();
+        var osc = ctx.createOscillator(); var gain = ctx.createGain();
         osc.type = 'sine'; osc.frequency.value = note[0];
         gain.gain.setValueAtTime(0.0001, now + note[1]);
         gain.gain.exponentialRampToValueAtTime(0.25, now + note[1] + 0.03);
         gain.gain.exponentialRampToValueAtTime(0.0001, now + note[1] + 0.5);
-        osc.connect(gain); gain.connect(audio.destination);
+        osc.connect(gain); gain.connect(ctx.destination);
         osc.start(now + note[1]); osc.stop(now + note[1] + 0.55);
       });
-    } catch (e) { /* a screen that cannot play sound still shows the number */ }
+    } catch (e) { /* the number is still on the screen */ }
   }
 
+  var DIGITS = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine'];
+  /* "T-005" is said "T, zero zero five": letter by letter, digit by digit, so
+     nobody mistakes fifteen for fifty across a hall. */
+  function sayTicket(ticket) {
+    var out = [];
+    var s = String(ticket).toUpperCase();
+    for (var i = 0; i < s.length; i++) {
+      var c = s.charAt(i);
+      if (c >= '0' && c <= '9') out.push(DIGITS[+c]);
+      else if (c >= 'A' && c <= 'Z') out.push(c);
+    }
+    return out.join(' ');
+  }
+  function sayPlace(place) {
+    return String(place).replace(/\bNo\.\s*/g, 'Number ').replace(/#\s*/g, 'Number ');
+  }
+  function sentence(call) {
+    var words = 'Number ' + sayTicket(call.ticket) + '.';
+    if (call.name) words += ' ' + call.name.replace(/\.$/, '') + '.';
+    words += ' Please go to ' + sayPlace(call.where) + '.';
+    return words;
+  }
+
+  function pickVoice() {
+    var voices = window.speechSynthesis.getVoices ? window.speechSynthesis.getVoices() : [];
+    var prefer = ['en-JM', 'en-GB', 'en-US', 'en'];
+    for (var p = 0; p < prefer.length; p++) {
+      for (var v = 0; v < voices.length; v++) {
+        if (String(voices[v].lang || '').replace('_', '-').indexOf(prefer[p]) === 0) return voices[v];
+      }
+    }
+    return null;
+  }
+
+  /* One voice per device: two copies of this page in one browser (two tabs,
+     or a page and its preview) take turns through a lock the browser holds
+     for them. fn(release) runs once the turn is this page's; a browser
+     without locks has one copy of the page and runs it at once. */
+  function withVoice(fn) {
+    var locks = window.navigator && window.navigator.locks;
+    var ran = false;
+    var run = function (release) { if (!ran) { ran = true; fn(release); } };
+    if (!locks || !locks.request || !window.Promise) { run(function () {}); return; }
+    try {
+      locks.request('lyne-lobby-voice', function () {
+        return new window.Promise(function (resolve) { run(resolve); });
+      }).then(null, function () { run(function () {}); });
+    } catch (e) { run(function () {}); }
+  }
+
+  /* Waits until the speech engine has nothing left to say. */
+  function whenQuiet(synth, fn) {
+    var waited = 0;
+    (function check() {
+      if (!synth.speaking && !synth.pending) { fn(); return; }
+      if (waited >= 5000) { synth.cancel(); fn(); return; }
+      waited += 200;
+      window.setTimeout(check, 200);
+    }());
+  }
+
+  /* Says one sentence and calls done() once the engine has finished it: from
+     its end event, or from the engine no longer speaking. Never from a clock
+     alone, so the next call cannot start over this one. An engine that never
+     reports an end is stopped (cancel) after far longer than the sentence
+     takes, before anything else is said. */
+  function sayOnce(synth, text, done) {
+    var finished = false;
+    var started = false;
+    var waited = 0;
+    var limit = Math.max(20000, text.split(' ').length * 1500);
+    var watch = null;
+    var end = function () {
+      if (finished) return;
+      finished = true;
+      if (watch) window.clearInterval(watch);
+      done();
+    };
+    var u = new window.SpeechSynthesisUtterance(text);
+    var voice = pickVoice();
+    u.rate = 0.9;
+    if (voice) { u.voice = voice; u.lang = voice.lang; } else { u.lang = 'en-GB'; }
+    u.onstart = function () { started = true; };
+    u.onend = end;
+    u.onerror = end;
+    watch = window.setInterval(function () {
+      waited += 250;
+      if (synth.speaking || synth.pending) started = true;
+      else if (started || waited >= 3000) { end(); return; }
+      if (waited >= limit) { synth.cancel(); end(); }
+    }, 250);
+    try { synth.speak(u); } catch (e) { end(); }
+  }
+
+  /* Says the call as many times as the screen is set to, one saying after the
+     other, then done(true); done(false) at once when it cannot or may not. */
+  function sayCall(call, done) {
+    var synth = window.speechSynthesis;
+    if (!soundOn || sayTimes < 1 || !synth || !window.SpeechSynthesisUtterance) { done(false); return; }
+    var text = sentence(call);
+    var said = 0;
+    var again = function () {
+      said++;
+      sayOnce(synth, text, function () {
+        if (said >= sayTimes) done(true);
+        else window.setTimeout(again, BETWEEN_SAYINGS_MS);
+      });
+    };
+    whenQuiet(synth, again);
+  }
+
+  /* ── the call over the whole screen ────────────────────────────────── */
+  function present(call, done) {
+    el('call-label').textContent = call.again ? 'Calling Again' : 'Now Calling';
+    el('call-no').textContent = call.ticket;
+    el('call-name').textContent = call.name || '';
+    el('call-name').style.display = call.name ? '' : 'none';
+    el('call-to').textContent = 'Please Go To ' + call.where;
+    el('call').className = 'call show';
+    withVoice(function (release) {
+      chime();
+      window.setTimeout(function () {
+        sayCall(call, function (spoke) {
+          release();
+          window.setTimeout(done, spoke ? AFTER_SPEECH_MS : CALL_MS);
+        });
+      }, soundOn ? CHIME_MS : 0);
+    });
+  }
+
+  /* Starts the oldest waiting call, unless one is already on screen. */
+  function pump() {
+    if (busy) return;
+    var call = calls.shift();
+    while (call && call.at && Date.now() + skew - call.at > STALE_MS) call = calls.shift();
+    if (!call) { el('call').className = 'call'; return; }
+    busy = true;
+    present(call, function () {
+      el('call').className = 'call';
+      window.setTimeout(function () { busy = false; pump(); }, GAP_MS);
+    });
+  }
+
+  /* Puts each new call in its place in the line: after every call made
+     before it, and after one made at the same moment that arrived first. */
+  function announce(list) {
+    for (var i = 0; i < list.length; i++) {
+      var call = list[i];
+      var at = calls.length;
+      while (at > 0 && calls[at - 1].at > call.at) at--;
+      calls.splice(at, 0, call);
+    }
+    pump();
+  }
+
+  /* ── the board ─────────────────────────────────────────────────────── */
   function quiet(title, text) {
     var box = make('div', 'quiet');
     box.appendChild(make('b', null, title));
@@ -71,53 +291,92 @@
     return box;
   }
 
-  function render(data) {
-    document.title = 'Now Serving · ' + data.organisation;
-    var org = el('org'); clear(org);
-    org.appendChild(document.createTextNode(data.organisation));
-    org.appendChild(make('small', null, data.branch));
+  function whereOf(t) { return t.counter || t.service; }
 
-    var serving = el('serving'); clear(serving);
-    var fresh = false;
-    var seen = {};
-    if (!data.serving.length) {
-      serving.appendChild(quiet('Please Wait', 'Your number will appear here when it is your turn.'));
+  function renderHero(t, fresh) {
+    var hero = el('hero'); clear(hero);
+    if (!t) {
+      hero.className = 'hero wait';
+      hero.appendChild(make('div', 'no', 'Please Wait'));
+      hero.appendChild(make('p', null, 'Your number shows here when it is your turn.'));
+      return;
     }
-    for (var i = 0; i < data.serving.length; i++) {
+    hero.className = 'hero' + (fresh ? ' fresh' : '');
+    hero.appendChild(make('div', 'label', t.state === 'called' ? 'Now Calling' : 'Now Serving'));
+    hero.appendChild(make('div', 'no', t.ticket));
+    if (t.name) hero.appendChild(make('div', 'name', t.name));
+    var to = make('div', 'to');
+    if (t.counter) {
+      to.appendChild(make('span', null, 'Please Go To'));
+      to.appendChild(document.createTextNode(t.counter));
+    } else {
+      to.appendChild(make('span', null, t.service));
+      to.appendChild(document.createTextNode(t.state === 'called' ? 'Called' : 'Being Served'));
+    }
+    hero.appendChild(to);
+  }
+
+  function render(data) {
+    document.title = 'Now Calling · ' + data.organisation;
+    el('org').textContent = data.organisation;
+    el('branch').textContent = data.branch;
+    sayTimes = typeof data.say_times === 'number' ? data.say_times : 2;
+    if (data.server_time) skew = (Date.parse(data.server_time) || Date.now()) - Date.now();
+
+    var fresh = [];
+    var seen = {};
+    for (var i = data.serving.length - 1; i >= 0; i--) {
       var t = data.serving[i];
       var key = t.ticket + '|' + (t.called_at || '');
       seen[key] = true;
-      var isNew = !known[key] && t.state === 'called';
-      var row = make('div', 'row' + (i === 0 ? ' first' : '') + (isNew && !firstLoad ? ' fresh' : ''));
-      var left = make('div');
-      left.appendChild(make('div', 'no', t.ticket));
-      left.appendChild(make('div', 'svc', t.service));
-      var right = make('div', 'to');
-      right.appendChild(make('span', null, t.counter ? 'Go To' : (t.state === 'called' ? 'Called' : 'Being Served')));
-      var where = t.counter || t.service;
-      right.appendChild(make('b', where.length > 12 ? 'long' : null, where));
-      row.appendChild(left); row.appendChild(right);
-      serving.appendChild(row);
-      if (isNew && !firstLoad) fresh = true;
+      if (!known[key] && t.state === 'called' && !firstLoad) {
+        var before = false;
+        for (var k in known) { if (known.hasOwnProperty(k) && k.indexOf(t.ticket + '|') === 0) before = true; }
+        fresh.push({ ticket: t.ticket, name: t.name || null, where: whereOf(t), again: before, at: Date.parse(t.called_at || '') || 0 });
+      }
     }
     known = seen;
-    if (fresh) chime();
+
+    renderHero(data.serving[0], fresh.length > 0);
+    var serving = el('serving'); clear(serving);
+    var earlier = data.serving.slice(1, 4);
+    el('earlier-title').style.display = earlier.length ? '' : 'none';
+    for (var j = 0; j < earlier.length; j++) {
+      var e = earlier[j];
+      var row = make('div', 'card row');
+      row.appendChild(make('div', 'no', e.ticket));
+      row.appendChild(make('div', 'sub', e.name || e.service));
+      row.appendChild(make('div', 'to', e.counter ? 'Go To ' + e.counter : (e.state === 'called' ? 'Called' : 'Being Served')));
+      serving.appendChild(row);
+    }
 
     if (showLines) {
       var lines = el('lines'); clear(lines);
       if (!data.lines.length) lines.appendChild(quiet('No Lines Open', ''));
-      for (var j = 0; j < data.lines.length; j++) {
-        var line = data.lines[j];
-        var card = make('div', 'line');
+      for (var n = 0; n < data.lines.length; n++) {
+        var line = data.lines[n];
+        var card = make('div', 'card line' + (data.lines.length === 1 ? ' solo' : ''));
         var top = make('div', 'top');
         top.appendChild(make('div', 'name', line.service));
-        top.appendChild(make('div', 'count', line.waiting === 0 ? 'No wait' : line.waiting + ' waiting'));
+        top.appendChild(make('div', 'count' + (line.waiting === 0 ? ' none' : ''), line.waiting === 0 ? 'No Wait' : line.waiting + ' Waiting'));
         card.appendChild(top);
-        if (line.next.length) card.appendChild(make('div', 'next', 'Next: ' + line.next.join(' · ')));
+        if (line.next.length) {
+          card.appendChild(make('div', 'label', 'Next'));
+          var next = make('div', 'next');
+          for (var x = 0; x < line.next.length; x++) {
+            var chip = make('b', null, line.next[x]);
+            if (x === 0) chip.appendChild(make('span', null, 'Up Next'));
+            next.appendChild(chip);
+          }
+          card.appendChild(next);
+        } else {
+          card.appendChild(make('div', 'empty', 'Nobody is waiting. Take a number and you are next.'));
+        }
         lines.appendChild(card);
       }
     }
     firstLoad = false;
+    if (fresh.length) announce(fresh);
   }
 
   function status(ok, text) {
@@ -126,8 +385,11 @@
   }
 
   function notSetUp() {
+    var hero = el('hero'); clear(hero);
+    hero.className = 'hero wait';
+    hero.appendChild(make('div', 'no', 'Not Set Up'));
+    hero.appendChild(make('p', null, 'This screen’s link has been switched off or is incomplete. Ask your manager for a new link from Lyne Admin.'));
     clear(el('serving'));
-    el('serving').appendChild(quiet('This Screen Is Not Set Up', 'Its link has been switched off or is incomplete. Ask your manager for a new link from Lyne Admin.'));
     var lines = el('lines'); if (lines) clear(lines);
     status(false, 'Not connected');
   }
@@ -144,6 +406,9 @@
           var data = JSON.parse(xhr.responseText);
           failures = 0;
           if (data.refresh_seconds) refreshMs = Math.max(3, Math.min(60, data.refresh_seconds)) * 1000;
+          /* A new version of this page: load it, unless a call is on screen. */
+          if (data.page && pageVersion && data.page !== pageVersion && !busy && !calls.length) { window.location.reload(); return; }
+          pageVersion = pageVersion || data.page || null;
           render(data);
           status(true, 'Live');
         } catch (e) { failures++; }
@@ -161,8 +426,10 @@
     xhr.send();
   }
 
+  ['click', 'touchstart', 'keydown'].forEach(function (type) {
+    document.addEventListener(type, unlock, false);
+  });
   tick(); window.setInterval(tick, 10000);
-  // A television left on for a week should pick up a new version of this page.
-  window.setTimeout(function () { window.location.reload(); }, 6 * 60 * 60 * 1000);
+  checkSound();
   load();
 }());

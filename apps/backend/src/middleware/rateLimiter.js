@@ -190,9 +190,12 @@ const paymentLimiter = rateLimit({
   message: { error: 'Too many payment attempts. Please try again later.' },
 });
 
+/* Per address. A local demo stack sees every device (desk, kiosk, phone,
+   admin) as one address, so docker-compose.demo.yml raises it there. */
+const GENERAL_MAX = Number(process.env.RATE_LIMIT_MAX) || 1000;
 const generalLimiter = rateLimit({
   windowMs:         15 * 60 * 1000,
-  max:              1000,
+  max:              GENERAL_MAX,
   standardHeaders:  true,
   legacyHeaders:    false,
   message: { error: 'Too many requests. Please try again later.' },

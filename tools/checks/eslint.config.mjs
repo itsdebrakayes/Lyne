@@ -31,6 +31,17 @@ const shortDelay = {
   message: 'A delay under 500 ms is a timing patch, not a feature. Wait for the event you actually need (see src/lib/timing.ts header).',
 };
 
+/* 4 Dec 2026: a DATE column leaves the API as "YYYY-MM-DD" (apps/backend/src/db/pool.js).
+   new Date("2026-12-03") is midnight UTC, the evening of the 2nd in Jamaica. */
+const DATE_FIELDS = '/^(summary_date|visit_date|queue_date|session_date|assignment_date|holiday_date|starts_on|ends_on|target_date|next_date|first_date|last_date|guest_dob|certified_on|last_note_on|first_visit|last_visit|week_start)$/';
+const DATE_ONLY_FIX =
+  'This field is a calendar day, sent as "YYYY-MM-DD". new Date() reads that as midnight UTC, which in Jamaica is the evening before, ' +
+  'so the label shows the wrong day. Use parseDateOnly() from src/lib/dates.ts, or build it from its parts: new Date(y, m - 1, d).';
+const dateOnly = ['', 'ChainExpression > ', "CallExpression[callee.name='String'] > "].map((via) => ({
+  selector: `NewExpression[callee.name='Date'] > ${via}MemberExpression[property.name=${DATE_FIELDS}]`,
+  message: DATE_ONLY_FIX,
+}));
+
 export default tseslint.config(
   { ignores: ['**/node_modules/**', '**/dist/**', '**/build/**', '**/.test-build/**', '**/ios/**', '**/android/**'] },
 
@@ -57,7 +68,7 @@ export default tseslint.config(
   {
     files: ['apps/admin-desktop/src/**/*.{ts,tsx}', 'apps/mobile/src/**/*.{ts,tsx}'],
     ignores: ['apps/*/src/lib/timing.ts'],
-    rules: { ...timerBan, 'no-restricted-syntax': ['error', shortDelay] },
+    rules: { ...timerBan, 'no-restricted-syntax': ['error', shortDelay, ...dateOnly] },
   },
 
   /* Admin desktop: the window (src/) and the Electron main process (electron/) are two

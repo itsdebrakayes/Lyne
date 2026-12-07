@@ -317,6 +317,13 @@ function fakeQuery(sql, params = []) {
   if (q.includes('FROM counters WHERE branch_id') && q.includes('COUNT(*)')) {
     return [[{ cnt: 1 }]];
   }
+  /* A new ticket's first estimate (ticketSlot.js): the open counters and
+     today's pace in one row. Nothing has been served in this world yet, so the
+     pace is the service's own typical minutes, as the SQL's COALESCE gives. */
+  if (q.includes('AS minutes') && q.includes('FROM services s WHERE s.id = ?')) {
+    const service = db.services.find((row) => row.id === params[params.length - 1]);
+    return [[{ counters: 1, minutes: service?.base_avg_time_minutes ?? 15 }]];
+  }
   if (q.includes('FROM staff_assignments WHERE counter_id')) return [[{ cnt: 0 }]];
   if (q.includes('FROM counters c JOIN staff_assignments')) return [[{ cnt: 0 }]];
 

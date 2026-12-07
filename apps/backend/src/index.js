@@ -123,7 +123,7 @@ if (!isDevelopment && allowedOrigins.length === 0) {
 app.use(helmet());
 app.use(compression());
 app.use(morgan(process.env.NODE_ENV === 'production' ? 'combined' : 'dev'));
-app.use(cors({
+const corsCheck = cors({
   origin(origin, callback) {
     // Native mobile clients do not send a browser Origin header.
     if (!origin) return callback(null, true);
@@ -134,7 +134,13 @@ app.use(cors({
   credentials: true,
   // So the admin app can read the file name of a download (the organisation export).
   exposedHeaders: ['Content-Disposition'],
-}));
+});
+/* The lobby screen's own files (routes/display.js: its page, script, logo and
+   typeface) are public and carry no credentials. A browser fetches a typeface
+   in CORS mode even from the page's own address, so this check refused a
+   screen its own font. Everything else, the screen's data feed included, is
+   checked as before. */
+app.use((req, res, next) => (req.path.startsWith('/display/') ? next() : corsCheck(req, res, next)));
 
 /* A rejected origin is a CLIENT error, and it has to say so.
    `cors` surfaces a refusal by handing an Error to next(), which fell through
@@ -232,6 +238,7 @@ app.use('/api/pipeline',       require('./routes/pipeline'));
 app.use('/api/notifications',  require('./routes/notifications'));
 app.use('/api/closures',       require('./routes/closures'));
 app.use('/api/case-watch',     require('./routes/caseWatch'));
+app.use('/api/watch-lists',    require('./routes/watchLists'));
 app.use('/api/sms',            require('./routes/sms'));
 app.use('/api/history',        require('./routes/history'));
 app.use('/api/iap',            requirePayments, require('./routes/iap'));
@@ -444,6 +451,16 @@ app.listen(PORT, () => {
 
   expire('startup');
   setInterval(() => expire('interval'), 15 * 60 * 1000);
+
+  /* A watch list's morning note, once per list per sitting day after 8:00 AM
+     (utils/watchAlerts.js). The list remembers the day it was sent. */
+  const { runMorningNotes } = require('./utils/watchAlerts');
+  setInterval(() => runMorningNotes(), 10 * 60 * 1000);
+
+  /* The day-before reminder for a court date, from 4 PM, once per registration
+     (utils/courtReminders.js, reminded_at). */
+  const { runCourtReminders } = require('./utils/courtReminders');
+  setInterval(() => runCourtReminders().catch((err) => console.error('court reminders:', err.message)), 10 * 60 * 1000);
 
   /* ── Line Helper ──
      A MINUTE tick, not fifteen. The whole promise of the feature is joining at

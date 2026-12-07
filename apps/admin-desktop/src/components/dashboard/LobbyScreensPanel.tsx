@@ -4,22 +4,36 @@
  * A screen is a web page with its own private link. It runs on whatever the
  * branch already has: open the link in a smart TV's browser, a streaming stick
  * or a spare PC, or paste the embed code into existing signage software. It
- * shows ticket numbers and counters only, never names. A manager creates and
- * switches off screens for their own branch; an executive for any branch.
- * (migration 052; GET/POST/DELETE /api/displays)
+ * shows ticket numbers and counters, and puts each new call over the whole
+ * screen. Per screen, the manager chooses whether it names the person (no,
+ * first name and initial, or the full name; never a restricted court matter)
+ * and how many times it says each call. Only one screen that can show a call
+ * says it aloud (the server sets the others to a chime), so screens never talk
+ * over each other. A manager creates, changes and switches off screens for
+ * their own branch; an executive for any branch.
+ * (migrations 052, 063; GET/POST/PATCH/DELETE /api/displays)
  */
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Check, Copy, ExternalLink, MonitorPlay, Trash2, Tv } from 'lucide-react';
 import { lower, useSectorTerms } from '@/hooks/useSectorTerms';
 import api, { API_URL } from '@/lib/apiClient';
-import { Card, Note } from '@/design/ui';
+import { Card, Note, Pills } from '@/design/ui';
 import { useTimeout } from '../../lib/timing';
 
+type Names = 'off' | 'short' | 'full';
 type Screen = {
   id: string; branch_id: string; service_id: string | null; service_name: string | null;
-  name: string; path: string; created_at: string; created_by: string | null; last_seen_at: string | null;
+  name: string; names: Names; say_times: number;
+  path: string; created_at: string; created_by: string | null; last_seen_at: string | null;
+  /** Other screens the server set to a chime because this one now speaks. */
+  silenced?: string[];
 };
+
+const NAME_CHOICES: Array<[Names, string]> = [['off', 'Number Only'], ['short', 'First Name And Initial'], ['full', 'Full Name']];
+const SAY_CHOICES: Array<[string, string]> = [['0', 'Chime Only'], ['1', 'Said Once'], ['2', 'Said Twice'], ['3', 'Said Three Times']];
+
+const listed = (names: string[]) => (names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`);
 
 /** The API lives at <origin>/api; screens are served from the same origin. */
 const ORIGIN = API_URL.replace(/\/api\/?$/, '');
@@ -71,6 +85,12 @@ export function LobbyScreensPanel({ span = 12, branches, services }: {
     }),
     onSuccess: () => { setName(''); setServiceId(''); qc.invalidateQueries({ queryKey: key }); },
   });
+  const update = useMutation({
+    mutationFn: ({ id, ...change }: { id: string; names?: Names; say_times?: number }) => api.patch<Screen>(`/displays/${id}`, change),
+    onSuccess: () => qc.invalidateQueries({ queryKey: key }),
+  });
+  /* The latest change that set other screens to a chime, said once under the list. */
+  const quieted = [update.data, create.data].find((s) => s?.silenced?.length);
   const revoke = useMutation({
     mutationFn: (id: string) => api.delete<{ revoked: boolean }>(`/displays/${id}`),
     onSuccess: () => qc.invalidateQueries({ queryKey: key }),
@@ -81,7 +101,7 @@ export function LobbyScreensPanel({ span = 12, branches, services }: {
   const field = { padding: '9px 11px', borderRadius: 11, border: '1px solid var(--c-line)', background: 'var(--c-surface)', color: 'var(--c-text)', fontSize: 13 } as const;
 
   return (
-    <Card span={span} title="Lobby Screens" cap={`A Now Serving screen for the waiting room. It runs on a TV or signage player you already have: open its link in the browser, or paste the embed code into your signage software. It shows ticket numbers and ${lower(t.counter.many)}, never names.`}>
+    <Card span={span} title="Lobby Screens" cap={`A Now Calling screen for the waiting room. It runs on a TV or signage player you already have: open its link in the browser, or paste the embed code into your signage software. Each new call fills the screen with the number and the ${lower(t.counter.one)} to go to, and is said aloud, one call at a time and never over another. Names show only on a screen you turn them on for, and never for a restricted matter.`}>
       <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
         <form style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}
           onSubmit={(e) => { e.preventDefault(); if (name.trim() && !create.isPending) create.mutate(); }}>
@@ -121,6 +141,21 @@ export function LobbyScreensPanel({ span = 12, branches, services }: {
                     <span style={{ color: 'var(--c-dim)', fontSize: 12, marginLeft: 8 }}>{s.service_name ? `Only ${s.service_name}` : 'Every line'} · {lastSeen(s.last_seen_at)}</span>
                   </div>
                 </div>
+                <div style={{ display: 'flex', gap: 18, flexWrap: 'wrap', alignItems: 'center' }}>
+                  <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+                    <span style={{ color: 'var(--c-dim)', fontSize: 12 }}>With Each Number</span>
+                    <Pills label={`Names on ${s.name}`} options={NAME_CHOICES} value={s.names}
+                      onChange={(v) => update.mutate({ id: s.id, names: v as Names })} />
+                  </div>
+                  <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+                    <span style={{ color: 'var(--c-dim)', fontSize: 12 }}>Each Call</span>
+                    <Pills label={`Sound on ${s.name}`} options={SAY_CHOICES} value={String(s.say_times)}
+                      onChange={(v) => update.mutate({ id: s.id, say_times: Number(v) })} />
+                  </div>
+                  {update.error && update.variables?.id === s.id ? (
+                    <span role="alert" style={{ color: 'var(--c-bad)', fontSize: 12 }}>{(update.error as Error).message}</span>
+                  ) : null}
+                </div>
                 <input readOnly aria-label={`Link for ${s.name}`} value={linkOf(s)} onFocus={(e) => e.currentTarget.select()}
                   style={{ ...field, fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace', fontSize: 11.5, width: '100%' }} />
                 <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
@@ -142,8 +177,12 @@ export function LobbyScreensPanel({ span = 12, branches, services }: {
                 </div>
               </div>
             ))}
+            {quieted ? (
+              <Note icon={MonitorPlay} title={`${listed(quieted.silenced ?? [])} ${quieted.silenced?.length === 1 ? 'Is' : 'Are'} Now Chime Only`}
+                body={`${quieted.name} now says the calls aloud. Only one screen that shows a call says it, so two screens in the same room never talk over each other.`} />
+            ) : null}
             <div style={{ color: 'var(--c-dim)', fontSize: 12 }}>
-              Anyone with a screen's link can see what it shows, so treat it like the screen itself. Add <code>?sound=0</code> to the link for no chime, or <code>?lines=0</code> to show only the numbers being called.
+              Calls are said one at a time, in the order they were made: each is said in full before the next begins. Only one screen that can show a call says it aloud; giving a screen a voice sets the others showing the same {lower(t.service.many)} to Chime Only. Anyone with a screen's link can see what it shows, names included, so treat it like the screen itself. Most TV browsers stay silent until someone touches the screen or presses OK on the remote once; the screen says so until then. Add <code>?sound=0</code> to the link for no sound at all, or <code>?lines=0</code> to show only the numbers being called.
             </div>
           </div>
         )}

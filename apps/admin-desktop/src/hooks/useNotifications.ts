@@ -1,18 +1,21 @@
 /**
  * The bell, for every dashboard.
  *
- * Previously the bell rendered an unread count and had no click handler at all
- * — on all four roles. This turns it into a real control: it reads the signed-in
- * person's notifications, marks them read, and hands Shell the shape its
- * popover expects.
- *
- * Notifications are per USER (notifications.user_id), so a staff member sees
- * what was addressed to them — including anything a manager sends a supervisor.
+ * It holds two kinds of item. Notifications are per USER
+ * (notifications.user_id), so a staff member sees what was addressed to them,
+ * including anything a manager sends a supervisor; they are marked read on the
+ * server. Alerts are the conditions a dashboard derives itself
+ * (deriveOpsAlerts: an idle window with people waiting, a slowdown, an anomaly,
+ * a target slipping). Nobody sent them, so their read state lives in this
+ * browser, per signed-in person, keyed by the alert's stable id: reading one
+ * keeps it quiet while the condition lasts, and a new condition rings again.
  */
-import { useCallback, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import api from '@/lib/apiClient';
 import type { QxNotify, QxNotifyItem } from '@/design/ui';
+import type { AlertItem } from '@/dashboard/insights';
+import { lower, useSectorTerms } from '@/hooks/useSectorTerms';
 
 type Row = {
   id: string;
@@ -71,14 +74,49 @@ function titleFor(row: Row) {
    something and has nobody to reply to. */
 const REPLYABLE = new Set(['staff_message', 'staff_reply']);
 
-export function useNotifications(): QxNotify & {
+const ALERT_KIND: Record<AlertItem['tone'], QxNotifyItem['kind']> = { crit: 'urgent', warn: 'warn', info: 'info' };
+
+const NO_ALERTS: AlertItem[] = [];
+
+const readKey = (userKey?: string) => `qa-notif-read:${userKey || 'anon'}`;
+
+function loadRead(userKey?: string): Set<string> {
+  try { return new Set(JSON.parse(localStorage.getItem(readKey(userKey)) || '[]')); }
+  catch { return new Set(); }
+}
+
+export function useNotifications(opts: {
+  /** This dashboard's needs-attention alerts, from deriveOpsAlerts. */
+  alerts?: AlertItem[];
+  /** Opens the tab an alert points at. */
+  onNav?: (tab: string) => void;
+  /** Whose read alerts these are: the signed-in staff record's id. */
+  userKey?: string;
+} = {}): QxNotify & {
   unread: number;
   /** The message the viewer has chosen to reply to, if any. */
   replyTo: { id: string; from: string; quoted: string } | null;
   closeReply: () => void;
 } {
   const qc = useQueryClient();
+  const terms = useSectorTerms();
   const [replyTo, setReplyTo] = useState<{ id: string; from: string; quoted: string } | null>(null);
+  const { alerts = NO_ALERTS, onNav, userKey } = opts;
+  const key = readKey(userKey);
+  const [read, setRead] = useState<{ key: string; ids: Set<string> }>(() => ({ key, ids: loadRead(userKey) }));
+  /* The staff record arrives after the first render, and a different person
+     can sign in on the same screen: each reads their own set. */
+  if (read.key !== key) setRead({ key, ids: loadRead(userKey) });
+  const readIds = read.ids;
+
+  /* Kept to the alerts showing now, so the list cannot grow without end and a
+     condition that clears and comes back later rings again. */
+  const markAlertsRead = useCallback((ids: string[]) => {
+    const current = new Set(alerts.map((a) => a.id));
+    const next = new Set([...readIds, ...ids].filter((id) => current.has(id)));
+    setRead({ key, ids: next });
+    try { localStorage.setItem(key, JSON.stringify([...next])); } catch { /* a blocked store only costs the badge its memory */ }
+  }, [alerts, readIds, key]);
 
   const list = useQuery({
     queryKey: ['notifications'],
@@ -99,7 +137,16 @@ export function useNotifications(): QxNotify & {
   });
 
   const rows = list.data ?? [];
-  const items: QxNotifyItem[] = rows.map((r) => ({
+  const alertItems: QxNotifyItem[] = useMemo(() => alerts.map((a) => ({
+    id: a.id,
+    title: a.title,
+    body: a.body,
+    read: readIds.has(a.id),
+    kind: ALERT_KIND[a.tone],
+    onOpen: a.tab && onNav ? () => onNav(a.tab as string) : undefined,
+  })), [alerts, readIds, onNav]);
+  const alertIds = useMemo(() => new Set(alerts.map((a) => a.id)), [alerts]);
+  const sent: QxNotifyItem[] = rows.map((r) => ({
     id: String(r.id),
     title: titleFor(r),
     body: [
@@ -122,16 +169,24 @@ export function useNotifications(): QxNotify & {
       : undefined,
   }));
 
+  /* What needs attention now comes before what was sent. */
+  const items = [...alertItems, ...sent];
+
   const onRead = useCallback((id: string) => {
+    if (alertIds.has(id)) { if (!readIds.has(id)) markAlertsRead([id]); return; }
     const row = rows.find((r) => String(r.id) === id);
     if (row && !Number(row.is_read)) readOne.mutate(id);
-  }, [rows, readOne]);
+  }, [alertIds, readIds, markAlertsRead, rows, readOne]);
 
   return {
     items,
-    loading: list.isLoading,
+    loading: list.isLoading && !alertItems.length,
     onRead,
-    onReadAll: () => readAll.mutate(),
+    onReadAll: () => {
+      if (alertItems.some((n) => !n.read)) markAlertsRead([...alertIds]);
+      if (sent.some((n) => !n.read)) readAll.mutate();
+    },
+    emptyHint: `Alerts about lines going over target, ${lower(terms.counter.many)} stalling, and requests from your team land here.`,
     unread: items.filter((n) => !n.read).length,
     replyTo,
     closeReply: () => setReplyTo(null),

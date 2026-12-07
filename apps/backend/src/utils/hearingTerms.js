@@ -36,6 +36,7 @@ const GROUPS = Object.freeze({
 
 const ADJOURN_REASONS = Object.freeze([
   { value: 'defendant_absent', label: 'Defendant not appearing', group: 'attendance' },
+  { value: 'dna_warrant', label: 'Not appearing, warrant issued', group: 'attendance' },
   { value: 'claimant_absent', label: 'Claimant or complainant not available', group: 'attendance' },
   { value: 'attorney_absent', label: 'Attorney absent', group: 'attendance' },
   { value: 'witness_absent', label: 'Witness absent', group: 'attendance' },
@@ -57,6 +58,7 @@ const ADJOURN_REASONS = Object.freeze([
 const CONTINUE_REASONS = Object.freeze([
   { value: 'for_mention', label: 'For mention' },
   { value: 'for_trial', label: 'Set for trial' },
+  { value: 'time_to_pay', label: 'Time to pay the fine' },
   { value: 'part_heard', label: 'Part-heard, to continue' },
   { value: 'case_management', label: 'Case management or pre-trial review' },
   { value: 'for_plea', label: 'For plea' },
@@ -112,6 +114,16 @@ function reasonLabel(outcome, value) {
   return reasonFor(outcome, value)?.label || null;
 }
 
+/** The adjournment reasons for a matter whose person never came: the only ones
+ *  a clerk can record for a matter nobody checked in for. */
+const NOT_APPEARING = ['dna_warrant', 'defendant_absent'];
+
+/** List flags that put a matter ahead of the rest: the desk calls these first,
+ *  and the people told they are nearly up are told in the same order. */
+const CALL_FIRST = ['aged_70_plus', 'minor', 'custody_plea', 'in_custody'];
+const callsFirst = (flags) => flags.some((f) => CALL_FIRST.includes(f));
+
 module.exports = {
+  NOT_APPEARING, CALL_FIRST, callsFirst,
   OUTCOMES, GROUPS, STANDARDS, ADJOURN_REASONS, CONTINUE_REASONS, DISPOSED_REASONS, STAND_DOWN_REASONS, REASONS_BY_OUTCOME, reasonFor, reasonLabel,
 };

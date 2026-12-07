@@ -10,7 +10,8 @@
  * apps/backend/src/routes/analytics.js, not assumed.
  */
 import type { MgrTabData, MgrStaff, MgrSvc, MgrTargetRow } from './MgrTabsQX';
-import { num, titleCase } from '../insights';
+import { nameCase, num, titleCase } from '../insights';
+import { presenceOf, type Presence } from './presence';
 import { GOVERNMENT_TERMS, deskIsLine, lower, type SectorTerms } from '@/hooks/useSectorTerms';
 
 /** "8:04 AM" from a timestamp, or a dash when there is genuinely nothing. */
@@ -43,7 +44,7 @@ export type MgrLiveInput = {
   /** /analytics/staff for the selected period: tickets_handled, avg_handle_minutes */
   staffInWindow: any[];
   /** who is on shift and on a break, live */
-  presence?: Array<{ staff_id: string; on_break: boolean }>;
+  presence?: Presence[];
   /** productivity insight: { slowdowns: [], idle: [] } */
   productivity: any;
   /** /analytics/counters — the desks, and who staff_assignments seats at each */
@@ -174,7 +175,7 @@ export function buildMgrData(i: MgrLiveInput): MgrTabData {
      disappearing from the floor. */
   const inWindow = new Map(i.staffInWindow.map((s) => [String(s.staff_id), s]));
   const staff: MgrStaff[] = i.staff.map((s) => {
-    const name = titleCase(s.full_name) || '—';
+    const name = nameCase(s.full_name) || '—';
     const worked = inWindow.get(String(s.staff_id));
     const seen = Math.round(num(worked?.tickets_handled));
     const desk = onDesk.get(String(s.staff_id)) || onDesk.get(String(s.full_name)) || null;
@@ -189,11 +190,9 @@ export function buildMgrData(i: MgrLiveInput): MgrTabData {
        is known to be present do the performance flags (idle, slow) apply; a
        clerk who has gone home is not "idle with people waiting", they are off. */
     /* The live feed first: the staff list itself refreshes hourly. */
-    const live = (i.presence ?? []).find((p) => String(p.staff_id) === String(s.staff_id));
-    const onBreak = live ? live.on_break : Boolean(s.on_break_since);
-    const onShift = Boolean(live) || Boolean(s.clocked_in_at);
-    const state: MgrStaff['state'] = !onShift ? 'off'
-      : onBreak ? 'break'
+    const here = presenceOf(i.presence, s);
+    const state: MgrStaff['state'] = here === 'off' ? 'off'
+      : here === 'break' ? 'break'
       : idle.has(s.full_name) ? 'idle'
       : slow.has(s.full_name) ? 'slow'
       : desk ? 'serving'
@@ -244,16 +243,16 @@ export function buildMgrData(i: MgrLiveInput): MgrTabData {
   const words = i.terms ?? GOVERNMENT_TERMS;
   const served = lower(words.served);
   const targets: MgrTargetRow[] = [
-    { key: 'wait', label: 'Average Wait', unit: 'min', now: i.avgWait, company: co('target_wait_minutes', 20), branch: br('target_wait_minutes'), goodWhen: 'down', help: `What people ${served} today actually waited, from joining the line to being called. The floor board shows the forecast for someone joining now; this is the experience that happened.` },
-    { key: 'done', label: 'Completed Visits', unit: '%', now: i.completionPct, company: co('target_completion_rate', 85), branch: br('target_completion_rate'), goodWhen: 'up', help: `Share of people who join and are ${served}.` },
-    { key: 'noshow', label: 'No-Show Rate', unit: '%', now: i.noShowPct, company: co('target_no_show_rate', 10), branch: br('target_no_show_rate'), goodWhen: 'down', help: 'People who take a ticket and never answer.' },
-    { key: 'svc', label: deskIsLine(words) ? 'Time Once Called' : `Time At The ${words.counter.one}`, unit: 'min', now: i.avgService, company: co('target_service_minutes', 20), branch: br('target_service_minutes'), goodWhen: 'down', help: 'How long a visit takes once called.' },
+    { key: 'wait', label: 'Average Wait', unit: 'min', now: i.avgWait, company: co('target_wait_minutes', 20), branch: br('target_wait_minutes'), goodWhen: 'down', help: `What people ${served} today actually waited, from ${lower(words.arrive.ing)} to being called. The floor board shows the forecast for someone ${lower(words.arrive.ing)} now; this is the experience that happened.` },
+    { key: 'done', label: `Completed ${words.visit.many}`, unit: '%', now: i.completionPct, company: co('target_completion_rate', 85), branch: br('target_completion_rate'), goodWhen: 'up', help: `Share of people who ${lower(words.arrive.now)} and are ${served}.` },
+    { key: 'noshow', label: words.noShow.rate, unit: '%', now: i.noShowPct, company: co('target_no_show_rate', 10), branch: br('target_no_show_rate'), goodWhen: 'down', help: 'People who take a ticket and never answer.' },
+    { key: 'svc', label: deskIsLine(words) ? 'Time Once Called' : `Time At The ${words.counter.one}`, unit: 'min', now: i.avgService, company: co('target_service_minutes', 20), branch: br('target_service_minutes'), goodWhen: 'down', help: `How long each ${lower(words.visit.one)} takes once called.` },
   ];
 
   return {
-    branchName: titleCase(i.branchName) || 'Your Branch',
+    branchName: nameCase(i.branchName) || 'Your Branch',
     org: i.org,
-    managerName: titleCase(i.managerName) || '—',
+    managerName: nameCase(i.managerName) || '—',
     staff, services, hours, heatRows, svcHeat, dow, targets,
     windowLabel: i.windowLabel,
     faq: i.faq,

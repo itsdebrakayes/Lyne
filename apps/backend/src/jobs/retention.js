@@ -112,6 +112,22 @@ function buildSteps() {
       params: [COURT_KEEP_DAYS],
     },
 
+    // A watch list holds a case number only while Lyne holds that matter
+    // anywhere else: once its outcomes and list entries above are gone, it
+    // leaves every watch list too (migration 060).
+    {
+      label: 'watch_list_matters (case numbers no longer held elsewhere)',
+      count: `SELECT COUNT(*) AS n FROM watch_list_matters m JOIN watch_lists w ON w.id = m.watch_list_id
+               WHERE NOT EXISTS (SELECT 1 FROM hearing_outcomes o WHERE o.business_id = w.business_id AND o.reference_key = m.reference_key)
+                 AND NOT EXISTS (SELECT 1 FROM session_cause_list cl JOIN scheduled_sessions ss ON ss.id = cl.session_id
+                                  WHERE ss.business_id = w.business_id AND cl.reference_key = m.reference_key)`,
+      run: `DELETE m FROM watch_list_matters m JOIN watch_lists w ON w.id = m.watch_list_id
+             WHERE NOT EXISTS (SELECT 1 FROM hearing_outcomes o WHERE o.business_id = w.business_id AND o.reference_key = m.reference_key)
+               AND NOT EXISTS (SELECT 1 FROM session_cause_list cl JOIN scheduled_sessions ss ON ss.id = cl.session_id
+                                WHERE ss.business_id = w.business_id AND cl.reference_key = m.reference_key)`,
+      params: [],
+    },
+
     // ── Visits ────────────────────────────────────────────────────────────
     // Tickets are ANONYMISED rather than deleted: the agency keeps its
     // operational record that a person was served at a given time, which is

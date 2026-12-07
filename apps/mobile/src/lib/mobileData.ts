@@ -104,7 +104,13 @@ export interface TicketRecord {
 
 export interface CourtTicket {
   reference: string;
+  /** The line the matter waits in. */
+  line?: string;
+  /** The courtroom once one has called the matter, else the line. */
   room: string;
+  called_to?: string | null;
+  /** Several courtrooms call from this one line, so the room is known only at the call. */
+  shared_line?: boolean;
   /** "Court No. 9, 2nd Floor, Public Building East" */
   where: string;
   presiding: string | null;
@@ -131,6 +137,13 @@ export interface SavedBusiness {
   description?: string | null;
   logo_url?: string | null;
   saved_at: string;
+}
+
+/** The lines a person can walk up and join. At a court a courtroom with
+ *  sittings takes its matters from the published list, so it is reached by
+ *  case number, never picked as a walk-in line. */
+export function walkInServices(services: ServiceSummary[], court: boolean): ServiceSummary[] {
+  return court ? services.filter((s) => !Number(s.listed_only)) : services;
 }
 
 export function queueStatus(waitMinutes: number): QueueStatus {

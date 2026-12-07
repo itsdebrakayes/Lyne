@@ -16,6 +16,8 @@ import api from './apiClient';
 export interface PlaceWords {
   /** Where you show your code: "the counter". */
   desk: string;
+  /** Who to ask when stuck or when a call is missed, mid-sentence: "a member of staff". */
+  helpDesk: string;
   /** Map legend for the person being served now. */
   beingServed: string;
   /** Upper-case stat label. */
@@ -45,6 +47,7 @@ export interface PlaceWords {
 
 const DEFAULT: PlaceWords = {
   desk: 'the counter',
+  helpDesk: 'a member of staff',
   beingServed: 'At the counter',
   desksOpen: 'COUNTERS OPEN',
   servedTitle: "You're at the counter",
@@ -64,6 +67,7 @@ const DEFAULT: PlaceWords = {
 const BY_SECTOR: Record<string, PlaceWords> = {
   healthcare: {
     desk: 'the front desk',
+    helpDesk: 'the front desk',
     beingServed: 'Being seen',
     desksOpen: 'ROOMS OPEN',
     servedTitle: "You're being seen",
@@ -85,6 +89,7 @@ const BY_SECTOR: Record<string, PlaceWords> = {
      courtroom clerk's to record; the ticket hides "incomplete" for those. */
   judiciary: {
     desk: 'the clerk',
+    helpDesk: 'the information desk',
     beingServed: 'With the clerk',
     desksOpen: 'DESKS OPEN',
     servedTitle: "You're with the clerk",

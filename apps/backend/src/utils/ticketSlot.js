@@ -17,8 +17,7 @@
  * So: the rules live here, and callers own only their own admission policy.
  */
 const crypto = require('crypto');
-const { projectedWaitMinutes } = require('./etaMath');
-const { estimateWaitMinutes } = require('./waitEstimator');
+const { projectedWaitMinutes, serviceMinutesTodaySql } = require('./etaMath');
 
 /**
  * A six-character code, read off a phone or a printed ticket and typed at the
@@ -128,24 +127,20 @@ async function issueTicketSlot(conn, { queueId, branchId, serviceId, prefix, avg
   );
   const position = posRows[0].next_pos;
 
-  const [counterRows] = await conn.query(
-    'SELECT COUNT(*) AS cnt FROM counters WHERE branch_id = ? AND service_id = ? AND is_active = TRUE',
-    [branchId, serviceId]
+  /* The first estimate is the same projection every live screen shows from
+     here on: the people waiting ahead, at today's pace, across the counters
+     open. A model figure here would disagree with the screen beside the kiosk. */
+  const [[live]] = await conn.query(
+    `SELECT (SELECT COUNT(*) FROM counters c
+              WHERE c.branch_id = ? AND c.service_id = ? AND c.is_active = TRUE) AS counters,
+            ${serviceMinutesTodaySql('s.id', '?', 's.base_avg_time_minutes')} AS minutes
+       FROM services s WHERE s.id = ?`,
+    [branchId, serviceId, branchId, serviceId]
   );
-
-  // Prefer the model-based ETA (wait_eta_grid); fall back to a counter-aware
-  // estimate — people already WAITING ahead of this ticket, split across the
-  // open counters.
-  const modelWait = await estimateWaitMinutes({
-    branchId,
-    serviceId,
-    position,
-    hour: new Date().getHours(),
-  });
-  const estimatedWait = modelWait ?? projectedWaitMinutes({
+  const estimatedWait = projectedWaitMinutes({
     ahead: waitingAhead,
-    perServiceMinutes: avgTimeMinutes || 15,
-    counters: counterRows[0].cnt,
+    perServiceMinutes: live?.minutes ?? avgTimeMinutes ?? 15,
+    counters: live?.counters ?? 1,
   });
 
   return {

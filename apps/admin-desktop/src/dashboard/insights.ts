@@ -3,6 +3,9 @@
  * Manager and Executive dashboards. The predictive_results rows arrive via the
  * shared useDashboardData() hook; these helpers pull the chartable pieces out.
  */
+import { lower, type SectorTerms } from '@/hooks/useSectorTerms';
+import { anomalyWords } from './anomalyWords';
+
 export type Pred = { insight_type: string; insight_data?: unknown; branch_name?: string; generated_at?: string };
 
 // One notifications-bell item. `id` is a STABLE signature of the underlying
@@ -18,6 +21,14 @@ export function titleCase(s?: string) {
   if (!s) return '';
   return s.replace(/[_-]+/g, ' ').replace(/\s+/g, ' ').trim()
     .split(' ').map((w) => w.replace(/^([^\p{L}\p{N}]*)(\p{L})/u, (_m, lead: string, c: string) => lead + c.toUpperCase())).join(' ');
+}
+
+/** A person's or a place's name with each word capitalised, keeping its
+ *  hyphens and apostrophes (Kerry-Ann, O'Neil, Half-Way-Tree). titleCase is
+ *  for keys such as time_to_pay and would turn Kerry-Ann into Kerry Ann. */
+export function nameCase(s?: string) {
+  if (!s) return '';
+  return s.replace(/\s+/g, ' ').trim().replace(/(^|[\s'\u2019-])(\p{L})/gu, (_m, lead: string, c: string) => lead + c.toUpperCase());
 }
 
 export function parseInsight(raw: unknown): any {
@@ -80,16 +91,27 @@ export function deriveOpsAlerts(
   preds: Pred[],
   productivity: { slowdowns?: any[]; idle?: any[] } | null,
   opts: {
+    /** The organisation's words, so a court's bell says "this court" and "appearances". */
+    terms: SectorTerms;
     opsTab?: string; targetsTab?: string; max?: number;
+    /** Where an anomaly is explained; the executive's Trends tab says why it moved. */
+    anomalyTab?: string;
+    /** A manager or supervisor hears about their own branch only. The
+     *  anomaly insight covers the whole organisation. */
+    branchId?: string;
+    /** False for a reader who does not hold the organisation's targets. */
+    targets?: boolean;
     /** The reader's own "Alerts To Me" preferences (Settings tab). Absent means
      *  "no preference saved" — show everything, which is what this did before
      *  the preferences existed. `idleAfterMinutes: null` is a real choice
      *  ("never"), so it must be distinguished from undefined. */
     prefs?: { idleAfterMinutes?: number | null; lineOverTarget?: 'on' | 'off' };
-  } = {},
+  },
 ): AlertItem[] {
+  const t = opts.terms;
   const opsTab = opts.opsTab ?? 'overview';
   const targetsTab = opts.targetsTab ?? 'targets';
+  const anomalyTab = opts.anomalyTab ?? opsTab;
   const idleAfter = opts.prefs?.idleAfterMinutes;
   const idleOff = idleAfter === null;
   const idleFloor = typeof idleAfter === 'number' ? idleAfter : 0;
@@ -103,41 +125,51 @@ export function deriveOpsAlerts(
     alerts.push({
       id: `idle:${i.staff_name}:${i.counter_label}`,
       tone: 'crit',
-      title: `${i.staff_name || 'A window'} idle ${Math.round(num(i.idle_minutes))}m`,
+      title: `${i.staff_name || `A ${lower(t.window.one)}`} idle ${Math.round(num(i.idle_minutes))}m`,
       body: i.message || `${i.counter_label} — no one called in ${Math.round(num(i.idle_minutes))} min while ${num(i.waiting)} wait.`,
       tab: opsTab,
     });
   }
   // 2) Windows serving well above their own norm.
+  /* The API's own sentence says "per customer"; the same sentence is written
+     here in the organisation's word for the people it sees. */
   for (const s of productivity?.slowdowns || []) {
     alerts.push({
       id: `slow:${s.counter_label}:${s.service_name}`,
       tone: 'warn',
       title: `${s.counter_label || s.service_name} slower than usual`,
-      body: s.message || `${s.service_name} ~${Math.round(num(s.current_avg))}m vs usual ~${Math.round(num(s.baseline))}m.`,
+      body: s.counter_label
+        ? `${s.staff_name || s.counter_label} is taking ~${Math.round(num(s.current_avg))} min per ${lower(t.visitor.one)} at ${s.counter_label}, against a usual ~${Math.round(num(s.baseline))}.`
+        : `${s.service_name} ~${Math.round(num(s.current_avg))}m vs usual ~${Math.round(num(s.baseline))}m.`,
       tab: opsTab,
     });
   }
   // 3) Chronic operational anomalies (per branch, from the worker).
   const anom = insightData(preds, 'operational_anomalies');
-  for (const a of (Array.isArray(anom?.anomalies) ? anom.anomalies : []).slice(0, 6)) {
+  const anomalies: any[] = Array.isArray(anom?.anomalies) ? anom.anomalies : [];
+  for (const a of anomalies.filter((x) => !opts.branchId || x.branch_id === opts.branchId).slice(0, 6)) {
+    const said = anomalyWords(a, t);
     alerts.push({
-      id: `anom:${a.branch_name}:${a.metric}:${a.date}`,
+      id: `anom:${a.branch_name}:${a.metric_key || a.metric}:${a.date}`,
       tone: a.severity === 'critical' ? 'crit' : 'warn',
-      title: `${a.branch_name}: ${a.metric} unusual`,
-      body: a.message || `${a.metric} broke from this branch's norm.`,
-      tab: opsTab,
+      title: `${a.branch_name}: ${lower(said.label)} unusual`,
+      body: said.sentence || `${said.label} broke from this ${lower(t.location.one)}'s norm.`,
+      tab: anomalyTab,
     });
   }
   // 4) Targets trending off. Suppressed entirely when the reader has set
   // "A Line Goes Over Target" to Never.
-  const ta = opts.prefs?.lineOverTarget === 'off' ? null : insightData(preds, 'target_attainment');
+  const ta = opts.targets === false || opts.prefs?.lineOverTarget === 'off' ? null : insightData(preds, 'target_attainment');
+  /* The same names the Targets tab gives these three measures. */
+  const TARGET_LABEL: Record<string, string> = {
+    avg_wait_minutes: 'Average Wait', completion_rate_pct: `Completed ${t.visit.many}`, no_show_rate_pct: t.noShow.rate,
+  };
   for (const m of (Array.isArray(ta?.metrics) ? ta.metrics : [])) {
     if (m.status && m.status !== 'on_track') {
       alerts.push({
         id: `target:${m.metric}`,
         tone: m.status === 'off_track' ? 'crit' : 'warn',
-        title: `${titleCase(m.metric)} ${m.status === 'off_track' ? 'off target' : 'at risk'}`,
+        title: `${TARGET_LABEL[m.metric] || titleCase(m.metric)} ${m.status === 'off_track' ? 'off target' : 'at risk'}`,
         body: `Now ${m.current} · target ${m.target} · projected ${m.projected} (${titleCase(m.trend || '')}).`,
         tab: targetsTab,
       });

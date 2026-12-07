@@ -19,18 +19,22 @@
  * Words are the Judiciary's: matter, sitting, courtroom, Disposed Of, Next
  * Stage, Adjourned, Stood Down. A restricted matter shows its number only.
  */
-import { useMemo, useRef, useState, type ReactNode } from 'react';
+import { Fragment, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   AlertTriangle, ArrowRight, Bell, CalendarCheck, CalendarX, Check, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, Clock, Eye,
-  FileUp, Gavel, Link2, Lock, MapPin, Megaphone, Scale, ShieldCheck, SkipForward, Timer, Users, Video,
+  FileUp, Gavel, Lock, MapPin, Megaphone, Scale, ShieldCheck, SkipForward, Timer, Users, Video,
 } from 'lucide-react';
 import api from '@/lib/apiClient';
 import { titleCase } from '@/dashboard/insights';
 import { Card, Heatmap, Note, Pills, Select, Stat, Status } from '@/design/ui';
+import { useAdminAuth } from '@/hooks/useAdminAuth';
 import { useSectorTerms } from '@/hooks/useSectorTerms';
 import { useNow } from '@/lib/timing';
 import { COURT_PERMS, type CourtsRole } from './courtNav';
+import { addDays, clock, dayName, errorText, mins, mondayOf, pad, timeOf, todayISO } from './courtFormat';
+import { CourtEndOfDay } from './CourtEndOfDay';
+import { CourtMatters } from './CourtMatters';
 import './courts.css';
 
 /* ══════════════════════ types ══════════════════════ */
@@ -60,6 +64,8 @@ type Standing = 'being_heard' | 'called' | 'present' | 'stood_down' | 'expected'
 type Matter = {
   reference: string;
   reference_key: string;
+  /** Aged 70 and over, a minor, a custody plea or in custody: called before the rest (`CALL_FIRST` on the server). */
+  call_first: boolean;
   title: string | null;
   hearing_type: string | null;
   time: string | null;
@@ -70,6 +76,9 @@ type Matter = {
   arrived_at: string | null;
   called_at: string | null;
   in_court_at: string | null;
+  /** Who called it and to which courtroom, where several courtrooms call from one line. */
+  called_by: string | null;
+  courtroom: string | null;
   checked_in_via: 'app' | 'kiosk' | 'walk_in' | 'web' | null;
   waiting_minutes: number | null;
   flags: string[];
@@ -91,6 +100,10 @@ type Terms = {
   outcomes: Record<string, { label: string; past: string; next_date: boolean }>;
   groups: Record<string, string>;
   reasons: Record<string, Reason[]>;
+  /** How often this court recorded each reason in the last 90 days, by outcome. */
+  used?: Record<string, Record<string, number>>;
+  /** The adjournment reasons for a matter whose person never came. */
+  not_appearing?: string[];
 };
 
 type FeedImport = {
@@ -101,49 +114,16 @@ type FeedImport = {
   key_label: string | null; uploaded_by_name: string | null;
 };
 
-export type CourtsView = 'week' | 'courtroom' | 'floor' | 'bench' | 'history' | 'stats';
+export type CourtsView = 'week' | 'courtroom' | 'floor' | 'bench' | 'history' | 'stats' | 'day';
 
 
 /* ══════════════════════ helpers ══════════════════════ */
 
-const pad = (n: number) => String(n).padStart(2, '0');
-const isoOf = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-const todayISO = () => isoOf(new Date());
-
-function mondayOf(iso: string) {
-  const [y, m, d] = iso.split('-').map(Number);
-  const date = new Date(y, m - 1, d);
-  const shift = (date.getDay() + 6) % 7;
-  date.setDate(date.getDate() - shift);
-  return isoOf(date);
-}
-function addDays(iso: string, n: number) {
-  const [y, m, d] = iso.split('-').map(Number);
-  const date = new Date(y, m - 1, d + n);
-  return isoOf(date);
-}
-function dayName(iso: string, style: 'long' | 'short' = 'long') {
-  const [y, m, d] = iso.split('-').map(Number);
-  return new Date(y, m - 1, d).toLocaleDateString('en-GB', { weekday: style, day: 'numeric', month: style === 'long' ? 'long' : 'short' });
-}
-function clock(t?: string | null) {
-  if (!t) return '';
-  const [h, m] = t.split(':').map(Number);
-  return `${((h + 11) % 12) + 1}:${pad(m)} ${h < 12 ? 'a.m.' : 'p.m.'}`;
-}
-/** "9:42 a.m." from a timestamp, in the court's style. */
-function timeOf(iso?: string | null) {
-  if (!iso) return '';
-  const d = new Date(iso);
-  return clock(`${pad(d.getHours())}:${pad(d.getMinutes())}`);
-}
 const VIA: Record<string, string> = { app: 'on their phone', web: 'online', kiosk: 'at the information desk', walk_in: 'at the registry' };
-const mins = (n: number | null | undefined) => (n === null || n === undefined ? '—' : n < 60 ? `${n} min` : `${Math.floor(n / 60)} h ${n % 60} min`);
 
 const FLAG_LABEL: Record<string, string> = {
   aged_70_plus: 'Aged 70+', minor: 'Minor', custody_plea: 'Custody Plea', in_custody: 'In Custody', restricted: 'Restricted',
 };
-const PRIORITY = ['aged_70_plus', 'minor', 'custody_plea', 'in_custody'];
 
 const STANDING: Record<Standing, { label: string; kind: 'open' | 'busy' | 'soon' | 'closed' | 'free' | 'neutral' }> = {
   being_heard: { label: 'Being Heard', kind: 'open' },
@@ -191,9 +171,6 @@ function MatterTitle({ m }: { m: Matter }) {
   return <span className="ct-title">{m.title || 'Title Not On The List'}</span>;
 }
 
-function errorText(e: unknown) {
-  return e instanceof Error ? e.message : 'Something went wrong.';
-}
 
 /* ══════════════════════ shared data ══════════════════════ */
 
@@ -451,7 +428,7 @@ function draftReady(d: Draft, terms: Terms) {
     Practice Directions put first, then the list's own order. */
 function callOrder(matters: Matter[]) {
   const waiting = matters.filter((m) => m.ticket_id && ['present', 'stood_down'].includes(m.standing));
-  const first = (m: Matter) => (m.flags.some((f) => PRIORITY.includes(f)) ? 0 : 1);
+  const first = (m: Matter) => (m.call_first ? 0 : 1);
   return [...waiting].sort((a, b) => first(a) - first(b));
 }
 
@@ -466,6 +443,9 @@ function waitedMinutes(m: Matter) {
   if (!m.arrived_at || !m.called_at) return null;
   return Math.max(0, Math.round((new Date(m.called_at).getTime() - new Date(m.arrived_at).getTime()) / 60000));
 }
+
+/** True when this desk called the matter, or nobody has (a list with one desk). */
+const calledHere = (m: Matter, me: string | null) => !m.called_by || !me || m.called_by === me;
 
 function StageTags({ m }: { m: Matter }) {
   const flags = m.flags.filter((f) => FLAG_LABEL[f] && f !== 'restricted');
@@ -489,9 +469,21 @@ function StageTitle({ m }: { m: Matter }) {
 
 /* How the hearing ended, on the desk itself: the court's version of the
    counter's Complete step. */
-function DeskOutcome({ terms, draft, onChange }: { terms: Terms; draft: Draft; onChange: (d: Draft) => void }) {
+/* The reasons this court actually records come first, most used first; the
+   rest of the Judiciary's list is one tap away. A court with no history yet
+   sees the whole list. */
+function reasonsInUse(terms: Terms, outcome: string, all: boolean) {
+  const used = terms.used?.[outcome] || {};
+  const list = (terms.reasons[outcome] || []).map((r, i) => ({ r, i, n: used[r.value] || 0 }));
+  const anyUsed = list.some((x) => x.n > 0);
+  const shown = list.filter((x) => all || !anyUsed || x.n > 0).sort((a, b) => b.n - a.n || a.i - b.i).map((x) => x.r);
+  return { shown, hidden: list.length - shown.length };
+}
+
+function DeskOutcome({ terms, draft, onChange, timed }: { terms: Terms; draft: Draft; onChange: (d: Draft) => void; timed: boolean }) {
+  const [all, setAll] = useState(false);
   const def = draft.outcome ? terms.outcomes[draft.outcome] : null;
-  const reasons = draft.outcome ? terms.reasons[draft.outcome] || [] : [];
+  const { shown: reasons, hidden } = draft.outcome ? reasonsInUse(terms, draft.outcome, all) : { shown: [], hidden: 0 };
   const grouped = draft.outcome === 'adjourned'
     ? Object.entries(terms.groups).map(([g, label]) => ({ label, items: reasons.filter((r) => r.group === g) })).filter((g) => g.items.length)
     : [{ label: '', items: reasons }];
@@ -510,7 +502,7 @@ function DeskOutcome({ terms, draft, onChange }: { terms: Terms; draft: Draft; o
           const on = draft.outcome === o;
           return (
             <button key={o} type="button" className={on ? 'on' : ''} aria-pressed={on}
-              onClick={() => onChange({ ...draft, outcome: o, reason: '' })}>
+              onClick={() => { setAll(false); onChange({ ...draft, outcome: o, reason: '' }); }}>
               <span className="ic"><Icon size={17} /></span>
               <span className="tx"><b>{terms.outcomes[o]?.label || o}</b><small>{OUTCOME_LOOK[o].hint}</small></span>
               <span className="tick">{on ? <Check size={12} /> : null}</span>
@@ -531,12 +523,13 @@ function DeskOutcome({ terms, draft, onChange }: { terms: Terms; draft: Draft; o
               </div>
             </div>
           ))}
+          {hidden ? <button type="button" className="ct-chip" onClick={() => setAll(true)}>{`${hidden} More Reasons`}</button> : null}
         </div>
       ) : null}
       {def?.next_date ? (
         <div className="ct-nextdate">
           <label>Next Date<input type="date" className="ct-input" min={addDays(todayISO(), 1)} value={draft.nextDate} onChange={(e) => onChange({ ...draft, nextDate: e.target.value })} /></label>
-          <label>Time<input type="time" className="ct-input" value={draft.nextTime} onChange={(e) => onChange({ ...draft, nextTime: e.target.value })} /></label>
+          {timed ? <label>Time<input type="time" className="ct-input" value={draft.nextTime} onChange={(e) => onChange({ ...draft, nextTime: e.target.value })} /></label> : null}
           <small>The court user is told before they leave, and put on that sitting&apos;s list.</small>
         </div>
       ) : null}
@@ -551,15 +544,22 @@ function DeskOutcome({ terms, draft, onChange }: { terms: Terms; draft: Draft; o
 /* The courtroom clerk's desk: the Live Line station, worded for a courtroom.
    Free → Call. Called → Matter In Court, Call Again, or Not Here (stood down).
    In court → how it ended. */
-function ClerkDesk({ sitting, matters, terms }: { sitting: SittingDetail['sitting']; matters: Matter[]; terms?: Terms }) {
+function ClerkDesk({ sitting, matters, terms, me, room }: {
+  sitting: SittingDetail['sitting']; matters: Matter[]; terms?: Terms;
+  /** The clerk at this desk, and their courtroom: where several courtrooms call
+      from one line, each desk holds only the matter it called. */
+  me: string | null; room: string | null;
+}) {
   const qc = useQueryClient();
-  const current = matters.find((m) => m.standing === 'being_heard') || matters.find((m) => m.standing === 'called');
+  const current = matters.find((m) => m.standing === 'being_heard' && calledHere(m, me))
+    || matters.find((m) => m.standing === 'called' && calledHere(m, me));
   const stage: 'idle' | 'called' | 'in_court' = current?.standing === 'being_heard' ? 'in_court' : current ? 'called' : 'idle';
   const queue = callOrder(matters);
   const next = queue[0];
   const after = stage === 'idle' ? queue[1] : queue[0];
   const behind = stage === 'idle' ? Math.max(0, queue.length - 2) : Math.max(0, queue.length - 1);
-  const dealt = matters.filter((m) => ['disposed', 'continued', 'adjourned'].includes(m.standing)).length;
+  const sharedRoom = room && room !== sitting.name ? room : null;
+  const dealt = matters.filter((m) => ['disposed', 'continued', 'adjourned'].includes(m.standing) && (!sharedRoom || m.courtroom === sharedRoom)).length;
   const now = useNow(1000).getTime();
   const [held, setDraft] = useState<Draft>(blankDraft(''));
   const draft = held.key === current?.reference_key ? held : blankDraft(current?.reference_key || '');
@@ -596,8 +596,8 @@ function ClerkDesk({ sitting, matters, terms }: { sitting: SittingDetail['sittin
         <div className="ql-meta">
           {stage !== 'idle' && current && waitedMinutes(current) !== null ? <span><Users size={14} />Waited {waitedMinutes(current)} min before the call</span> : null}
           {stage === 'idle' && next?.waiting_minutes != null ? <span><Users size={14} />Here {mins(next.waiting_minutes)}</span> : null}
-          <span><CheckCircle2 size={14} />{dealt} dealt with today</span>
-          <span><MapPin size={14} />{sitting.name}{sitting.presiding ? ` · ${sitting.presiding}` : ''}</span>
+          <span><CheckCircle2 size={14} />{dealt} dealt with {sharedRoom ? `in ${sharedRoom} ` : ''}today</span>
+          <span><MapPin size={14} />{sharedRoom ? `${sharedRoom} · ${sitting.name} Line` : sitting.name}{sitting.presiding ? ` · ${sitting.presiding}` : ''}</span>
         </div>
 
         <div className="ql-clocks">
@@ -615,7 +615,7 @@ function ClerkDesk({ sitting, matters, terms }: { sitting: SittingDetail['sittin
         </div>
 
         {stage === 'in_court' && terms ? (
-          <DeskOutcome terms={terms} draft={draft} onChange={setDraft} />
+          <DeskOutcome terms={terms} draft={draft} onChange={setDraft} timed={matters.some((m) => m.time)} />
         ) : null}
 
         {after ? (
@@ -681,8 +681,36 @@ function MatterRow({ m, action }: { m: Matter; action?: ReactNode }) {
       </span>
       <Flags flags={m.flags.filter((f) => f !== 'restricted')} />
       <span className="ct-wait">{m.waiting_minutes !== null ? <><Clock size={12} />{mins(m.waiting_minutes)}</> : m.outcome?.next_date ? `To ${dayName(m.outcome.next_date, 'short')}` : ''}</span>
-      <Status kind={st.kind}>{st.label}{m.outcome?.reason_label && m.standing === 'adjourned' ? `: ${titleCase(m.outcome.reason_label)}` : ''}</Status>
+      <Status kind={st.kind}>{st.label}{m.courtroom && ['being_heard', 'called'].includes(m.standing) ? ` · ${m.courtroom}` : ''}{m.outcome?.reason_label && m.standing === 'adjourned' ? `: ${titleCase(m.outcome.reason_label)}` : ''}</Status>
       {action || <span />}
+    </div>
+  );
+}
+
+/* A listed matter called in court with nobody there. Nobody checked in, so
+   there is no ticket to close: the adjournment (a warrant, in a traffic court)
+   is recorded against the matter on today's list. */
+function NotAppeared({ sittingId, m, terms, onDone }: { sittingId: string; m: Matter; terms: Terms; onDone: () => void }) {
+  const qc = useQueryClient();
+  const used = terms.used?.adjourned || {};
+  const reasons = (terms.reasons.adjourned || []).filter((r) => (terms.not_appearing || []).includes(r.value))
+    .sort((a, b) => (used[b.value] || 0) - (used[a.value] || 0));
+  const [reason, setReason] = useState(reasons[0]?.value || '');
+  const [nextDate, setNextDate] = useState('');
+  const save = useMutation({
+    mutationFn: () => api.post(`/hearings/sittings/${sittingId}/not-appeared`, { reference_key: m.reference_key, reason, next_date: nextDate }),
+    onSuccess: () => { qc.invalidateQueries({ queryKey: ['court-sitting', sittingId] }); onDone(); },
+  });
+  return (
+    <div className="ct-absent">
+      <Pills label="Why" value={reason} onChange={setReason} options={reasons.map((r) => [r.value, titleCase(r.label)] as [string, string])} />
+      <label className="ct-absentdate">Next Date
+        <input type="date" className="ct-input" min={addDays(todayISO(), 1)} value={nextDate} onChange={(e) => setNextDate(e.target.value)} />
+      </label>
+      <button type="button" className="qx-btn" disabled={!reason || !nextDate || save.isPending} onClick={() => save.mutate()}>
+        Record Adjourned
+      </button>
+      {save.isError ? <small className="ct-absenterr">{errorText(save.error)}</small> : null}
     </div>
   );
 }
@@ -702,28 +730,54 @@ function Courtroom({ businessId, branchId, canCall, serviceId }: { businessId: s
   const id = choices.some((s) => s.id === chosen) ? chosen : choices[0]?.id || '';
   const detail = useSittingDetail(id, true);
   const terms = useQuery({ queryKey: ['hearing-terms'], queryFn: () => api.get<Terms>('/hearings/terms'), staleTime: Infinity, enabled: canCall });
+  const { admin } = useAdminAuth();
+  const me = canCall ? admin?.staffRecord?.id || null : null;
+  const shift = useQuery({
+    queryKey: ['my-shift'],
+    queryFn: () => api.get<{ shift: { counter_label: string | null } | null }>('/staff/me/shift'),
+    enabled: canCall,
+  });
+  const room = shift.data?.shift?.counter_label || admin?.staffRecord?.counter_label || null;
 
   const matters = detail.data?.matters || [];
-  const inCourt = matters.filter((m) => ['being_heard', 'called'].includes(m.standing));
+  const inCourt = matters.filter((m) => ['being_heard', 'called'].includes(m.standing) && calledHere(m, me));
   const waiting = callOrder(matters);
   const free = !inCourt.length;
   const call = useMutation({
     mutationFn: (ticketId: string) => api.put(`/tickets/${ticketId}/status`, { new_status: 'called' }),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['court-sitting', id] }),
   });
+  const [absent, setAbsent] = useState('');
 
+  const actionFor = (m: Matter) => {
+    if (!canCall) return undefined;
+    if (m.ticket_id && ['present', 'stood_down'].includes(m.standing)) {
+      return (
+        <button type="button" className="qx-btn ghost" disabled={!free || call.isPending}
+          title={free ? 'Call this matter out of turn' : 'Record how the matter in court ended first'}
+          onClick={() => call.mutate(m.ticket_id as string)}>Call</button>
+      );
+    }
+    if (!m.ticket_id && ['expected', 'not_arrived'].includes(m.standing)) {
+      return (
+        <button type="button" className="qx-btn ghost" aria-expanded={absent === m.reference_key}
+          title="Called in court and nobody answered" onClick={() => setAbsent(absent === m.reference_key ? '' : m.reference_key)}>
+          Did Not Appear
+        </button>
+      );
+    }
+    return undefined;
+  };
   const section = (title: string, list: Matter[], empty?: string) => (list.length || empty ? (
     <div className="ct-section">
       <div className="ct-sechead">{title}<span>{list.length}</span></div>
       {list.length ? list.map((m) => (
-        <MatterRow key={m.reference_key} m={m}
-          action={canCall && m.ticket_id && ['present', 'stood_down'].includes(m.standing)
-            ? (
-              <button type="button" className="qx-btn ghost" disabled={!free || call.isPending}
-                title={free ? 'Call this matter out of turn' : 'Record how the matter in court ended first'}
-                onClick={() => call.mutate(m.ticket_id as string)}>Call</button>
-            )
-            : undefined} />
+        <Fragment key={m.reference_key}>
+          <MatterRow m={m} action={actionFor(m)} />
+          {absent === m.reference_key && s && terms.data ? (
+            <NotAppeared sittingId={s.id} m={m} terms={terms.data} onDone={() => setAbsent('')} />
+          ) : null}
+        </Fragment>
       )) : <div className="qx-empty">{empty}</div>}
     </div>
   ) : null);
@@ -751,7 +805,7 @@ function Courtroom({ businessId, branchId, canCall, serviceId }: { businessId: s
       {call.isError ? <div className="s12"><Note icon={AlertTriangle} tone="bad" title="The Matter Was Not Called" body={errorText(call.error)} /></div> : null}
 
       {canCall && s ? (
-        <div className="s12"><ClerkDesk sitting={s} matters={matters} terms={terms.data} /></div>
+        <div className="s12"><ClerkDesk sitting={s} matters={matters} terms={terms.data} me={me} room={room} /></div>
       ) : (
         <>
           <Stat span={3} icon={Users} label="Listed" value={t?.listed ?? '—'} foot={`${t ? t.disposed + t.continued + t.adjourned : 0} dealt with so far.`} />
@@ -774,7 +828,7 @@ function Courtroom({ businessId, branchId, canCall, serviceId }: { businessId: s
 /* ══════════════════════ Floor ══════════════════════ */
 
 type FloorRoom = {
-  id: string; room: string; presiding: string | null; venue: string | null; mode: string; status: string;
+  id: string; sitting_id: string; room: string; line: string; shared_line: boolean; clerk: string | null; presiding: string | null; venue: string | null; mode: string; status: string;
   starts_at: string | null; branch_name: string | null; listed: number; arrived: number; waiting: number;
   in_court: number; dealt_with: number; not_arrived: number; longest_wait_minutes: number | null;
   avg_wait_to_call_minutes: number | null; now_hearing: string | null;
@@ -792,6 +846,7 @@ function Floor({ businessId, branchId, canFlag }: { businessId: string; branchId
   const t = floor.data?.totals;
   const rooms = floor.data?.rooms || [];
   const worst = [...rooms].sort((a, b) => (b.longest_wait_minutes || 0) - (a.longest_wait_minutes || 0))[0];
+  const worstAt = worst ? (worst.shared_line ? `On the ${worst.line} line` : `In ${worst.room}`) : '';
   if (open) {
     return (
       <>
@@ -808,15 +863,15 @@ function Floor({ businessId, branchId, canFlag }: { businessId: string; branchId
       <Stat span={3} icon={Users} label="In The Building" value={t?.arrived ?? '—'} foot={`${t?.waiting ?? 0} waiting to be called.`} />
       <Stat span={3} icon={Clock} label="Not Arrived" value={t?.not_arrived ?? '—'} foot="Listed today, not checked in." />
       <Stat span={3} icon={Timer} label="Longest Wait" value={mins(t?.longest_wait_minutes ?? null)}
-        chip={worst && (worst.longest_wait_minutes || 0) > 90 ? { dir: 'bad', text: worst.room } : undefined}
-        foot={worst?.longest_wait_minutes ? `In ${worst.room}.` : 'Nobody is waiting.'} />
-      {rooms.map((r) => {
+        chip={worst && (worst.longest_wait_minutes || 0) > 90 ? { dir: 'bad', text: worst.shared_line ? worst.line : worst.room } : undefined}
+        foot={worst?.longest_wait_minutes ? `${worstAt}.` : 'Nobody is waiting.'} />
+      {rooms.map((r) => r.shared_line ? <SharedRoomCard key={r.id} r={r} onOpen={() => setOpen(r.sitting_id)} /> : (() => {
         const pct = r.listed ? Math.round((r.dealt_with / r.listed) * 100) : 0;
         const long = (r.longest_wait_minutes || 0) > 90;
         return (
           <div key={r.id} className={`s4 ct-roomcard${long ? ' long' : ''}`} role="button" tabIndex={0}
-            title={`Open ${r.room}'s list`} onClick={() => setOpen(r.id)}
-            onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setOpen(r.id); } }}>
+            title={`Open ${r.room}'s list`} onClick={() => setOpen(r.sitting_id)}
+            onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setOpen(r.sitting_id); } }}>
             <div className="ct-rchead">
               <b>{r.room}</b>
               <ModeTag mode={r.mode} />
@@ -832,8 +887,31 @@ function Floor({ businessId, branchId, canFlag }: { businessId: string; branchId
             <small className="ct-rcfoot">{r.dealt_with} of {r.listed} dealt with{r.avg_wait_to_call_minutes !== null ? ` · called after ${mins(r.avg_wait_to_call_minutes)} on average` : ''}</small>
           </div>
         );
-      })}
+      })())}
       {!floor.isLoading && !rooms.length ? <Card span={12} title="No Courtrooms Sitting"><div className="qx-empty">Nothing is published for today.</div></Card> : null}
+    </div>
+  );
+}
+
+/* One courtroom of several calling from one line: who is at its desk, who is
+   before it, and what it has done. The line's waiting is on the cards above,
+   once, never repeated as if this courtroom owned it. */
+function SharedRoomCard({ r, onOpen }: { r: FloorRoom; onOpen: () => void }) {
+  return (
+    <div className="s4 ct-roomcard" role="button" tabIndex={0} title={`Open the ${r.line} list`} onClick={onOpen}
+      onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onOpen(); } }}>
+      <div className="ct-rchead">
+        <b>{r.room}</b>
+        <ModeTag mode={r.mode} />
+      </div>
+      <small className="ct-rcwhere">{r.clerk ? `Clerk ${r.clerk}` : 'No clerk at the desk today'}</small>
+      <div className="ct-rcnow">{r.now_hearing ? <><Gavel size={12} />Hearing {r.now_hearing}</> : <span className="dim">Between Matters</span>}</div>
+      <div className="ct-rcnums">
+        <div><b>{r.in_court}</b><small>Before It</small></div>
+        <div><b>{r.dealt_with}</b><small>Dealt With</small></div>
+        <div><b>{mins(r.avg_wait_to_call_minutes)}</b><small>Called After</small></div>
+      </div>
+      <small className="ct-rcfoot">Calls from the {r.line} line, {r.waiting} waiting</small>
     </div>
   );
 }
@@ -866,7 +944,7 @@ function MatterDetail({ m, sitting, businessId }: { m: Matter; sitting: SittingD
     ['Now', STANDING[m.standing].label + (m.standing === 'present' && m.waiting_minutes != null ? `, waiting ${mins(m.waiting_minutes)}` : '')],
     ['Before', sitting.presiding || 'Not on the list'],
     ['Courtroom', sitting.venue_name || sitting.name],
-    ['Listed', [m.time ? clock(m.time) : null, m.hearing_type].filter(Boolean).join(' · ') || 'No time on the list'],
+    ['Listed', [m.time ? clock(m.time) : 'For the day', m.hearing_type].filter(Boolean).join(' · ')],
     ['Ticket', m.ticket_number || 'None yet'],
   ];
   return (
@@ -913,12 +991,12 @@ function BenchList({ businessId, branchId, canFlag, serviceId, sittingId }: {
   });
   const matters = useMemo(() => {
     const list = [...(detail.data?.matters || [])];
-    const pri = (m: Matter) => (m.flags.some((f) => PRIORITY.includes(f)) ? 0 : 1);
+    const pri = (m: Matter) => (m.call_first ? 0 : 1);
     const here = (m: Matter) => (['being_heard', 'called', 'present', 'stood_down'].includes(m.standing) ? 0 : ['expected', 'not_arrived'].includes(m.standing) ? 1 : 2);
     return list.sort((a, b) => here(a) - here(b) || pri(a) - pri(b) || String(a.time || '99').localeCompare(String(b.time || '99')));
   }, [detail.data]);
   const s = detail.data?.sitting;
-  const priorityCount = matters.filter((m) => m.flags.some((f) => PRIORITY.includes(f)) && !['disposed', 'continued', 'adjourned'].includes(m.standing)).length;
+  const priorityCount = matters.filter((m) => m.call_first && !['disposed', 'continued', 'adjourned'].includes(m.standing)).length;
   const here = matters.filter((m) => ['being_heard', 'called', 'present', 'stood_down'].includes(m.standing)).length;
   const remaining = matters.filter((m) => !['disposed', 'continued', 'adjourned', 'absent', 'left'].includes(m.standing)).length;
 
@@ -939,7 +1017,7 @@ function BenchList({ businessId, branchId, canFlag, serviceId, sittingId }: {
         <div className="ct-bench">
           {matters.map((m) => {
             const st = STANDING[m.standing];
-            const isPri = m.flags.some((f) => PRIORITY.includes(f));
+            const isPri = m.call_first;
             const isOpen = open === m.reference_key;
             const toggle = () => setOpen(isOpen ? '' : m.reference_key);
             return (
@@ -972,104 +1050,6 @@ function BenchList({ businessId, branchId, canFlag, serviceId, sittingId }: {
           {!matters.length ? <div className="qx-empty">No matters listed.</div> : null}
         </div>
       </Card>
-    </div>
-  );
-}
-
-/* ══════════════════════ History ══════════════════════ */
-
-type HistoryRow = {
-  id: string; date: string; room: string; judge: string | null; clerk: string | null; reference: string | null; reference_key: string | null;
-  title: string | null; restricted: boolean; hearing_type: string | null; outcome: string; outcome_label: string;
-  reason_label: string | null; next_date: string | null; waited_minutes: number | null;
-  record: 'waiting' | 'filed' | 'erased';
-};
-
-type RecordFeed = {
-  waiting: number; oldest_waiting_at: string | null; last_delivered_at: string | null;
-  connected: boolean; connector_last_seen_at: string | null; keep_days: number;
-};
-
-const RECORD_WORD: Record<HistoryRow['record'], string> = {
-  waiting: 'Waiting to go to the court’s system',
-  filed: 'In the court’s system',
-  erased: 'In the court’s system',
-};
-
-/* The promise, said where the clerk can see it is being kept. */
-function RecordFeedNote({ f }: { f?: RecordFeed }) {
-  if (!f) return null;
-  const keep = f.keep_days === 0
-    ? 'the night that system confirms it has them'
-    : `${f.keep_days} ${f.keep_days === 1 ? 'day' : 'days'} after the hearing, once that system has confirmed it has them`;
-  const body = `Lyne passes every outcome to the court’s own case system, which stays the record. Lyne erases the case details ${keep}, never before.`;
-  if (!f.connected) {
-    return <Note icon={Link2} title="Not Yet Connected To The Court’s Case System" body={`${body} Until the connection is made, outcomes wait here${f.waiting ? ` (${f.waiting} now)` : ''}.`} />;
-  }
-  const stale = f.oldest_waiting_at && Date.now() - new Date(f.oldest_waiting_at).getTime() > 24 * 3_600_000;
-  return (
-    <Note icon={stale ? AlertTriangle : CheckCircle2} tone={stale ? 'warn' : undefined}
-      title={f.waiting ? `${f.waiting} ${f.waiting === 1 ? 'outcome' : 'outcomes'} waiting to go to the court’s system` : 'Every outcome is in the court’s system'}
-      body={stale ? `${body} The oldest has waited more than a day: check the connector on the registry computer.` : body} />
-  );
-}
-
-/* What a courtroom dealt with, one card per day, with the judge and the clerk
-   on every matter. */
-function CourtroomHistory({ businessId, serviceId }: { businessId: string; serviceId?: string | null }) {
-  const [days, setDays] = useState('14');
-  const feed = useQuery({
-    queryKey: ['court-record-feed', businessId],
-    queryFn: () => api.get<RecordFeed>(`/list-feed/records/status?business_id=${businessId}`),
-    enabled: Boolean(businessId),
-    refetchInterval: 60_000,
-  });
-  const history = useQuery({
-    queryKey: ['court-history', businessId, serviceId, days],
-    queryFn: () => api.get<HistoryRow[]>(`/hearings/history?business_id=${businessId}${serviceId ? `&service_id=${serviceId}` : ''}&days=${days}`),
-    enabled: Boolean(businessId),
-  });
-  const byDay = useMemo(() => {
-    const groups = new Map<string, HistoryRow[]>();
-    for (const r of history.data || []) groups.set(r.date, [...(groups.get(r.date) || []), r]);
-    return [...groups.entries()];
-  }, [history.data]);
-
-  return (
-    <div className="qx-grid">
-      <div className="s12 ct-roombar">
-        <Pills value={days} onChange={setDays} options={[['7', '7 Days'], ['14', '14 Days'], ['30', '30 Days']]} />
-        <span style={{ flex: 1 }} />
-        <span className="ct-where">{serviceId ? 'Your Courtroom' : 'Every Courtroom'}</span>
-      </div>
-      <div className="s12"><RecordFeedNote f={feed.data} /></div>
-      {history.isError ? <div className="s12"><Note icon={AlertTriangle} tone="bad" title="The History Did Not Load" body={errorText(history.error)} /></div> : null}
-      {!history.isLoading && !byDay.length ? <Card span={12} title="Nothing Yet"><div className="qx-empty">No matter has been dealt with in this period.</div></Card> : null}
-      {byDay.map(([day, rows]) => {
-        const judges = [...new Set(rows.map((r) => r.judge).filter(Boolean))];
-        return (
-          <Card key={day} span={12} title={dayName(day)}
-            cap={`${rows.length} ${rows.length === 1 ? 'matter' : 'matters'} dealt with${judges.length ? ` · Before ${judges.join(', ')}` : ''}`}>
-            {rows.map((r) => (
-              <div key={r.id} className="ct-hrow">
-                <span className="ct-ref">{r.reference || '—'}<small>{serviceId ? '' : r.room}</small></span>
-                <span className="ct-mtitle">
-                  {r.record === 'erased'
-                    ? <span className="ct-restricted"><Lock size={12} />Case details are with the court’s system only.</span>
-                    : r.restricted ? <span className="ct-restricted"><Lock size={12} />Restricted. Case number only.</span> : <span className="ct-title">{r.title || 'Title Not On The List'}</span>}
-                  <small>{[r.hearing_type, r.waited_minutes != null ? `waited ${mins(r.waited_minutes)}` : null, r.record !== 'waiting' || feed.data?.connected ? RECORD_WORD[r.record] : null].filter(Boolean).join(' · ')}</small>
-                </span>
-                <span className="ct-hout">
-                  <Status kind={r.outcome === 'adjourned' ? 'soon' : 'closed'}>{r.outcome_label}</Status>
-                  <small>{[r.reason_label ? titleCase(r.reason_label) : null, r.next_date ? `to ${dayName(r.next_date, 'short')}` : null].filter(Boolean).join(' · ')}</small>
-                </span>
-                <span className="ct-people"><Scale size={12} />{r.judge || '—'}</span>
-                <span className="ct-people"><Users size={12} />{r.clerk || '—'}</span>
-              </div>
-            ))}
-          </Card>
-        );
-      })}
     </div>
   );
 }
@@ -1189,8 +1169,9 @@ export function CourtsTab({ role, view, businessId, branchId, serviceId }: {
         : view === 'courtroom' ? <Courtroom businessId={businessId} branchId={branchId} canCall={canCall} serviceId={serviceId} />
           : view === 'floor' ? <Floor businessId={businessId} branchId={branchId} canFlag={canFlag} />
             : view === 'bench' ? <BenchList businessId={businessId} branchId={branchId} canFlag={canFlag} serviceId={serviceId} />
-              : view === 'history' ? <CourtroomHistory businessId={businessId} serviceId={serviceId} />
-                : <Statistics businessId={businessId} branchId={branchId} />}
+              : view === 'history' ? <CourtMatters businessId={businessId} branchId={branchId} serviceId={serviceId} canWatch={role !== 'line_staff'} />
+                : view === 'day' ? <CourtEndOfDay businessId={businessId} branchId={branchId} />
+                  : <Statistics businessId={businessId} branchId={branchId} />}
     </div>
   );
 }

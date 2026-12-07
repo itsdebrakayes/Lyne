@@ -24,7 +24,8 @@ export function CourtWhere({ court, status }: { court: CourtTicket; status: stri
       ...shadow.card,
     }}>
       <Text style={{ fontFamily: font.bold, fontSize: 11, letterSpacing: 1, color: called ? 'rgba(255,255,255,.75)' : colors.muted }}>
-        {status === 'in_service' ? 'BEING HEARD NOW' : called ? 'NOW CALLING · GO IN NOW' : video ? 'YOUR HEARING' : 'WHERE TO GO'}
+        {status === 'in_service' ? 'BEING HEARD NOW' : called ? (court.shared_line ? 'NOW CALLING · HEAD TO' : 'NOW CALLING · GO IN NOW')
+          : video ? 'YOUR HEARING' : court.shared_line ? 'YOUR LINE' : 'WHERE TO GO'}
       </Text>
       <Text style={{ fontFamily: font.extra, fontSize: 30, letterSpacing: -0.9, color: called ? '#fff' : colors.ink, marginTop: 6 }}>
         {court.room}
@@ -68,7 +69,13 @@ export function CourtWhere({ court, status }: { court: CourtTicket; status: stri
         </View>
       ) : called ? (
         <Text style={{ fontFamily: font.semibold, fontSize: 13, lineHeight: 19, color: '#fff', marginTop: 14 }}>
-          The court is ready for your matter. Go into {court.room} now and tell the courtroom clerk your case number.
+          {court.shared_line
+            ? `${court.room} is ready for you. Head there now and tell the courtroom clerk your ticket number.`
+            : `The court is ready for your matter. Go into ${court.room} now and tell the courtroom clerk your case number.`}
+        </Text>
+      ) : court.shared_line ? (
+        <Text style={{ fontFamily: font.medium, fontSize: 12.5, lineHeight: 18, color: colors.muted, marginTop: 14 }}>
+          Every courtroom calls from this one line, in the order people checked in. When one is ready for you, this screen tells you which courtroom to go to.
         </Text>
       ) : (
         <Text style={{ fontFamily: font.medium, fontSize: 12.5, lineHeight: 18, color: colors.muted, marginTop: 14 }}>

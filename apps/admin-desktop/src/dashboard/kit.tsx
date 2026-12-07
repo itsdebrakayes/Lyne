@@ -1,26 +1,13 @@
 /**
  * kit.tsx — shared building blocks for the redesigned admin dashboards.
- * Everything renders inside <Shell>, which owns the .qa-app theme scope.
+ * The dashboards' frame, bell included, is the QX Shell in design/ui.tsx.
  */
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import type { CSSProperties, ElementType, ReactNode } from 'react';
-import { Bell, CalendarDays, ChevronDown, LogOut, MapPin, Moon, Search, Sun } from 'lucide-react';
-import { useAdminAuth } from '@/hooks/useAdminAuth';
-import type { AlertItem } from './insights';
-import { useTimeout } from '../lib/timing';
+import { Search } from 'lucide-react';
 import '@/styles/admin-kit.css';
 
-export type { AlertItem };
 export type NavItem = { key: string; label: string; icon: ElementType; group?: 'utility' | 'Analyse' };
-
-/** Period filter shown as pills in the page head (Today / 7 / 30 / 90 days). */
-export type PeriodControl = {
-  value: string;
-  onChange: (v: string) => void;
-  options: Array<[string, string]>;
-  /** Human range under the pills, e.g. "1–22 July 2026". Rendered as a date chip. */
-  rangeLabel?: string;
-};
 
 /** Time-of-day greeting so the overview reads like a person, not a report. */
 export function greetingFor(name?: string) {
@@ -40,265 +27,6 @@ export function hueFor(name?: string) {
   let h = 0;
   for (const ch of name || 'Q') h = (h * 31 + ch.charCodeAt(0)) % 360;
   return h;
-}
-
-/* ---------- Shell ---------- */
-export function Shell({
-  roleLabel, org, place, eyebrow, title, subtitle, nav, active, onNav, freshness, search, alerts, period, children,
-}: {
-  roleLabel: string; org: string; eyebrow: string; title: string; subtitle: string;
-  /** Where the signed-in actor sits (branch / section). Anchors the top bar so it
-   *  always carries context instead of reading as empty chrome. */
-  place?: string;
-  nav: NavItem[]; active: string; onNav: (key: string) => void;
-  freshness?: { stamp: string; onUpdate: () => void; auto: string } | null;
-  /** Contextual search for the active tab. Omit on tabs with nothing to search
-   *  — better no control than a dead one. */
-  search?: { value: string; onChange: (v: string) => void; placeholder: string } | null;
-  /** Live operational alerts for the notifications bell. */
-  alerts?: AlertItem[];
-  /** Period pills + date range in the page head. */
-  period?: PeriodControl | null;
-  children: ReactNode;
-}) {
-  const { admin, logout } = useAdminAuth();
-  const [theme, setTheme] = useState<'light' | 'dark'>('light');
-  const name = admin?.name || roleLabel;
-  const main = nav.filter((n) => n.group !== 'utility');
-  const util = nav.filter((n) => n.group === 'utility');
-
-  const NavBtn = (n: NavItem) => {
-    const Icon = n.icon;
-    return (
-      <button key={n.key} className={active === n.key ? 'on' : ''} onClick={() => onNav(n.key)} type="button">
-        <Icon size={18} /><span>{n.label}</span>
-      </button>
-    );
-  };
-
-  return (
-    <div className="qa-app qa-shell" data-theme={theme}>
-      <aside className="qa-side">
-        <div className="qa-brand"><img src="/lyne-symbol-white.svg" alt="" aria-hidden="true" className="qx-mark" /><div><b className="lyne-mark">Lyne</b><small>{org}</small></div></div>
-        <div className="qa-usercard">
-          <span className="qa-av" style={{ '--h': hueFor(name) } as CSSProperties}>{initials(name)}</span>
-          <div><b>{name}</b><small>{roleLabel}</small></div>
-        </div>
-        <nav className="qa-nav" aria-label={`${roleLabel} navigation`}>{main.map(NavBtn)}</nav>
-        {util.length ? <><div className="qa-navlabel">Settings</div><nav className="qa-nav">{util.map(NavBtn)}</nav></> : null}
-        <div className="qa-spacer" />
-        <button type="button" className="qa-signout" onClick={logout}>
-          <span>Sign out</span>
-          <small>{admin?.staffRecord.email}</small>
-          <i><LogOut size={16} /></i>
-        </button>
-      </aside>
-
-      <div className="qa-main">
-        {/* Top bar — always carries content (context + search + account), so the
-            layout never reads as "a sidebar with nothing beside it". */}
-        <header className="qa-topbar">
-          <div className="qa-search">
-            <Search size={16} />
-            <input
-              value={search?.value ?? ''}
-              onChange={(e) => search?.onChange(e.target.value)}
-              placeholder={search?.placeholder || 'Search this view…'}
-              aria-label={search?.placeholder || 'Search'}
-              disabled={!search}
-            />
-            {search?.value ? (
-              <button type="button" className="qa-searchclear" aria-label="Clear search" onClick={() => search.onChange('')}>×</button>
-            ) : null}
-          </div>
-          {place ? (
-            <div className="qa-ctx" title={`${org} · ${place}`}>
-              <MapPin size={13} /><span>{org}</span><i>·</i><b>{place}</b>
-            </div>
-          ) : null}
-          <div className="qa-topright">
-            <button className="qa-iconbtn" type="button" aria-label="Toggle light and dark" onClick={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}>
-              {theme === 'dark' ? <Sun size={17} /> : <Moon size={17} />}
-            </button>
-            <NotificationsBell alerts={alerts || []} onNav={onNav} userKey={admin?.staffRecord.id} />
-            <AccountMenu name={name} roleLabel={roleLabel} email={admin?.staffRecord.email} onSignOut={logout} />
-          </div>
-        </header>
-
-        {/* One compact head: identity on the left, controls on the right. Replaces
-            the old 38px title band + separate freshness strip (~80px of dead air). */}
-        <section className="qa-head">
-          <div className="qa-headL">
-            <div className="qa-eyebrow">{eyebrow}</div>
-            <div className="qa-headtitle">
-              <h1>{title}</h1>
-              {freshness ? (
-                <span className="qa-live" title={freshness.auto}>
-                  <span className="qa-pulse" />Live · {freshness.stamp}
-                </span>
-              ) : null}
-            </div>
-            {subtitle ? <p>{subtitle}</p> : null}
-          </div>
-          <div className="qa-headR">
-            {period ? (
-              <div className="qa-pills" role="group" aria-label="Period">
-                {period.options.map(([k, l]) => (
-                  <button key={k} type="button" className={period.value === k ? 'on' : ''}
-                    aria-pressed={period.value === k} onClick={() => period.onChange(k)}>{l}</button>
-                ))}
-              </div>
-            ) : null}
-            {period?.rangeLabel ? (
-              <span className="qa-daterange"><CalendarDays size={14} />{period.rangeLabel}</span>
-            ) : null}
-            {freshness ? (
-              <button className="qa-update" type="button" onClick={freshness.onUpdate}><RefreshIcon />Update</button>
-            ) : null}
-          </div>
-        </section>
-
-        <div className="qa-scroll">{children}</div>
-      </div>
-    </div>
-  );
-}
-
-function RefreshIcon() {
-  return (<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1"><path d="M20 11a8 8 0 10-.6 4M20 5v6h-6" /></svg>);
-}
-
-/* ---------- Account menu (top-bar profile) ---------- */
-// The profile is an actual control, not decoration: it names who is signed in and
-// what they can do, and drops down to the account itself.
-function AccountMenu({ name, roleLabel, email, onSignOut }: {
-  name: string; roleLabel: string; email?: string; onSignOut: () => void;
-}) {
-  const [open, setOpen] = useState(false);
-  const wrap = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    if (!open) return;
-    const onDoc = (e: MouseEvent) => { if (wrap.current && !wrap.current.contains(e.target as Node)) setOpen(false); };
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setOpen(false); };
-    document.addEventListener('mousedown', onDoc);
-    document.addEventListener('keydown', onKey);
-    return () => { document.removeEventListener('mousedown', onDoc); document.removeEventListener('keydown', onKey); };
-  }, [open]);
-
-  return (
-    <div className="qa-acctwrap" ref={wrap}>
-      <button type="button" className="qa-profile" aria-expanded={open} aria-haspopup="menu" onClick={() => setOpen((o) => !o)}>
-        <span className="qa-av" style={{ '--h': hueFor(name) } as CSSProperties}>{initials(name)}</span>
-        <span className="qa-profilemeta"><b>{name}</b><small>{roleLabel}</small></span>
-        <ChevronDown size={14} />
-      </button>
-      {open ? (
-        <div className="qa-acctmenu" role="menu">
-          <div className="qa-accthead">
-            <span className="qa-av" style={{ '--h': hueFor(name) } as CSSProperties}>{initials(name)}</span>
-            <div><b>{name}</b><small>{email || roleLabel}</small></div>
-          </div>
-          <button type="button" role="menuitem" className="qa-acctitem danger" onClick={onSignOut}>
-            <LogOut size={15} />Sign out
-          </button>
-        </div>
-      ) : null}
-    </div>
-  );
-}
-
-/* ---------- Notifications bell ---------- */
-// A live "needs attention" feed. Staff have no personal notification stream, but
-// the dashboards already compute real operational alerts (idle-with-demand,
-// slowdowns, anomalies, at-risk targets); this collects them behind the bell
-// with an unread badge, acknowledgement, and a jump-to-the-tab click. Read
-// state is per-user in localStorage keyed by the alert's stable id, so
-// acknowledging a persistent condition keeps it quiet while a NEW one re-badges.
-function readKey(userKey?: string) { return `qa-notif-read:${userKey || 'anon'}`; }
-
-function loadRead(userKey?: string): Set<string> {
-  try { return new Set(JSON.parse(localStorage.getItem(readKey(userKey)) || '[]')); }
-  catch { return new Set(); }
-}
-
-export function NotificationsBell({ alerts, onNav, userKey }: { alerts: AlertItem[]; onNav: (key: string) => void; userKey?: string }) {
-  const [open, setOpen] = useState(false);
-  const [read, setRead] = useState<Set<string>>(() => loadRead(userKey));
-  const [shake, setShake] = useState(false);
-  useTimeout(() => setShake(false), shake ? 820 : null);
-  const prevUnread = useRef(0);
-  const wrapRef = useRef<HTMLDivElement>(null);
-
-  const unread = alerts.filter((a) => !read.has(a.id)).length;
-
-  // Reload the read-set when the signed-in user changes.
-  useEffect(() => { setRead(loadRead(userKey)); }, [userKey]);
-
-  // Shake the bell the moment the unread count grows (a new condition appeared).
-  useEffect(() => {
-    if (unread > prevUnread.current) setShake(true);
-    prevUnread.current = unread;
-  }, [unread]);
-
-  // Close on outside click / Escape.
-  useEffect(() => {
-    if (!open) return;
-    const onDoc = (e: MouseEvent) => { if (wrapRef.current && !wrapRef.current.contains(e.target as Node)) setOpen(false); };
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setOpen(false); };
-    document.addEventListener('mousedown', onDoc);
-    document.addEventListener('keydown', onKey);
-    return () => { document.removeEventListener('mousedown', onDoc); document.removeEventListener('keydown', onKey); };
-  }, [open]);
-
-  const persist = (next: Set<string>) => {
-    setRead(new Set(next));
-    try { localStorage.setItem(readKey(userKey), JSON.stringify([...next])); } catch { /* storage full/blocked — badge is best-effort */ }
-  };
-  const markAll = () => { persist(new Set(alerts.map((a) => a.id))); };
-  const clickAlert = (a: AlertItem) => {
-    const next = new Set(read); next.add(a.id); persist(next);
-    if (a.tab) { onNav(a.tab); setOpen(false); }
-  };
-
-  return (
-    <div className="qa-notifwrap" ref={wrapRef}>
-      <button
-        className={`qa-iconbtn qa-bell${shake ? ' shake' : ''}`}
-        type="button"
-        aria-label={unread ? `Notifications, ${unread} unread` : 'Notifications'}
-        aria-expanded={open}
-        onClick={() => setOpen((o) => !o)}
-      >
-        <Bell size={17} />
-        {unread > 0 ? <span className="qa-bell-badge">{unread > 9 ? '9+' : unread}</span> : null}
-      </button>
-
-      {open ? (
-        <div className="qa-notifpanel" role="dialog" aria-label="Notifications">
-          <div className="qa-notifhead">
-            <b>Notifications</b>
-            {alerts.length ? <button type="button" className="qa-notifmark" onClick={markAll} disabled={unread === 0}>Mark all read</button> : null}
-          </div>
-          <div className="qa-notiflist">
-            {alerts.length === 0 ? (
-              <div className="qa-notifempty">You&apos;re all caught up. Operational alerts show up here.</div>
-            ) : alerts.map((a) => (
-              <button
-                key={a.id}
-                type="button"
-                className={`qa-notifitem${read.has(a.id) ? ' read' : ''} ${a.tone}${a.tab ? ' clickable' : ''}`}
-                onClick={() => clickAlert(a)}
-              >
-                <span className={`qa-notifdot ${a.tone}`} />
-                <span className="qa-notiftext"><b>{a.title}</b><small>{a.body}</small></span>
-              </button>
-            ))}
-          </div>
-        </div>
-      ) : null}
-    </div>
-  );
 }
 
 /* ---------- delta pill ---------- */
@@ -676,6 +404,10 @@ export function ImpactCard({ eyebrow, title, body, stats, action, tone = 'accent
       ) : null}
     </div>
   );
+}
+
+function RefreshIcon() {
+  return (<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1"><path d="M20 11a8 8 0 10-.6 4M20 5v6h-6" /></svg>);
 }
 
 /* ---------- Searchable list panel ---------- */

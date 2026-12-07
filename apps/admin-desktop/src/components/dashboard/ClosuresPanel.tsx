@@ -64,7 +64,7 @@ export function ClosuresPanel({ span = 12, branches }: {
   });
 
   return (
-    <Card span={span} title="Closures And Outages" cap="Close for a day or a run of days. Staff and booked clients are told.">
+    <Card span={span} title="Closures And Outages" cap={`Close for a day or a run of days. ${t.staff.many} and booked ${lower(t.visitor.many)} are told.`}>
       <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
         <div style={{ alignSelf: 'flex-start' }}>
           <Seg value={kind} onChange={setKind} options={[['closure', 'Closure'], ['outage', 'Outage']]} />
@@ -96,7 +96,7 @@ export function ClosuresPanel({ span = 12, branches }: {
               : `${t.visitor.many} will see the ${lower(t.location.one)} as closed on those days, and ${lower(t.staff.many)} will not be able to clock in.`} />
         ) : null}
         {create.isError ? <Note icon={AlertTriangle} tone="bad" title="Not Saved" body={create.error instanceof Error ? create.error.message : 'Try again.'} /> : null}
-        {create.isSuccess ? <Note icon={CalendarOff} title="Closure Recorded" body={`${create.data.staff_told} staff told, ${create.data.bookings_told} booked clients told, ${create.data.tickets_closed} tickets ended.`} /> : null}
+        {create.isSuccess ? <Note icon={CalendarOff} title="Closure Recorded" body={`${create.data.staff_told} ${lower(t.staff.many)} told, ${create.data.bookings_told} booked ${lower(t.visitor.many)} told, ${create.data.tickets_closed} tickets ended.`} /> : null}
 
         <div style={{ display: 'flex', gap: 9 }}>
           <button type="button" className="qx-btn" disabled={!ready || create.isPending}

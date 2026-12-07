@@ -7,7 +7,9 @@
  * its own empty state instead of quietly presenting invented numbers as real.
  */
 import type { ExecTabData } from './ExecTabsQX';
-import { num, titleCase, insightData } from '../insights';
+import { nameCase, num, titleCase, insightData } from '../insights';
+import { GOVERNMENT_TERMS, lower, type SectorTerms } from '@/hooks/useSectorTerms';
+import { anomalyWords } from '../anomalyWords';
 
 const CODE = (name: string) => (titleCase(name) || '')
   .replace(/^Kingston — /, '')
@@ -51,10 +53,11 @@ export type ExecLiveInput = {
   services: any[];
   channels: any;
   preds: any[];
-  heat: { cols: number; colLabels: string[]; rows: { label: string; levels: number[] }[] };
+  heat: { cols: number; colLabels: string[]; rows: { label: string; levels: number[]; perDay: number[] }[] };
   org: string;
   /** The tenant's word for the people it serves, plural (useSectorTerms). */
-  visitorPlural?: string;
+  /** The organisation's words; government wording when absent. */
+  terms?: SectorTerms;
   adminName?: string;
   faq: Array<{ q: string; a: string }>;
   /** /queues/mine — today's lines in every branch, for live waiting and windows */
@@ -64,6 +67,7 @@ export type ExecLiveInput = {
 };
 
 export function buildExecData(i: ExecLiveInput): ExecTabData {
+  const words = i.terms ?? GOVERNMENT_TERMS;
   /* THE SELECTED PERIOD, not a fixed fortnight.
 
      These were `i.summary.slice(-14)` and `slice(-28, -14)` — the last fourteen
@@ -128,13 +132,13 @@ export function buildExecData(i: ExecLiveInput): ExecTabData {
   }
   const mgrOf = new Map<string, string>();
   for (const m of i.branchManagers || []) {
-    if (m.branch_id && m.manager_name && !mgrOf.has(String(m.branch_id))) mgrOf.set(String(m.branch_id), titleCase(m.manager_name));
+    if (m.branch_id && m.manager_name && !mgrOf.has(String(m.branch_id))) mgrOf.set(String(m.branch_id), nameCase(m.manager_name));
   }
 
   const branches = [...byBranch.entries()].map(([id, v]) => {
     const w = i.branchWeek(id);
     const now = live.get(id);
-    const name = titleCase(v.name) || 'Branch';
+    const name = nameCase(v.name) || 'Branch';
     const wait = Math.round(v.n ? v.waitSum / v.n : 0);
     const done = v.visits ? Math.round((v.done / v.visits) * 100) : 0;
     const noshow = v.visits ? +((v.ns / v.visits) * 100).toFixed(1) : 0;
@@ -147,7 +151,7 @@ export function buildExecData(i: ExecLiveInput): ExecTabData {
     const spark = [...v.days.entries()].sort((a2, b2) => a2[0].localeCompare(b2[0])).slice(-7).map(([, x]) => Math.round(x));
     return {
       id, code: CODE(v.name), name,
-      parish: '—',
+      parish: '',
       mgr: mgrOf.get(id) || '—',
       waiting: now?.waiting ?? 0,
       /** what somebody joining now would wait at the busiest line */
@@ -158,8 +162,13 @@ export function buildExecData(i: ExecLiveInput): ExecTabData {
       windows: now?.windows ?? 0, open: now?.open ?? 0,
       state: (wait > targetWait ? 'busy' : 'open') as 'open' | 'busy',
       spark,
-      problem: score < 75
-        ? `${name} is scoring ${score} out of 100. Its average wait of ${wait} minutes is ${Math.max(0, wait - targetWait)} over the ${targetWait}-minute company target.`
+      problem: score < 75 || wait > targetWait
+        ? [
+          score < 75 ? `${name} is scoring ${score} out of 100.` : '',
+          wait > targetWait
+            ? `${score < 75 ? 'Its' : `${name}'s`} average wait of ${wait} minutes is ${wait - targetWait} over the ${targetWait}-minute ${lower(words.org)} target.`
+            : `Its average wait is inside the target, so the score is coming from completed ${lower(words.visit.many)} or ${lower(words.noShow.many)}.`,
+        ].filter(Boolean).join(' ')
         : undefined,
     };
   }).sort((x, y) => x.score - y.score);
@@ -177,8 +186,8 @@ export function buildExecData(i: ExecLiveInput): ExecTabData {
     const used = Number(m.measures_used) || 4;
     return {
       id: String(m.manager_id || m.branch_id),
-      name: titleCase(m.manager_name) || '—',
-      branch: titleCase(m.branch_name) || 'Branch',
+      name: nameCase(m.manager_name) || '—',
+      branch: nameCase(m.branch_name) || 'Branch',
       score: Math.round(num(m.manager_score)),
       // No previous-period score is stored yet, so movement reads as flat
       // rather than as an invented change.
@@ -212,27 +221,28 @@ export function buildExecData(i: ExecLiveInput): ExecTabData {
   }));
 
   /* ── busy-times grid, straight off the shared heatmap builder ── */
-  const branchHeat = i.heat.rows.map((r) => r.levels.map((v) => Math.round(v)));
+  const branchHeat = i.heat.rows.map((r) => r.perDay);
   const branchHeatRows = i.heat.rows.map((r) => titleCase(r.label) || r.label);
 
   /* ── what moved, from the anomalies the model already produces ── */
   const anomalies = insightData(i.preds, 'operational_anomalies');
   const movers = (Array.isArray(anomalies?.anomalies) ? anomalies.anomalies : [])
     .slice(0, 4)
-    .map((x: any) => ({
-      /* The model writes a title now. titleCase is left off it deliberately —
-         it arrives already cased as a sentence ("Cross Roads: Wait Time Is
-         Higher Than Usual"), and running it through titleCase again mangles
-         the hyphenates. Only the fallback needs casing. */
-      name: String(x.title || titleCase(String(x.branch_name || 'Change'))),
-      /* The sigma is what makes the claim checkable — "unusual" on its own is
-         an assertion, "2.3 sigma from this branch's normal" is a measurement
-         somebody can argue with. */
-      detail: [String(x.message || ''), String(x.sigma_label || '')].filter(Boolean).join(' '),
-      dir: (x.direction === 'better' ? 'good' : 'bad') as 'good' | 'bad',
-      arrow: (x.direction === 'better' ? 'down' : 'up') as 'up' | 'down',
-      delta: String(x.delta_label || ''),
-    }));
+    .map((x: any) => {
+      const said = anomalyWords(x, words);
+      return {
+        name: said.title,
+        /* The sigma is what makes the claim checkable — "unusual" on its own is
+           an assertion, "2.3 sigma from this branch's normal" is a measurement
+           somebody can argue with. */
+        detail: [said.sentence, said.sigma].filter(Boolean).join(' '),
+        /* The model reports a measure only when it moved the way that needs
+           looking at; the arrow says which way that was. */
+        dir: 'bad' as const,
+        arrow: said.arrow,
+        delta: '',
+      };
+    });
 
   /* ── weekday shape, from the same daily rows ── */
   const DOW_LABELS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
@@ -306,11 +316,11 @@ export function buildExecData(i: ExecLiveInput): ExecTabData {
     servedChangePct: bTotal ? Math.round(((i.served - bTotal) / bTotal) * 1000) / 10 : null,
     metrics: {
       served: {
-        label: `${i.visitorPlural || 'Customers'} Served`, unit: 'served', goodWhen: 'up',
+        label: `${words.visitor.many} ${words.served}`, unit: 'served', goodWhen: 'up',
         now: i.served.toLocaleString(),
         was: b.length ? b.reduce((t, r) => t + num(r.total_visitors), 0).toLocaleString() : '—',
         a: series(a, 'total_visitors'), b: series(b, 'total_visitors'),
-        blurb: 'People who joined a line and were seen.',
+        blurb: `People who ${lower(words.arrive.past)} and were seen.`,
       },
       wait: {
         label: 'Average Wait', unit: 'min', goodWhen: 'down',
@@ -318,17 +328,17 @@ export function buildExecData(i: ExecLiveInput): ExecTabData {
         was: b.length ? `${Math.round(b.reduce((t, r) => t + num(r.avg_wait_time_minutes), 0) / b.length)} min` : '—',
         a: series(a, 'avg_wait_time_minutes'), b: series(b, 'avg_wait_time_minutes'),
         blurb: i.avgWait > targetWait
-          ? `${i.avgWait - targetWait} minutes above the ${targetWait}-minute company target.`
-          : 'Inside the company target.',
+          ? `${i.avgWait - targetWait} minutes above the ${targetWait}-minute ${lower(words.org)} target.`
+          : `Inside the ${lower(words.org)} target.`,
       },
       done: {
-        label: 'Completed Visits', unit: '%', goodWhen: 'up',
+        label: `Completed ${words.visit.many}`, unit: '%', goodWhen: 'up',
         now: `${completionPct}%`, was: '—',
         a: pct(a, 'completed_count', 'total_visitors'), b: pct(b, 'completed_count', 'total_visitors'),
-        blurb: 'Share of people who joined and were served.',
+        blurb: `Share of people who ${lower(words.arrive.past)} and were ${lower(words.served)}.`,
       },
       noshow: {
-        label: 'No-Shows', unit: '%', goodWhen: 'down',
+        label: words.noShow.many, unit: '%', goodWhen: 'down',
         now: `${noShowPct}%`, was: '—',
         a: pct(a, 'no_show_count', 'total_visitors'), b: pct(b, 'no_show_count', 'total_visitors'),
         blurb: 'People who took a ticket and never answered the call.',
@@ -361,9 +371,9 @@ export function buildExecData(i: ExecLiveInput): ExecTabData {
     branchHeatRows,
     lineHeat: branchHeat,
     targets: [
-      { key: 'wait', label: 'Average Wait', unit: 'min', now: i.avgWait, target: targetWait, goodWhen: 'down', help: 'How long someone waits from joining the line to being called.' },
-      { key: 'done', label: 'Completed Visits', unit: '%', now: completionPct, target: num(i.target?.target_completion_rate) || 85, goodWhen: 'up', help: 'Share of people who join and are actually served.' },
-      { key: 'noshow', label: 'No-Show Rate', unit: '%', now: noShowPct, target: num(i.target?.target_no_show_rate) || 10, goodWhen: 'down', help: 'People who take a ticket and never answer the call.' },
+      { key: 'wait', label: 'Average Wait', unit: 'min', now: i.avgWait, target: targetWait, goodWhen: 'down', help: `How long someone waits from ${lower(words.arrive.ing)} to being called.` },
+      { key: 'done', label: `Completed ${words.visit.many}`, unit: '%', now: completionPct, target: num(i.target?.target_completion_rate) || 85, goodWhen: 'up', help: `Share of people who ${lower(words.arrive.now)} and are actually ${lower(words.served)}.` },
+      { key: 'noshow', label: words.noShow.rate, unit: '%', now: noShowPct, target: num(i.target?.target_no_show_rate) || 10, goodWhen: 'down', help: 'People who take a ticket and never answer the call.' },
     ],
     // Generated reports are not persisted server-side yet, so this list stays
     // empty and the card shows its own empty state rather than inventing files.

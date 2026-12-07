@@ -8,7 +8,7 @@ import { useSectorTerms } from '../hooks/useSectorTerms';
 import { useEffect, useMemo, useState } from 'react';
 import { useNotifications } from '@/hooks/useNotifications';
 import MessageComposer from '../components/MessageComposer';
-import { useMutation, useQuery } from '@tanstack/react-query';
+import { keepPreviousData, useMutation, useQuery } from '@tanstack/react-query';
 import api from '@/lib/apiClient';
 import { LayoutGrid, Users, Grid3x3, Target, Headphones, Hand, CalendarClock, UserSearch } from 'lucide-react';
 import { CustomerCasesWorkspace } from '../components/dashboard/CustomerCasesWorkspace';
@@ -22,11 +22,12 @@ import { useAdminAuth } from '../hooks/useAdminAuth';
 import Spotlight, { TOURS } from '../components/Spotlight';
 import { useTour } from '../hooks/useTour';
 import { Shell as QxShell, Head as QxHead, Pills as QxPills, RefreshIcon as QxRefresh, Freshness, greetingFor } from '@/design/ui';
-import { SupDataProvider, supTab, SupCourtClerks, SupOverviewQX, SUP_TAB_HEAD } from './qx/SupTabsQX';
+import { SupDataProvider, supTab, SupCourtClerks, SupCourtOverview, SupDesksTab, SupOverviewQX, SUP_TAB_HEAD } from './qx/SupTabsQX';
 import { SessionsWorkspace } from '../components/dashboard/SessionsWorkspace';
 import { CourtsTab } from '../components/dashboard/CourtsWorkspace';
-import { CourtOverview } from '../components/dashboard/CourtOverview';
-import { courtHead, courtViewFor, isCourt, navFor } from '../components/dashboard/courtNav';
+import { AskLyne, AskLyneButton, AskLyneCard } from '../components/dashboard/AskLyne';
+import { courtHead, courtSupervisorFaq, courtViewFor, isCourt, navFor } from '../components/dashboard/courtNav';
+import { useCourtFloor } from '../components/dashboard/useCourtFloor';
 import { buildSupData } from './qx/supLiveData';
 
 const SUP_FAQ = [
@@ -35,11 +36,10 @@ const SUP_FAQ = [
   { q: 'Can I Leave A Desk Uncovered?', a: 'Yes, and sometimes you should. An empty desk on a quiet service costs nothing, so the board only flags one when people are actually waiting for it.' },
   { q: 'Who Sees What I Change Here?', a: 'Desk assignments are visible to your branch manager and appear on the customer-facing screens straight away. Nothing here changes anyone’s roster or pay.' },
 ];
-/* insightData / deriveOpsAlerts / buildHeatmap were imported for a
-   performance score, an alerts list and a heatmap that this screen computed
-   and never rendered. The supervisor's heatmap comes from demandHourly via
-   buildSupData, and manager_performance is never written by the live pipeline. */
-import { num, fmtN, dailyRollup } from './insights';
+/* The supervisor's heatmap comes from demandHourly via buildSupData, and
+   manager_performance is never written by the live pipeline, so neither is
+   read here. */
+import { num, fmtN, dailyRollup, deriveOpsAlerts } from './insights';
 
 const NAV: NavItem[] = [
   { key: 'overview', label: 'Section Board', icon: LayoutGrid },
@@ -71,6 +71,7 @@ export default function SupervisorDashboard() {
     refetchInterval: 30_000,
   });
   const [theme, setTheme] = useState<'light' | 'dark'>('light');
+  const [asking, setAsking] = useState(false);
   const [period, setPeriod] = useState('today');
   /* Desk assignments are WRITTEN THROUGH to staff_assignments, not held in
      React. Local state meant a move survived changing tabs but vanished on
@@ -125,6 +126,13 @@ export default function SupervisorDashboard() {
   const [anchor, setAnchor] = useState(today());
   const win = useMemo(() => makeWindow(anchor, windowDaysOf(period)), [anchor, period]);
   const windowRows = useMemo(() => rowsIn(summary, win), [summary, win]);
+  /* Busy Times counts the chosen period, as the manager's does, so the hour it
+     names and the number beside it describe the dates on the chip. */
+  const periodHourly = useQuery({
+    queryKey: ['sup-period-hour', d.analyticsQuery, win.from, win.to],
+    queryFn: () => api.get<any[]>(`/analytics/demand?${d.analyticsQuery}&from=${win.from}&to=${win.to}&rows=service&by=hour`),
+    enabled: Boolean(d.analyticsQuery), placeholderData: keepPreviousData,
+  });
   const sumIn = (k: string) => windowRows.reduce((t, s: any) => t + num(s[k]), 0);
   /* These three were the period pills' entire purpose and were read by nothing.
      They now travel to Busy Times as `window` — the one tab on this dashboard
@@ -169,23 +177,23 @@ export default function SupervisorDashboard() {
 
   const liveData = useMemo(() => buildSupData({
     terms,
-    periodLabel: win.days > 1 ? labelFor(win) : undefined,
+    periodLabel: labelFor(win),
     window: supWindow,
     /* Sections are not modelled on the staff record — a supervisor is attached
        to a branch. Labelled by branch rather than inventing a section name. */
     sectionName: sectionName || branchName,
     branchName, supervisorName: d.admin?.name || '',
     queues: d.queues as any[], counters: countersQuery.data || [], presence: d.presence,
+    desksLoaded: !countersQuery.isLoading,
     staff: shownStaff, productivity: d.productivity,
-    demandHourly: d.demandHourly as any[], target: d.effectiveTarget,
+    demandHourly: periodHourly.data ?? [], target: d.effectiveTarget,
     avgWait: liveWait,
-    coverPct: 0,
     avgService: Math.round(num(last.avg_service_time_minutes)),
     // The staff record carries no opening hours, so these come from the branch
     // rows the queues report. Left as dashes rather than invented when absent.
     shiftFrom: (d.queues as any[])[0]?.opening_time || '—',
     shiftTo: (d.queues as any[])[0]?.closing_time || '—',
-    faq: SUP_FAQ,
+    faq: isCourt(terms) ? courtSupervisorFaq(terms) : SUP_FAQ,
     assigned, onAssign,
     /* Trend behind each headline stat. Six points of today's own history from
        the demand grid — no separate endpoint reports these per section yet. */
@@ -202,13 +210,19 @@ export default function SupervisorDashboard() {
         covered: perHour.map(() => 0),
       };
     })(),
-  }), [assigned, d.admin, branchName, d.queues, countersQuery.data, shownStaff, d.productivity, d.demandHourly,
+  }), [assigned, d.admin, branchName, d.queues, countersQuery.data, countersQuery.isLoading, shownStaff, d.productivity, d.demandHourly,
        d.effectiveTarget, liveWait, last, supWindow, win, d.presence, terms]);
 
   const uncovered = liveData.desks.find((x) => !x.staffId && x.waiting > 0) || null;
 
-  const notify = useNotifications();
+  /* The floor's own alerts: an idle desk with people waiting, a slow one, and
+     this branch's anomalies. The organisation's targets belong to whoever
+     sets them, so they ring for the manager and the executive instead. */
+  const alerts = useMemo(() => deriveOpsAlerts(preds, d.productivity, { terms, branchId: d.branchId, targets: false }),
+    [preds, d.productivity, d.branchId, terms]);
+  const notify = useNotifications({ alerts, onNav: setTab, userKey: d.admin?.staffRecord.id });
   const court = isCourt(terms);
+  const floor = useCourtFloor(d.businessId, d.branchId, court);
   const courtView = courtViewFor('supervisor', terms, tab);
   const head = courtHead('supervisor', terms, tab, sectionName || branchName);
 
@@ -224,15 +238,8 @@ export default function SupervisorDashboard() {
       notify={notify}
       account={{ name: d.admin?.name || terms.roles.supervisor, role: terms.roles.supervisor, email: d.admin?.staffRecord.email, onSignOut: logout }}
       search={tab === 'staff' ? { value: q, onChange: setQ, placeholder: 'Search staff by name or code…' } : undefined}
-      context={<><MapPin size={13} /><span>{scopeName}</span><b>· {liveData.desks.length} {court ? terms.counter.many : 'Desks'}</b></>}
-      railCard={court ? (
-        <div className="qx-railcard">
-          <small>Right Now</small>
-          <b>{fmtN(waitingNow)} {terms.visitor.many} Waiting</b>
-          <p>{uncovered ? `${uncovered.label} has no clerk, and people are waiting.` : 'Every courtroom with people waiting has a clerk.'}</p>
-          <button type="button" onClick={() => setTab('desks')}>Open Clerk Assignment</button>
-        </div>
-      ) : (
+      context={<><MapPin size={13} /><span>{scopeName}</span><b>· {court ? `${floor.data?.totals.courtrooms ?? '–'} ${terms.counter.many}` : `${liveData.desks.length} Desks`}</b></>}
+      railCard={court ? <AskLyneCard onAsk={() => setAsking(true)} /> : (
         <div className="qx-railcard">
           <small>Right Now</small>
           <b>{fmtN(waitingNow)} People Are In Line</b>
@@ -264,19 +271,22 @@ export default function SupervisorDashboard() {
             {tab === 'busy'
               ? <DateWindowChip window={win} onChange={setAnchor} />
               : <span className="qx-datechip"><CalendarDays size={14} />{todayLabel}</span>}
+            {court && tab !== 'settings' ? <AskLyneButton onAsk={() => setAsking(true)} /> : null}
             <button type="button" className="qx-btn ghost" onClick={() => d.refreshAll()}><QxRefresh size={14} />Update</button>
           </>}
         />
       }
     >
       {tour.running ? <Spotlight steps={TOURS.supervisor} onDone={tour.finish} /> : null}
+      {asking ? <AskLyne businessId={d.businessId} branchId={d.branchId} scopeName={sectionName || branchName} theme={theme} onClose={() => setAsking(false)} /> : null}
       <SupDataProvider value={liveData}>
-        {tab === 'overview' ? (court ? <CourtOverview role="supervisor" businessId={d.businessId} branchId={d.branchId} onNav={setTab} /> : <SupOverviewQX onNav={setTab} />)
+        {tab === 'overview' ? (court ? <SupCourtOverview businessId={d.businessId} branchId={d.branchId} onNav={setTab} /> : <SupOverviewQX onNav={setTab} />)
           : courtView ? <CourtsTab role="supervisor" view={courtView} businessId={d.businessId} branchId={d.branchId} />
           : tab === 'sessions' ? <SessionsWorkspace businessId={d.businessId} branchId={d.branchId} canEdit={false} canDoor canClose />
             : tab === 'cases' ? <CustomerCasesWorkspace businessId={d.businessId} branchId={d.branchId} />
             : tab === 'customers' ? <CustomerDirectory businessId={d.businessId} branchId={d.branchId} />
             : court && tab === 'staff' ? <SupCourtClerks businessId={d.businessId} branchId={d.branchId} />
+            : tab === 'desks' ? <SupDesksTab businessId={d.businessId} branchId={d.branchId} />
             : supTab(tab, setTab)}
       </SupDataProvider>
       {/* The reply box for a message opened from the bell. It lives at the

@@ -22,7 +22,6 @@ type Status = { applies: boolean; org_requires: boolean; enrolled: boolean; requ
 type OrgStaff = { id: string; full_name: string; role: string; branch_name: string | null; must_use: boolean; could_use: boolean; has_login: boolean; enrolled: boolean | null; is_you: boolean };
 type Org = { require_2fa: boolean; checked: boolean; truncated: boolean; branches: { id: string; name: string; require_2fa: boolean }[]; staff: OrgStaff[] };
 
-const ROLE: Record<string, string> = { executive: 'Executive', manager: 'Manager', supervisor: 'Supervisor', line_staff: 'Desk Staff' };
 const pill = (on: boolean | null) => ({
   display: 'inline-block', padding: '2px 9px', borderRadius: 999, fontSize: 11.5, fontWeight: 700,
   background: on ? 'var(--c-primary-soft, #e6efff)' : 'var(--c-surface-2, #f1f3f7)',
@@ -33,7 +32,7 @@ type BranchView = { branch_id: string; branch_name: string; require_2fa: boolean
   staff: { id: string; full_name: string; role: string; has_login: boolean; enrolled: boolean | null; must_use: boolean; is_you: boolean }[] };
 
 /** A manager's switch for THEIR branch only (the server refuses any other).
- *  Covers that branch's supervisors and managers, the manager included. */
+ *  Covers that location's supervisors and managers, the manager included. */
 export function BranchTwoFactorPanel({ span = 12 }: { span?: number }) {
   const t = useSectorTerms();
   const qc = useQueryClient();
@@ -46,7 +45,7 @@ export function BranchTwoFactorPanel({ span = 12 }: { span?: number }) {
     if (!v) return;
     const next = !v.require_2fa;
     const ask = next
-      ? `Require two-factor at ${v.branch_name}? Its supervisors and managers, you included, will set up an authenticator app (Microsoft Authenticator, Google Authenticator or 1Password) at their next sign-in. You will be taken there now. Have your phone ready. Other ${lower(t.location.many)} are not affected.`
+      ? `Require two-factor at ${v.branch_name}? Its ${lower(t.roles.supervisor)}s and ${lower(t.roles.manager)}s, you included, will set up an authenticator app (Microsoft Authenticator, Google Authenticator or 1Password) at their next sign-in. You will be taken there now. Have your phone ready. Other ${lower(t.location.many)} are not affected.`
       : `Stop requiring two-factor at ${v.branch_name}?`;
     if (!window.confirm(ask)) return;
     setBusy(true); setMessage(null);
@@ -63,7 +62,7 @@ export function BranchTwoFactorPanel({ span = 12 }: { span?: number }) {
   const cell = { padding: '8px 10px', fontSize: 12.5, borderTop: '1px solid var(--c-line)', textAlign: 'left' as const };
   return (
     <Card span={span} title={`Two-Factor For Your ${t.location.one}`}
-      cap={`Off until switched on. Then this ${lower(t.location.one)}'s supervisors and managers set up an authenticator app at their next sign-in and enter its code after their password. Only this ${lower(t.location.one)}; other ${lower(t.location.many)} and organisations are not affected.`}
+      cap={`Off until switched on. Then this ${lower(t.location.one)}'s ${lower(t.roles.supervisor)}s and ${lower(t.roles.manager)}s set up an authenticator app at their next sign-in and enter its code after their password. Only this ${lower(t.location.one)}; other ${lower(t.location.many)} and organisations are not affected.`}
       tools={v && !v.org_requires ? (
         <button type="button" className={v.require_2fa ? 'qx-btn ghost' : 'qx-btn'} disabled={busy} onClick={flip}>
           {v.require_2fa ? 'Stop Requiring' : 'Require Two-Factor'}
@@ -83,7 +82,7 @@ export function BranchTwoFactorPanel({ span = 12 }: { span?: number }) {
                 {v.staff.map((p) => (
                   <tr key={p.id}>
                     <td style={cell}><b>{p.full_name}</b>{p.is_you ? <span style={{ color: 'var(--c-dim)' }}> (you)</span> : null}</td>
-                    <td style={cell}>{ROLE[p.role] || p.role}</td>
+                    <td style={cell}>{t.roles[p.role as keyof typeof t.roles] || p.role}</td>
                     <td style={cell}>
                       {!p.has_login ? <span style={pill(false)}>No sign-in yet</span>
                         : p.enrolled === null ? <span style={pill(false)}>Unknown</span>
@@ -100,6 +99,7 @@ export function BranchTwoFactorPanel({ span = 12 }: { span?: number }) {
 }
 
 export function OrgTwoFactorPanel({ span = 12 }: { span?: number }) {
+  const t = useSectorTerms();
   const qc = useQueryClient();
   const org = useQuery({ queryKey: ['mfa-org'], queryFn: () => api.get<Org>('/auth/mfa/organisation') });
   const [busy, setBusy] = useState<string | null>(null);
@@ -111,7 +111,7 @@ export function OrgTwoFactorPanel({ span = 12 }: { span?: number }) {
   const flipBranch = async (b: { id: string; name: string; require_2fa: boolean }) => {
     const next = !b.require_2fa;
     if (!window.confirm(next
-      ? `Require two-factor at ${b.name} only? Its supervisors and managers set it up at their next sign-in. Other branches are not affected.`
+      ? `Require two-factor at ${b.name} only? Its ${lower(t.roles.supervisor)}s and ${lower(t.roles.manager)}s set it up at their next sign-in. Other ${lower(t.location.many)} are not affected.`
       : `Stop requiring two-factor at ${b.name}?`)) return;
     setBusy(b.id); setMessage(null);
     try {
@@ -198,7 +198,7 @@ export function OrgTwoFactorPanel({ span = 12 }: { span?: number }) {
                   {o.staff.map((p) => (
                     <tr key={p.id}>
                       <td style={cell}><b>{p.full_name}</b>{p.is_you ? <span style={{ color: 'var(--c-dim)' }}> (you)</span> : null}</td>
-                      <td style={cell}>{ROLE[p.role] || p.role}</td>
+                      <td style={cell}>{t.roles[p.role as keyof typeof t.roles] || p.role}</td>
                       <td style={{ ...cell, color: 'var(--c-dim)' }}>{p.branch_name || 'All branches'}</td>
                       <td style={cell}>
                         {!p.has_login ? <span style={pill(false)}>No sign-in yet</span>

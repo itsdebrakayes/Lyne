@@ -8,8 +8,9 @@
  * serving at that counter today, and says nothing where it cannot tell.
  */
 import type { SupTabData, SupWindow, SupDesk, SupStaff, SupTargetRow } from './SupTabsQX';
-import { num, titleCase } from '../insights';
-import { GOVERNMENT_TERMS, lower, type SectorTerms } from '@/hooks/useSectorTerms';
+import { nameCase, num, titleCase } from '../insights';
+import { presenceOf, type Presence } from './presence';
+import { GOVERNMENT_TERMS, deskWord, lower, type SectorTerms } from '@/hooks/useSectorTerms';
 
 /** "8:04 AM" from a timestamp, or a dash when there is genuinely nothing. */
 const onSinceLabel = (signedIn?: unknown, firstActivity?: unknown) => {
@@ -40,7 +41,7 @@ export type SupLiveInput = {
   productivity: any;
   demandHourly: any[];
   target: any;
-  avgWait: number; coverPct: number; avgService: number;
+  avgWait: number; avgService: number;
   /** trend behind the four headline stats, oldest first */
   sparks: { waiting: number[]; wait: number[]; served: number[]; covered: number[] };
   shiftFrom: string; shiftTo: string;
@@ -48,8 +49,10 @@ export type SupLiveInput = {
   /** Session assignments, owned by the dashboard so they survive tab changes. */
   assigned: Record<string, string | null>;
   /** who is on shift and on a break, live */
-  presence?: Array<{ staff_id: string; on_break: boolean }>;
+  presence?: Presence[];
   onAssign: (deskId: string, staffId: string | null) => void;
+  /** False until /analytics/counters has answered. */
+  desksLoaded: boolean;
 };
 
 export function buildSupData(i: SupLiveInput): SupTabData {
@@ -75,7 +78,7 @@ export function buildSupData(i: SupLiveInput): SupTabData {
   const onBreak = new Set((i.presence ?? []).filter((p) => p.on_break).map((p) => String(p.staff_id)));
 
   const staff: SupStaff[] = i.staff.map((s) => {
-    const name = titleCase(s.full_name) || '—';
+    const name = nameCase(s.full_name) || '—';
     const seen = Math.round(num(s.tickets_handled));
     const desk = onDesk.get(String(s.staff_id)) || onDesk.get(String(s.full_name)) || '';
     const counter = desk || atCounter.get(s.full_name) || '—';
@@ -83,7 +86,9 @@ export function buildSupData(i: SupLiveInput): SupTabData {
        some point today". Reading it off tickets_handled marked everyone in the
        branch as serving, including people with no window at all. Anyone in the
        branch without a desk is free to cover. */
-    const state: SupStaff['state'] = onBreak.has(String(s.staff_id)) ? 'break'
+    const here = presenceOf(i.presence, s);
+    const state: SupStaff['state'] = here === 'off' ? 'off'
+      : here === 'break' ? 'break'
       : idle.has(s.full_name) ? 'idle'
       : desk ? 'serving'
       : 'unassigned';
@@ -94,8 +99,8 @@ export function buildSupData(i: SupLiveInput): SupTabData {
       desk: counter,
       seen,
       avg: Math.round(num(s.avg_handle_minutes)),
-      // The staff endpoint reports throughput, not a clock-in time.
-      onSince: onSinceLabel(s.signed_in_at, s.first_activity_at),
+      // The shift's clock-in first, then today's sign-in, then today's first call.
+      onSince: onSinceLabel(s.clocked_in_at || s.signed_in_at, s.first_activity_at),
       state,
       breakDue: false,
       note: idle.get(s.full_name) || slow.get(s.full_name),
@@ -128,12 +133,19 @@ export function buildSupData(i: SupLiveInput): SupTabData {
       label: String(c.counter_label || `Counter ${c.counter_number ?? ''}`).trim(),
       svc: titleCase(c.service_name) || 'Unassigned',
       staffId: c.staff_id ? String(c.staff_id) : null,
-      staffName: c.staff_name ? titleCase(c.staff_name) : null,
+      staffName: c.staff_name ? nameCase(c.staff_name) : null,
       onBreak: c.staff_id ? onBreak.has(String(c.staff_id)) : false,
       waiting: Math.round(num(c.service_waiting) / share),
       servedToday: Math.round(num(c.served_today)),
+      serviceId: c.service_id ? String(c.service_id) : null,
+      bars: Array.isArray(c.wait_bars) ? c.wait_bars.map((b: any) => ({ at: String(b.at), minutes: Math.round(num(b.minutes)) })) : [],
+      nowServing: c.now_serving ? String(c.now_serving) : null,
+      lastCalled: c.last_called_at ? String(c.last_called_at).trim() : null,
     };
   });
+
+  /* Covered = someone on the desk, the same count Busy Times prints. */
+  const coverPct = desks.length ? Math.round((desks.filter((x) => x.staffId).length / desks.length) * 100) : 0;
 
   /* ── demand by desk-hour, reused from the branch grid ── */
   const hourLabel = (h: number) => `${((h + 11) % 12) + 1}${h < 12 ? 'am' : 'pm'}`;
@@ -147,10 +159,11 @@ export function buildSupData(i: SupLiveInput): SupTabData {
 
   const words = i.terms ?? GOVERNMENT_TERMS;
   const section = lower(words.section.one);
+  const desk = deskWord(words);
   const targets: SupTargetRow[] = [
-    { key: 'wait', label: 'Average Wait', unit: 'min', now: i.avgWait, target: num(i.target?.target_wait_minutes) || 20, goodWhen: 'down', help: `From joining this ${section}’s line to being called.` },
-    { key: 'cover', label: 'Desks Covered', unit: '%', now: i.coverPct, target: 80, goodWhen: 'up', help: `Share of this ${section}’s desks staffed during opening hours.` },
-    { key: 'svc', label: 'Time At The Desk', unit: 'min', now: i.avgService, target: num(i.target?.target_service_minutes) || 20, goodWhen: 'down', help: `How long a visit takes once the ${lower(words.visitor.one)} is called.` },
+    { key: 'wait', label: 'Average Wait', unit: 'min', now: i.avgWait, target: num(i.target?.target_wait_minutes) || 20, goodWhen: 'down', help: `From ${lower(words.arrive.ing)} to being called, in this ${section}.` },
+    { key: 'cover', label: `${desk.many} Covered`, unit: '%', now: coverPct, target: 80, goodWhen: 'up', help: `Share of this ${section}’s ${lower(desk.many)} with someone on them right now.` },
+    { key: 'svc', label: `Time At The ${desk.one}`, unit: 'min', now: i.avgService, target: num(i.target?.target_service_minutes) || 20, goodWhen: 'down', help: `How long each ${lower(words.visit.one)} takes once the ${lower(words.visitor.one)} is called.` },
   ];
 
   return {
@@ -158,8 +171,8 @@ export function buildSupData(i: SupLiveInput): SupTabData {
     periodLabel: i.periodLabel,
     window: i.window,
     sectionName: i.sectionName,
-    branchName: titleCase(i.branchName) || 'Your Branch',
-    supervisorName: titleCase(i.supervisorName) || '—',
+    branchName: nameCase(i.branchName) || 'Your Branch',
+    supervisorName: nameCase(i.supervisorName) || '—',
     desks, staff, hours, deskHeat, targets,
     faq: i.faq,
     // Demand rows come back keyed by service, which IS the section.
@@ -167,6 +180,12 @@ export function buildSupData(i: SupLiveInput): SupTabData {
     onAssign: i.onAssign,
     sectionNames: rowNames.map((n) => titleCase(n) || n),
     sparks: i.sparks,
+    /* The app's built-in fallback is not a target anyone set, so it never marks a
+       desk. A branch's is_default only means it inherits the company's; the
+       company's own says whether anyone set that. */
+    waitTarget: i.target?.is_default && (i.target?.company ? i.target.company.is_default : true)
+      ? null : num(i.target?.target_wait_minutes) || null,
+    desksLoaded: i.desksLoaded,
     shiftFrom: i.shiftFrom, shiftTo: i.shiftTo,
   };
 }
