@@ -7,7 +7,7 @@ import { colors, font, shadow, t, type, initials } from '../../lib/theme';
 import { useNavBarLift, useTopPad } from '../../lib/insets';
 import { useRefresh } from '../../lib/useRefresh';
 import { haptics } from '../../lib/haptics';
-import api from '../../lib/apiClient';
+import api, { isGone } from '../../lib/apiClient';
 import { TicketRecord } from '../../lib/mobileData';
 import { useAuth } from '../../hooks/useAuth';
 import { cancelDepartureReminder, registerPushNotifications, scheduleQueueUpdateNotification } from '../../lib/notifications';
@@ -16,7 +16,7 @@ import { useContentColumn } from '../../lib/stage';
 import { WALLET_PASS_ENABLED } from '../../lib/features';
 import Code39Barcode from '../../components/Code39Barcode';
 import { Press } from '../../components/Press';
-import { ErrorCard } from '../../components/Feedback';
+import { ErrorCard, describeLoadFailure } from '../../components/Feedback';
 import { ConfirmSheet } from '../../components/ConfirmSheet';
 import { HoldButton } from '../../components/HoldButton';
 import { LeaveReasonSheet } from '../../components/LeaveReasonSheet';
@@ -107,7 +107,8 @@ export default function TicketScreen() {
     queryKey: ['ticket', ticketId],
     queryFn: () => api.get<TicketRecord>(`/tickets/${ticketId}`),
     enabled: Boolean(ticketId),
-    refetchInterval: 5_000,
+    retry: (count, err) => !isGone(err) && count < 3,
+    refetchInterval: (query) => (isGone(query.state.error) ? false : 5_000),
   });
   const ticket = ticketQuery.data;
   const words = usePlaceWords(ticket?.business_id);
@@ -297,17 +298,19 @@ export default function TicketScreen() {
     return <View style={{ flex: 1, backgroundColor: colors.dark, alignItems: 'center', justifyContent: 'center' }}><ActivityIndicator color={colors.accent} /></View>;
   }
 
-  // Empty state — the centre tab sits hollow when this is what you'd land on.
-  if (!ticketId) return (
+  /* Nothing live to show: not in a line, or the ticket asked for has closed and
+     is gone (an old notification or a visit from History). Same screen either
+     way, with the reason in its own words. */
+  const noTicket = (title: string, message: string) => (
     <View style={{ flex: 1, backgroundColor: colors.dark, alignItems: 'center', justifyContent: 'center', padding: 28 }}>
       {/* Light status bar over the dark screen; leaving hands it back. */}
       {focused && <StatusBar style="light" />}
       <View style={{ width: 132, height: 132, borderRadius: 44, backgroundColor: 'rgba(255,255,255,.07)', alignItems: 'center', justifyContent: 'center', marginBottom: 26 }}>
         <Icon name="ticketOutline" size={62} color="rgba(255,255,255,.4)" />
       </View>
-      <Text style={{ fontFamily: font.extra, fontSize: 24, color: '#fff', letterSpacing: -0.8 }}>You&apos;re not in a line</Text>
+      <Text style={{ fontFamily: font.extra, fontSize: 24, color: '#fff', letterSpacing: -0.8, textAlign: 'center' }}>{title}</Text>
       <Text style={{ fontFamily: font.medium, fontSize: 14.5, color: 'rgba(255,255,255,.55)', textAlign: 'center', marginTop: 10, lineHeight: 21, maxWidth: 280 }}>
-        Join one and your ticket lives here — your number, your code, and how long you&apos;ve got.
+        {message}
       </Text>
       <TouchableOpacity onPress={() => navigation.navigate('Main')}
         style={{ backgroundColor: colors.accent, borderRadius: 17, paddingVertical: 16, paddingHorizontal: 26, marginTop: 24 }}>
@@ -316,15 +319,24 @@ export default function TicketScreen() {
     </View>
   );
 
+  if (!ticketId) return noTicket(
+    "You're not in a line",
+    "Join one and your ticket lives here — your number, your code, and how long you've got.",
+  );
+
   if (ticketQuery.isLoading) {
     return <View style={{ flex: 1, backgroundColor: colors.dark, alignItems: 'center', justifyContent: 'center' }}><ActivityIndicator color={colors.accent} /></View>;
   }
+  if (isGone(ticketQuery.error)) return noTicket(
+    'This ticket has closed',
+    'It finished or was removed, so there is nothing live to show. Your past visits are in History.',
+  );
   if (ticketQuery.error || !ticket) {
     return (
       <View style={[t.root, { justifyContent: 'center', padding: 24 }]}>
         <ErrorCard
           title="Ticket unavailable"
-          message="Your live ticket could not be loaded. Check your connection and try again."
+          message={ticketQuery.error ? describeLoadFailure(ticketQuery.error) : 'Your live ticket could not be loaded. Try again in a moment.'}
           onRetry={() => ticketQuery.refetch()}
         />
       </View>
