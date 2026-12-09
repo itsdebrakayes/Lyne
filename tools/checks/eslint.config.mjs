@@ -66,6 +66,13 @@ const screenEnds = [
   { selector: "Identifier[name='TAB_BAR_CLEARANCE']", message: END_FIX },
 ];
 
+const RAIL_FIX =
+  'A row that scrolls sideways is <Rail> from components/Rail.tsx, not <ScrollView horizontal>. React Native gives every ' +
+  'ScrollView flexGrow 1, so inside a screen that stretches to the phone a sideways row takes the spare height and opens a gap under it.';
+const railOnly = [
+  { selector: "JSXOpeningElement[name.name='ScrollView']:has(JSXAttribute[name.name='horizontal'])", message: RAIL_FIX },
+];
+
 export default tseslint.config(
   { ignores: ['**/node_modules/**', '**/dist/**', '**/build/**', '**/.test-build/**', '**/ios/**', '**/android/**'] },
 
@@ -96,13 +103,13 @@ export default tseslint.config(
   },
   {
     files: ['apps/mobile/src/**/*.{ts,tsx}'],
-    ignores: ['apps/*/src/lib/timing.ts'],
-    rules: { 'no-restricted-syntax': ['error', shortDelay, ...dateOnly, ...originAsNumbers] },
+    ignores: ['apps/*/src/lib/timing.ts', 'apps/mobile/src/components/Rail.tsx'],
+    rules: { 'no-restricted-syntax': ['error', shortDelay, ...dateOnly, ...originAsNumbers, ...railOnly] },
   },
   {
     files: ['apps/mobile/src/screens/**/*.tsx'],
     ignores: ['apps/mobile/src/screens/kiosk/**'],
-    rules: { 'no-restricted-syntax': ['error', shortDelay, ...dateOnly, ...originAsNumbers, ...screenEnds] },
+    rules: { 'no-restricted-syntax': ['error', shortDelay, ...dateOnly, ...originAsNumbers, ...railOnly, ...screenEnds] },
   },
 
   /* Admin desktop: the window (src/) and the Electron main process (electron/) are two

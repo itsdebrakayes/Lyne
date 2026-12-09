@@ -18,7 +18,7 @@
  * heatmap, which is the thing the subscription actually buys.
  */
 import React, { useCallback, useMemo, useState } from 'react';
-import { ActivityIndicator, ScrollView, Text, TouchableOpacity, View } from 'react-native';
+import { ActivityIndicator, Text, TouchableOpacity, View } from 'react-native';
 import { RouteProp, useFocusEffect, useNavigation, useRoute } from '@react-navigation/native';
 import { useQuery } from '@tanstack/react-query';
 import { Ionicons } from '@expo/vector-icons';
@@ -34,6 +34,7 @@ import TodayForecast, { ForecastHour } from '../../components/TodayForecast';
 import { D, hourText } from '../../lib/predictiveDesign';
 import { RootStackParamList } from '../../navigation/AppNavigator';
 import ScreenScroll from '../../components/ScreenScroll';
+import Rail from '../../components/Rail';
 
 type Params = RouteProp<RootStackParamList, 'Plan'>;
 
@@ -162,7 +163,7 @@ export default function PlanVisitScreen() {
         </Text>
 
         {/* branch chips */}
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }} style={{ marginBottom: 20, flexGrow: 0 }}>
+        <Rail contentContainerStyle={{ gap: 8 }} style={{ marginBottom: 20 }}>
           {branches.map(b => {
             const on = branch?.id === b.id;
             return (
@@ -172,7 +173,7 @@ export default function PlanVisitScreen() {
               </TouchableOpacity>
             );
           })}
-        </ScrollView>
+        </Rail>
 
         {bestTimes.isLoading && <SkeletonRows count={4} />}
         {!!bestTimes.error && !bestTimes.isLoading && (

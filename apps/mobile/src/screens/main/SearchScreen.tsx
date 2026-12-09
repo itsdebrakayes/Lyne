@@ -11,7 +11,7 @@
  *   3. Searching         → chips + count + results
  */
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { RefreshControl, ScrollView, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { RefreshControl, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { useNavigation, useRoute } from '@react-navigation/native';
 import { useQuery } from '@tanstack/react-query';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -27,6 +27,7 @@ import { TabBar } from '../../components/TabBar';
 import { ErrorCard, SkeletonRows } from '../../components/Feedback';
 import Icon from '../../components/Icon';
 import ScreenScroll from '../../components/ScreenScroll';
+import Rail from '../../components/Rail';
 
 const RECENTS_KEY = 'lyne.recent-searches';
 /* Generic kinds of visit, never an agency's name: these show on a fresh install
@@ -284,14 +285,14 @@ export default function SearchScreen() {
 
         {/* chips */}
         {businesses.length > 0 && (
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginTop: 16, marginHorizontal: -20 }} contentContainerStyle={{ gap: 8, paddingHorizontal: 20 }}>
+          <Rail style={{ marginTop: 16, marginHorizontal: -20 }} contentContainerStyle={{ gap: 8, paddingHorizontal: 20 }}>
             {chips.map(c => (
               <TouchableOpacity key={c.key} onPress={c.onPress} accessibilityRole="button" accessibilityState={{ selected: c.on }}
                 style={{ height: 36, paddingHorizontal: 14, borderRadius: 18, justifyContent: 'center', backgroundColor: c.on ? colors.dark : colors.surface, borderWidth: 1, borderColor: c.on ? colors.dark : colors.border }}>
                 <Text style={{ fontFamily: font.semibold, fontSize: 13, color: c.on ? '#fff' : colors.ink }}>{c.label}</Text>
               </TouchableOpacity>
             ))}
-          </ScrollView>
+          </Rail>
         )}
 
         {/* recent searches (or suggestions on first use) */}
