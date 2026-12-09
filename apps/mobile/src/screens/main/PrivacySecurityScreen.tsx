@@ -4,7 +4,7 @@
  * where digital trust is the whole sell. Same grouped rows as Settings.
  */
 import React, { useEffect, useState } from 'react';
-import { Alert, Platform, ScrollView, Switch, Text, View } from 'react-native';
+import { Alert, Platform, Switch, Text, View } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import * as LocalAuthentication from 'expo-local-authentication';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -13,6 +13,7 @@ import { useAuth } from '../../hooks/useAuth';
 import { APP_LOCK_KEY } from '../../components/LockGate';
 import { SettingsGroup, SettingsHeader } from '../../components/SettingsGroup';
 import { confirmSignOutEverywhere, downloadMyData } from '../../lib/accountActions';
+import ScreenScroll from '../../components/ScreenScroll';
 
 /* Face ID is Apple's name; on Android the same lock is a fingerprint or the screen lock. */
 const IOS = Platform.OS === 'ios';
@@ -49,7 +50,7 @@ export default function PrivacySecurityScreen() {
 
   return (
     <View style={t.root}>
-      <ScrollView contentContainerStyle={t.content} showsVerticalScrollIndicator={false}>
+      <ScreenScroll over="nothing" contentContainerStyle={t.content}>
         <SettingsHeader title="Privacy and security" onBack={() => navigation.goBack()} />
 
         <SettingsGroup title="Security" rows={[
@@ -75,7 +76,7 @@ export default function PrivacySecurityScreen() {
             Your ID and TRN stay on this phone and are never sent to Lyne; you show them at the counter yourself, and they can be locked behind {BIO}. Deleting your account erases what Lyne holds about you. We never sell your data.
           </Text>
         </View>
-      </ScrollView>
+      </ScreenScroll>
     </View>
   );
 }

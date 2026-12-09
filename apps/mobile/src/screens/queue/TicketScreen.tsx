@@ -1,10 +1,10 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Alert, Linking, Platform, RefreshControl, ScrollView, Text, TouchableOpacity, View } from 'react-native';
+import { ActivityIndicator, Alert, Linking, Platform, RefreshControl, Text, TouchableOpacity, View } from 'react-native';
 import { RouteProp, useIsFocused, useNavigation, useRoute } from '@react-navigation/native';
 import { StatusBar } from 'expo-status-bar';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { colors, font, shadow, t, type, initials } from '../../lib/theme';
-import { useNavBarLift, useTopPad } from '../../lib/insets';
+import { useTopPad } from '../../lib/insets';
 import { useRefresh } from '../../lib/useRefresh';
 import { haptics } from '../../lib/haptics';
 import api, { isGone } from '../../lib/apiClient';
@@ -28,6 +28,7 @@ import { UrgentNotice } from '../../components/TriageQuestions';
 import { CourtOutcome, CourtWhere } from '../../components/CourtTicketCard';
 import { RootStackParamList } from '../../navigation/AppNavigator';
 import { usePlaceWords } from '../../lib/placeWords';
+import ScreenScroll from '../../components/ScreenScroll';
 
 type Params = RouteProp<RootStackParamList, 'Ticket'>;
 
@@ -68,7 +69,6 @@ function Cell({ label, value, wide }: { label: string; value: React.ReactNode; w
 export default function TicketScreen() {
   const column = useContentColumn();
   const topPad = useTopPad(14);
-  const lift = useNavBarLift();
   const focused = useIsFocused();
   const navigation = useNavigation<any>();
   const route = useRoute<Params>();
@@ -386,7 +386,7 @@ export default function TicketScreen() {
           same ticket. This screen is checked over and over while somebody
           waits. */}
       <TicketPrinter printKey={active ? ticketId : undefined}>
-      <ScrollView contentContainerStyle={{ paddingHorizontal: 20, paddingTop: 6, paddingBottom: 32 + lift, ...column }} showsVerticalScrollIndicator={false}
+      <ScreenScroll over="nothing" contentContainerStyle={{ paddingHorizontal: 20, paddingTop: 6, ...column }}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={colors.accent} />}>
 
         {/* A red-flag triage answer: they are in the line, but should go to
@@ -658,7 +658,7 @@ export default function TicketScreen() {
         </View>
         {queued && alerts === 'on' && <Text style={{ ...type.caption, color: colors.light, textAlign: 'center', marginTop: 12 }}>We&apos;ll ping you when you&apos;re called or the wait changes.</Text>}
         {queued && alerts === 'denied' && <Text style={{ ...type.caption, color: 'rgba(255,255,255,.55)', textAlign: 'center', marginTop: 12 }}>Enable notifications in Settings to get called-up alerts.</Text>}
-      </ScrollView>
+      </ScreenScroll>
       </TicketPrinter>
 
       <ConfirmSheet

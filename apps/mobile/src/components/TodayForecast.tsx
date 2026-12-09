@@ -16,7 +16,7 @@
  * the same chart — and a branch whose quiet hour is 7 minutes does not render
  * identically to one whose quiet hour is 40.
  */
-import React from 'react';
+import React, { useState } from 'react';
 import { Text, View } from 'react-native';
 import { font } from '../lib/theme';
 
@@ -40,6 +40,9 @@ export interface TodayForecastProps {
   bestLabel?: string;
   bestWait?: number;
   hours: ForecastHour[];
+  /** Take the height left on the screen: the bars grow with the card, so the
+      chart is what fills the page rather than empty canvas under it. */
+  grow?: boolean;
 }
 
 /* Values from the design, not approximations of it. */
@@ -49,6 +52,8 @@ const BEST_INK = '#7da3e0';
 const NOW_BAR = 'rgba(255,255,255,.6)';
 const IDLE_BAR = 'rgba(255,255,255,.14)';
 const MAX_BAR = 72;
+/** The chart's height when it does not grow; the tallest bar is MAX_BAR of it. */
+const CHART_H = 96;
 
 /** "8 AM", "4 PM" — for the closed-now line. */
 const fmtHour = (h: number) => `${h % 12 === 0 ? 12 : h % 12} ${h < 12 ? 'AM' : 'PM'}`;
@@ -60,7 +65,12 @@ const axisLabel = (h: number, edge: boolean) => {
   return edge || h === 12 ? `${n} ${h < 12 ? 'am' : 'pm'}` : `${n}`;
 };
 
-export function TodayForecast({ dayName, isToday = true, bestLabel, bestWait, hours }: TodayForecastProps) {
+export function TodayForecast({ dayName, isToday = true, bestLabel, bestWait, hours, grow }: TodayForecastProps) {
+  /* Grown, the chart starts from its usual height and takes the spare room,
+     and the bars are drawn against the height it ends up with. Its basis is
+     fixed so the bars never feed back into the chart's own size. */
+  const [chartH, setChartH] = useState(CHART_H);
+  const tallest = MAX_BAR * (chartH / CHART_H);
   if (!hours.length) return null;
 
   const nowHour = new Date().getHours();
@@ -93,6 +103,7 @@ export function TodayForecast({ dayName, isToday = true, bestLabel, bestWait, ho
   return (
     <View
       style={{
+        flexGrow: grow ? 1 : 0,
         backgroundColor: CARD,
         borderRadius: 24,
         padding: 20,
@@ -132,7 +143,8 @@ export function TodayForecast({ dayName, isToday = true, bestLabel, bestWait, ho
           `${isToday ? 'Wait by hour today' : `Wait by hour on a typical ${dayName}`}. Quietest at ${bestLabel || 'no clear hour'}`
           + (typeof bestWait === 'number' ? `, about ${Math.round(bestWait)} minutes.` : '.')
         }
-        style={{ flexDirection: 'row', alignItems: 'flex-end', gap: 6, height: 96, marginTop: 20 }}
+        onLayout={grow ? (e) => setChartH(Math.round(e.nativeEvent.layout.height)) : undefined}
+        style={{ flexDirection: 'row', alignItems: 'flex-end', gap: 6, marginTop: 20, ...(grow ? { flexGrow: 1, flexBasis: CHART_H, minHeight: CHART_H } : { height: CHART_H }) }}
       >
         {hours.map((h) => {
           const isNow = showNow && h.hour === nowHour;
@@ -170,7 +182,7 @@ export function TodayForecast({ dayName, isToday = true, bestLabel, bestWait, ho
               <View
                 style={{
                   width: '100%',
-                  height: Math.max(10, Math.round(h.intensity * MAX_BAR)),
+                  height: Math.max(10, Math.round(h.intensity * tallest)),
                   borderRadius: 4,
                   backgroundColor: h.is_best ? BEST_BAR : isNow ? NOW_BAR : IDLE_BAR,
                   borderWidth: isNow ? 1.5 : 0,

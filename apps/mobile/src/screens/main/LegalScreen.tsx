@@ -6,11 +6,12 @@
  * one screen with a segmented switch.
  */
 import React, { useState } from 'react';
-import { ScrollView, Text, TouchableOpacity, View } from 'react-native';
+import { Text, TouchableOpacity, View } from 'react-native';
 import { useNavigation, useRoute } from '@react-navigation/native';
 import { Ionicons } from '@expo/vector-icons';
 import { colors, font, shadow, t } from '../../lib/theme';
 import { COMPANY, INDEPENDENCE_DISCLAIMER, PRIVACY_POLICY, TERMS, type LegalSection } from '../../lib/legalContent';
+import ScreenScroll from '../../components/ScreenScroll';
 
 function Section({ section }: { section: LegalSection }) {
   return (
@@ -36,7 +37,7 @@ export default function LegalScreen() {
 
   return (
     <View style={t.root}>
-      <ScrollView contentContainerStyle={t.content} showsVerticalScrollIndicator={false}>
+      <ScreenScroll over="nothing" contentContainerStyle={t.content}>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, marginBottom: 20 }}>
           <TouchableOpacity
             onPress={() => navigation.goBack()}
@@ -94,7 +95,7 @@ export default function LegalScreen() {
         <Text style={{ fontFamily: font.medium, fontSize: 12, color: colors.muted, marginTop: 28, lineHeight: 18 }}>
           {COMPANY} is responsible for this app and the information described above.
         </Text>
-      </ScrollView>
+      </ScreenScroll>
     </View>
   );
 }

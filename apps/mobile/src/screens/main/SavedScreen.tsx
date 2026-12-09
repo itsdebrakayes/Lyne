@@ -9,16 +9,17 @@
  * Below it, "Recent lines" — the last three queues joined, one tap to go back.
  */
 import React, { useCallback, useMemo, useState } from 'react';
-import { RefreshControl, ScrollView, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { RefreshControl, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { colors, font, shadow, t, initials, inputReset, waitShort, branchOpenInfo, hoursFromBranch, openTimeLabel, TAB_BAR_CLEARANCE } from '../../lib/theme';
-import { useNavBarLift, useTopPad } from '../../lib/insets';
+import { colors, font, shadow, t, initials, inputReset, waitShort, branchOpenInfo, hoursFromBranch, openTimeLabel } from '../../lib/theme';
+import { useTopPad } from '../../lib/insets';
 import api from '../../lib/apiClient';
 import { BranchSummary, SavedBusiness } from '../../lib/mobileData';
 import { TabBar } from '../../components/TabBar';
 import { ErrorCard, SkeletonRows } from '../../components/Feedback';
 import Icon from '../../components/Icon';
+import ScreenScroll from '../../components/ScreenScroll';
 
 interface VisitRow {
   id: string;
@@ -31,7 +32,6 @@ interface VisitRow {
 
 export default function SavedScreen() {
   const topPad = useTopPad(14);
-  const lift = useNavBarLift();
   const navigation = useNavigation<any>();
   const queryClient = useQueryClient();
   const [filter, setFilter] = useState('');
@@ -96,9 +96,8 @@ export default function SavedScreen() {
 
   return (
     <View style={t.root}>
-      <ScrollView
-        contentContainerStyle={{ paddingHorizontal: 20, paddingTop: topPad, paddingBottom: TAB_BAR_CLEARANCE + lift }}
-        showsVerticalScrollIndicator={false}
+      <ScreenScroll over="tabBar"
+        contentContainerStyle={{ paddingHorizontal: 20, paddingTop: topPad }}
         keyboardShouldPersistTaps="handled"
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={colors.accent} />}
       >
@@ -226,7 +225,7 @@ export default function SavedScreen() {
             ))}
           </>
         )}
-      </ScrollView>
+      </ScreenScroll>
       <TabBar active="Saved" />
     </View>
   );

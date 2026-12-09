@@ -90,4 +90,8 @@ const styles = StyleSheet.create({
   bottomFade: { position: 'absolute', bottom: 0, left: 0, right: 0, height: 186 },
 });
 
+/** How far the docked bottom row and its fade reach up the screen, so a form
+    scrolls clear of them. */
+export const AUTH_FRAME_ROOM = 130;
+
 export default AuthMotifFrame;

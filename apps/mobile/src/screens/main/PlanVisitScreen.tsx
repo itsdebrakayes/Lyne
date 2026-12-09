@@ -33,6 +33,7 @@ import { InsightsHeader } from '../../components/InsightsHeader';
 import TodayForecast, { ForecastHour } from '../../components/TodayForecast';
 import { D, hourText } from '../../lib/predictiveDesign';
 import { RootStackParamList } from '../../navigation/AppNavigator';
+import ScreenScroll from '../../components/ScreenScroll';
 
 type Params = RouteProp<RootStackParamList, 'Plan'>;
 
@@ -148,7 +149,7 @@ export default function PlanVisitScreen() {
 
   return (
     <View style={t.root}>
-      <ScrollView contentContainerStyle={{ paddingHorizontal: 20, paddingTop: topPad, paddingBottom: 56 + lift }} showsVerticalScrollIndicator={false}>
+      <ScreenScroll over="nothing" contentContainerStyle={{ paddingHorizontal: 20, paddingTop: topPad }}>
         <InsightsHeader
           title="Plan your visit"
           onBack={() => navigation.goBack()}
@@ -161,12 +162,12 @@ export default function PlanVisitScreen() {
         </Text>
 
         {/* branch chips */}
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8, paddingBottom: 4 }} style={{ marginBottom: 20 }}>
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }} style={{ marginBottom: 20, flexGrow: 0 }}>
           {branches.map(b => {
             const on = branch?.id === b.id;
             return (
               <TouchableOpacity key={b.id} onPress={() => setSelectedId(b.id)} accessibilityRole="button" accessibilityState={{ selected: on }} style={{ flexDirection: 'row', alignItems: 'center', gap: 8, height: 36, backgroundColor: on ? colors.dark : colors.surface, borderWidth: 1, borderColor: on ? colors.dark : colors.border, borderRadius: 18, paddingHorizontal: 14 }}>
-                <Text style={{ fontFamily: font.semibold, fontSize: 13, color: on ? D.onDarkAccent : '#8a94a6' }}>{b.business_slug?.toUpperCase() || initials(b.business_name)}</Text>
+                <Text style={{ fontFamily: font.semibold, fontSize: 13, color: on ? D.onDarkAccent : '#8a94a6' }}>{initials(b.business_name)}</Text>
                 <Text style={{ fontFamily: font.semibold, fontSize: 13, color: on ? '#fff' : colors.ink }}>{b.name}</Text>
               </TouchableOpacity>
             );
@@ -202,6 +203,7 @@ export default function PlanVisitScreen() {
                   : undefined}
                 bestWait={plan.today.best?.avg_wait}
                 hours={plan.today.hours}
+                grow
               />
             ) : (
               <View style={{ backgroundColor: colors.dark, borderRadius: 26, padding: 20, ...shadow.hero }}>
@@ -401,7 +403,7 @@ export default function PlanVisitScreen() {
             )}
           </>
         )}
-      </ScrollView>
+      </ScreenScroll>
     </View>
   );
 }

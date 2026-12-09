@@ -15,9 +15,9 @@ import { RefreshControl, ScrollView, Text, TextInput, TouchableOpacity, View } f
 import { useNavigation, useRoute } from '@react-navigation/native';
 import { useQuery } from '@tanstack/react-query';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { colors, font, t, initials, inputReset, waitShort, branchOpenInfo, hoursFromBranch, openTimeLabel, TAB_BAR_CLEARANCE } from '../../lib/theme';
+import { colors, font, t, initials, inputReset, waitShort, branchOpenInfo, hoursFromBranch, openTimeLabel } from '../../lib/theme';
 import { MatchRank, rankMatch } from '../../lib/fuzzy';
-import { useNavBarLift, useTopPad } from '../../lib/insets';
+import { useTopPad } from '../../lib/insets';
 import api from '../../lib/apiClient';
 import { useDeviceCoords, distanceKm, formatDistance } from '../../lib/deviceLocation';
 import { useNearby } from '../../lib/nearby';
@@ -26,6 +26,7 @@ import { useContentColumn } from '../../lib/stage';
 import { TabBar } from '../../components/TabBar';
 import { ErrorCard, SkeletonRows } from '../../components/Feedback';
 import Icon from '../../components/Icon';
+import ScreenScroll from '../../components/ScreenScroll';
 
 const RECENTS_KEY = 'lyne.recent-searches';
 /* Generic kinds of visit, never an agency's name: these show on a fresh install
@@ -118,7 +119,6 @@ function orgLabel(name?: string, slug?: string): string {
 export default function SearchScreen() {
   const column = useContentColumn();
   const topPad = useTopPad(10);
-  const lift = useNavBarLift();
   const navigation = useNavigation<any>();
   const route = useRoute<any>();
   const [search, setSearch] = useState('');
@@ -246,9 +246,8 @@ export default function SearchScreen() {
 
   return (
     <View style={t.root}>
-      <ScrollView
-        contentContainerStyle={{ paddingHorizontal: 20, paddingTop: topPad, paddingBottom: TAB_BAR_CLEARANCE + lift, ...column }}
-        showsVerticalScrollIndicator={false}
+      <ScreenScroll over="tabBar"
+        contentContainerStyle={{ paddingHorizontal: 20, paddingTop: topPad, ...column }}
         keyboardShouldPersistTaps="handled"
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={colors.accent} />}
       >
@@ -403,7 +402,7 @@ export default function SearchScreen() {
             </Text>
           </View>
         )}
-      </ScrollView>
+      </ScreenScroll>
       <TabBar active="Search" />
     </View>
   );

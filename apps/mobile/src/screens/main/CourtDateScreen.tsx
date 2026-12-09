@@ -14,7 +14,7 @@
  * same answer, so the screen cannot be used to learn who is in court.
  */
 import React, { useMemo, useState } from 'react';
-import { ActivityIndicator, KeyboardAvoidingView, Platform, ScrollView, Text, TouchableOpacity, View } from 'react-native';
+import { ActivityIndicator, KeyboardAvoidingView, Platform, Text, TouchableOpacity, View } from 'react-native';
 import { RouteProp, useNavigation, useRoute } from '@react-navigation/native';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Ionicons } from '@expo/vector-icons';
@@ -28,6 +28,7 @@ import { Press } from '../../components/Press';
 import { useGoHome } from '../../components/DoneBar';
 import { Field, Problem, c, clockLabel, sessionDayLabel } from './SessionScreen';
 import { RootStackParamList } from '../../navigation/AppNavigator';
+import ScreenScroll from '../../components/ScreenScroll';
 
 type Params = RouteProp<RootStackParamList, 'CourtDate'>;
 
@@ -154,8 +155,8 @@ export default function CourtDateScreen() {
 
   return (
     <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={{ flex: 1, backgroundColor: colors.bg }}>
-      <ScrollView contentContainerStyle={{ paddingHorizontal: sp.screen, paddingTop: topPad, paddingBottom: 48 }}
-        keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
+      <ScreenScroll over="nothing" contentContainerStyle={{ paddingHorizontal: sp.screen, paddingTop: topPad }}
+        keyboardShouldPersistTaps="handled">
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, marginBottom: sp.l }}>
           <TouchableOpacity onPress={() => navigation.goBack()} accessibilityRole="button" accessibilityLabel="Back"
             style={{ width: 40, height: 40, borderRadius: 20, backgroundColor: colors.surface, alignItems: 'center', justifyContent: 'center', ...shadow.card }}>
@@ -272,7 +273,7 @@ export default function CourtDateScreen() {
             Only you see your court date. In court your number is called, never your name.
           </Text>
         </View>
-      </ScrollView>
+      </ScreenScroll>
     </KeyboardAvoidingView>
   );
 }

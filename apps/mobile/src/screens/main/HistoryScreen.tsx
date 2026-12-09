@@ -5,16 +5,17 @@
  * light timeline entries.
  */
 import React, { useCallback, useMemo, useState } from 'react';
-import { RefreshControl, ScrollView, Text, TouchableOpacity, View } from 'react-native';
+import { RefreshControl, Text, TouchableOpacity, View } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import { useQuery } from '@tanstack/react-query';
 import { Ionicons } from '@expo/vector-icons';
-import { colors, font, shadow, t, TAB_BAR_CLEARANCE } from '../../lib/theme';
-import { useNavBarLift, useTopPad } from '../../lib/insets';
+import { colors, font, shadow, t } from '../../lib/theme';
+import { useTopPad } from '../../lib/insets';
 import { apiDateKey, toISODate } from '../../lib/dates';
 import api from '../../lib/apiClient';
 import { ErrorCard, SkeletonRows } from '../../components/Feedback';
 import EmptyState from '../../components/EmptyState';
+import ScreenScroll from '../../components/ScreenScroll';
 
 interface VisitHistoryRow {
   id: string;
@@ -53,7 +54,6 @@ const STATUS_TONE: Record<string, string> = {
 
 export default function HistoryScreen() {
   const topPad = useTopPad(18);
-  const lift = useNavBarLift();
   const navigation = useNavigation<any>();
   const [refreshing, setRefreshing] = useState(false);
   const { data: history = [], isLoading, error, refetch } = useQuery({
@@ -91,9 +91,8 @@ export default function HistoryScreen() {
 
   return (
     <View style={t.root}>
-      <ScrollView
-        contentContainerStyle={{ paddingHorizontal: 22, paddingTop: topPad, paddingBottom: TAB_BAR_CLEARANCE + lift }}
-        showsVerticalScrollIndicator={false}
+      <ScreenScroll over="nothing"
+        contentContainerStyle={{ paddingHorizontal: 22, paddingTop: topPad }}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={colors.accentDeep} />}
       >
         {/* header */}
@@ -205,7 +204,7 @@ export default function HistoryScreen() {
             {olderCount} older {olderCount === 1 ? 'visit' : 'visits'} beyond this week
           </Text>
         )}
-      </ScrollView>
+      </ScreenScroll>
     </View>
   );
 }

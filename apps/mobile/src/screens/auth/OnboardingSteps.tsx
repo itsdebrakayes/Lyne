@@ -21,7 +21,7 @@
  */
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Animated, Platform, ScrollView, Text, TouchableOpacity, View, useWindowDimensions,
+  Animated, Platform, Text, TouchableOpacity, View, useWindowDimensions,
 } from 'react-native';
 
 /* react-native-web does not commit native-driven opacity, which is how these
@@ -33,6 +33,7 @@ import { activeScheme, colors, font, hexToRgba, radius, shadow, sp } from '../..
 import { CITIES, SECTORS, writePreferences } from '../../lib/preferences';
 import { useStage } from '../../lib/stage';
 import { useNavBarLift } from '../../lib/insets';
+import ScreenScroll from '../../components/ScreenScroll';
 
 /* ── the pictures ─────────────────────────────────────────────────────────
    Built from primitives rather than shipped as images: they inherit the theme,
@@ -356,12 +357,12 @@ function CityStep({ value, onChange }: { value?: string; onChange: (c: string) =
         title={'Where do you\nqueue most?'}
         body="We will open on your town and put its branches first. You can change this any time."
       />
-      <ScrollView
+      <ScreenScroll
+        over={0}
         contentContainerStyle={{
-          paddingHorizontal: s.pad, paddingBottom: 20, gap: 10,
+          paddingHorizontal: s.pad, gap: 10,
           width: '100%', maxWidth: s.maxWidth, alignSelf: 'center',
         }}
-        showsVerticalScrollIndicator={false}
       >
         {CITIES.map((c) => {
           const on = value === c;
@@ -387,7 +388,7 @@ function CityStep({ value, onChange }: { value?: string; onChange: (c: string) =
             </TouchableOpacity>
           );
         })}
-      </ScrollView>
+      </ScreenScroll>
     </View>
   );
 }
@@ -400,12 +401,12 @@ function SectorStep({ values, onToggle }: { values: string[]; onToggle: (k: stri
         title={'What brings\nyou to Lyne?'}
         body="Pick as many as you like — we will lead with these on your home screen."
       />
-      <ScrollView
+      <ScreenScroll
+        over={0}
         contentContainerStyle={{
-          paddingHorizontal: s.pad, paddingBottom: 20, gap: 11,
+          paddingHorizontal: s.pad, gap: 11,
           width: '100%', maxWidth: s.maxWidth, alignSelf: 'center',
         }}
-        showsVerticalScrollIndicator={false}
       >
         {SECTORS.map((s) => {
           const on = values.includes(s.key);
@@ -440,7 +441,7 @@ function SectorStep({ values, onToggle }: { values: string[]; onToggle: (k: stri
             </TouchableOpacity>
           );
         })}
-      </ScrollView>
+      </ScreenScroll>
     </View>
   );
 }

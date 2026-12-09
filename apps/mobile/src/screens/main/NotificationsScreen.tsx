@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { AppState, Linking, RefreshControl, ScrollView, Text, TouchableOpacity, View } from 'react-native';
+import { AppState, Linking, RefreshControl, Text, TouchableOpacity, View } from 'react-native';
 import * as Notifications from 'expo-notifications';
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -9,6 +9,7 @@ import { useTopPad } from '../../lib/insets';
 import api from '../../lib/apiClient';
 import { ErrorCard, SkeletonRows } from '../../components/Feedback';
 import EmptyState from '../../components/EmptyState';
+import ScreenScroll from '../../components/ScreenScroll';
 
 interface NotificationRow {
   id: string;
@@ -99,9 +100,8 @@ export default function NotificationsScreen() {
 
   return (
     <View style={t.root}>
-      <ScrollView
+      <ScreenScroll over="nothing"
         contentContainerStyle={[t.content, { paddingTop: topPad }]}
-        showsVerticalScrollIndicator={false}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={colors.accentDeep} />}
       >
         <TouchableOpacity accessibilityRole="button" onPress={() => navigation.goBack()} style={[t.iconBtn, { marginBottom: 20 }]}>
@@ -158,7 +158,7 @@ export default function NotificationsScreen() {
             </TouchableOpacity>
           ))}
         </View>
-      </ScrollView>
+      </ScreenScroll>
     </View>
   );
 }

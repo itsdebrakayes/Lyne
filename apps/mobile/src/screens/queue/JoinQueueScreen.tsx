@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, Platform, RefreshControl, ScrollView, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { ActivityIndicator, Platform, RefreshControl, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { RouteProp, useIsFocused, useNavigation, useRoute } from '@react-navigation/native';
 import { StatusBar } from 'expo-status-bar';
 import { useQuery } from '@tanstack/react-query';
@@ -18,6 +18,7 @@ import {
   TriageQuestions, UrgentNotice, triageComplete, triagePayload, triageRedFlag, type TriageAnswers, type TriageQuestion,
 } from '../../components/TriageQuestions';
 import { useNow } from '../../lib/timing';
+import ScreenScroll, { useFooterRoom } from '../../components/ScreenScroll';
 
 type Params = RouteProp<RootStackParamList, 'JoinQueue'>;
 interface LiveQueue { id: string | null; waiting_count: number; estimated_wait_minutes: number; }
@@ -25,6 +26,7 @@ interface LiveQueue { id: string | null; waiting_count: number; estimated_wait_m
 export default function JoinQueueScreen() {
   const topPad = useTopPad(12);
   const lift = useNavBarLift();
+  const footer = useFooterRoom();
   const focused = useIsFocused();
   const navigation = useNavigation<any>();
   const route = useRoute<Params>();
@@ -148,7 +150,7 @@ export default function JoinQueueScreen() {
     <View style={{ flex: 1, backgroundColor: colors.dark }}>
       {/* Light status bar over the dark screen; leaving hands it back. */}
       {focused && <StatusBar style="light" />}
-      <ScrollView contentContainerStyle={{ paddingHorizontal: 20, paddingTop: topPad, paddingBottom: 148 + lift }} showsVerticalScrollIndicator={false}
+      <ScreenScroll over={footer.height} contentContainerStyle={{ paddingHorizontal: 20, paddingTop: topPad }}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={colors.accentDeep} />}>
         <TouchableOpacity onPress={() => navigation.goBack()} accessibilityRole="button" accessibilityLabel="Go back"
           style={{ width: 44, height: 44, borderRadius: 22, backgroundColor: 'rgba(255,255,255,.11)', alignItems: 'center', justifyContent: 'center', marginBottom: 18 }}>
@@ -335,11 +337,11 @@ export default function JoinQueueScreen() {
           </>
         )}
         {!!error && <Text style={{ fontFamily: font.bold, color: colors.danger, marginTop: 14 }}>{error}</Text>}
-      </ScrollView>
+      </ScreenScroll>
       {/* App Screens Refresh 1c: one wide button at the foot, unlocking once
           the required items are ticked. The design makes it a tap with an
           arrow (it was hold-to-join); leaving is one tap on the ticket anyway. */}
-      <View style={{ position: 'absolute', left: 0, right: 0, bottom: 0, paddingHorizontal: 20, paddingTop: 14, paddingBottom: (Platform.OS === 'ios' ? 28 : 14) + lift, backgroundColor: colors.dark,
+      <View onLayout={footer.onLayout} style={{ position: 'absolute', left: 0, right: 0, bottom: 0, paddingHorizontal: 20, paddingTop: 14, paddingBottom: (Platform.OS === 'ios' ? 28 : 14) + lift, backgroundColor: colors.dark,
         shadowColor: colors.dark, shadowOpacity: 1, shadowRadius: 16, shadowOffset: { width: 0, height: -18 } }}>
         <TouchableOpacity
           disabled={!canJoin || loading}

@@ -21,6 +21,7 @@ import { useContentColumn } from '../../lib/stage';
 import { PasswordReset } from '../../components/PasswordReset';
 import { SettingsGroup, SettingsHeader } from '../../components/SettingsGroup';
 import { confirmSignOutEverywhere, downloadMyData } from '../../lib/accountActions';
+import ScreenScroll from '../../components/ScreenScroll';
 
 type Sheet = null | 'name' | 'email' | 'password' | 'passwordByCode' | 'phone';
 
@@ -166,7 +167,7 @@ export default function AccountScreen() {
 
   return (
     <View style={t.root}>
-      <ScrollView contentContainerStyle={[{ paddingHorizontal: 20, paddingTop: topPad, paddingBottom: 60 + lift }, column]} showsVerticalScrollIndicator={false}>
+      <ScreenScroll over="nothing" contentContainerStyle={[{ paddingHorizontal: 20, paddingTop: topPad }, column]}>
         <SettingsHeader title="Account" onBack={() => navigation.goBack()} />
 
         {/* Who is signed in, the way Apple ID and most banking apps open their
@@ -201,7 +202,7 @@ export default function AccountScreen() {
           { icon: 'download', label: 'Download my data', sub: 'Everything Lyne holds about you, as a file you can keep', busy: exporting,
             onPress: async () => { setExporting(true); try { await downloadMyData(); } finally { setExporting(false); } } },
         ]} footer="To delete your account and everything in it, go to the bottom of Settings." />
-      </ScrollView>
+      </ScreenScroll>
 
       <Modal visible={sheet !== null} transparent animationType="slide" onRequestClose={close}>
         <KeyboardAvoidingView behavior="padding" style={{ flex: 1, justifyContent: 'flex-end' }}>

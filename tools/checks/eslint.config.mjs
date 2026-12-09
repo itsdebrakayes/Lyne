@@ -53,6 +53,19 @@ const originAsNumbers = [
   { selector: "Property[key.name='transformOrigin'][value.type='Literal'][value.value=/\\d\\.\\d/]", message: ORIGIN_FIX },
 ];
 
+/* 9 Dec 2026: every phone screen guessed its own bottom padding (40, 56, 140, 150,
+   190), so screens with nothing over them ended in a band of empty canvas, and short
+   screens stopped halfway down. The owner had to find and fix them one by one. */
+const END_FIX =
+  'A phone screen does not pad the end of its own scroll. Use <ScreenScroll over=...> from components/ScreenScroll.tsx: ' +
+  'over="tabBar" on a tab screen, over="nothing" on a pushed screen, over={footer.height} with useFooterRoom() under a pinned bar. ' +
+  'It ends the content at what really floats over it (Android buttons included) and stretches short content to the screen; ' +
+  'give the part that should take the spare height flexGrow: 1.';
+const screenEnds = [
+  { selector: "JSXOpeningElement[name.name=/^(ScrollView|ScreenScroll|FlatList|SectionList)$/]:not(:has(JSXAttribute[name.name='horizontal'])) > JSXAttribute[name.name='contentContainerStyle'] Property[key.name=/^(paddingBottom|paddingVertical|padding)$/]", message: END_FIX },
+  { selector: "Identifier[name='TAB_BAR_CLEARANCE']", message: END_FIX },
+];
+
 export default tseslint.config(
   { ignores: ['**/node_modules/**', '**/dist/**', '**/build/**', '**/.test-build/**', '**/ios/**', '**/android/**'] },
 
@@ -85,6 +98,11 @@ export default tseslint.config(
     files: ['apps/mobile/src/**/*.{ts,tsx}'],
     ignores: ['apps/*/src/lib/timing.ts'],
     rules: { 'no-restricted-syntax': ['error', shortDelay, ...dateOnly, ...originAsNumbers] },
+  },
+  {
+    files: ['apps/mobile/src/screens/**/*.tsx'],
+    ignores: ['apps/mobile/src/screens/kiosk/**'],
+    rules: { 'no-restricted-syntax': ['error', shortDelay, ...dateOnly, ...originAsNumbers, ...screenEnds] },
   },
 
   /* Admin desktop: the window (src/) and the Electron main process (electron/) are two
