@@ -14,12 +14,12 @@
  * same answer, so the screen cannot be used to learn who is in court.
  */
 import React, { useMemo, useState } from 'react';
-import { ActivityIndicator, KeyboardAvoidingView, Platform, ScrollView, Text, TouchableOpacity, View } from 'react-native';
+import { ActivityIndicator, KeyboardAvoidingView, Platform, Text, TouchableOpacity, View } from 'react-native';
 import { RouteProp, useNavigation, useRoute } from '@react-navigation/native';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Ionicons } from '@expo/vector-icons';
 import api from '../../lib/apiClient';
-import { colors, font, shadow, sp } from '../../lib/theme';
+import { colors, font, shadow, sp, type } from '../../lib/theme';
 import { useTopPad } from '../../lib/insets';
 import { haptics } from '../../lib/haptics';
 import { scheduleCourtDateReminders } from '../../lib/notifications';
@@ -28,6 +28,7 @@ import { Press } from '../../components/Press';
 import { useGoHome } from '../../components/DoneBar';
 import { Field, Problem, c, clockLabel, sessionDayLabel } from './SessionScreen';
 import { RootStackParamList } from '../../navigation/AppNavigator';
+import ScreenScroll from '../../components/ScreenScroll';
 
 type Params = RouteProp<RootStackParamList, 'CourtDate'>;
 
@@ -154,8 +155,8 @@ export default function CourtDateScreen() {
 
   return (
     <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={{ flex: 1, backgroundColor: colors.bg }}>
-      <ScrollView contentContainerStyle={{ paddingHorizontal: sp.screen, paddingTop: topPad, paddingBottom: 48 }}
-        keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
+      <ScreenScroll over="nothing" contentContainerStyle={{ paddingHorizontal: sp.screen, paddingTop: topPad }}
+        keyboardShouldPersistTaps="handled">
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, marginBottom: sp.l }}>
           <TouchableOpacity onPress={() => navigation.goBack()} accessibilityRole="button" accessibilityLabel="Back"
             style={{ width: 40, height: 40, borderRadius: 20, backgroundColor: colors.surface, alignItems: 'center', justifyContent: 'center', ...shadow.card }}>
@@ -170,18 +171,18 @@ export default function CourtDateScreen() {
         </View>
 
         {!followed ? (
-          <View style={[c.card, { gap: 14 }]}>
-            <View style={{ flexDirection: 'row', gap: 12, alignItems: 'flex-start' }}>
-              <View style={{ width: 42, height: 42, borderRadius: 14, backgroundColor: colors.infoSoft, alignItems: 'center', justifyContent: 'center' }}>
-                <Ionicons name="calendar-outline" size={20} color={colors.accent} />
+          <View style={[c.card, { flexGrow: 1, gap: 14 }]}>
+            <View style={{ flexGrow: 1, minHeight: sp.s }} />
+            <View>
+              <View style={{ width: 56, height: 56, borderRadius: 18, backgroundColor: colors.infoSoft, alignItems: 'center', justifyContent: 'center' }}>
+                <Ionicons name="calendar-outline" size={26} color={colors.accent} />
               </View>
-              <View style={{ flex: 1 }}>
-                <Text style={{ fontFamily: font.extra, fontSize: 16, color: colors.ink, letterSpacing: -0.3 }}>The court has set your date</Text>
-                <Text style={{ fontFamily: font.medium, fontSize: 13, lineHeight: 19, color: colors.muted, marginTop: 3 }}>
-                  Tell us your case and the day. We show you which courtroom, how long matters there usually wait, and we keep you posted on the day.
-                </Text>
-              </View>
+              <Text style={{ ...type.display, color: colors.ink, marginTop: sp.l }}>The court has set your date</Text>
+              <Text style={{ ...type.body, fontSize: 16, lineHeight: 23, color: colors.muted, marginTop: sp.s }}>
+                Tell us your case and the day. We show you which courtroom, how long matters there usually wait, and we keep you posted on the day.
+              </Text>
             </View>
+            <View style={{ flexGrow: 1, minHeight: sp.l }} />
 
             <View>
               <Text style={{ fontFamily: font.bold, fontSize: 12.5, color: colors.sub, marginBottom: 8 }}>Day of your sitting</Text>
@@ -220,12 +221,12 @@ export default function CourtDateScreen() {
           </View>
         ) : s ? (
           <>
-            <View style={[c.card, { gap: 16 }]}>
+            <View style={[c.card, { flexGrow: 1, gap: 16, justifyContent: 'space-around' }]}>
               <View>
                 <Text style={{ fontFamily: font.bold, fontSize: 11, letterSpacing: 0.6, color: colors.accent }}>
                   {isToday ? 'TODAY' : 'YOUR HEARING'}
                 </Text>
-                <Text style={{ fontFamily: font.extra, fontSize: 24, color: colors.ink, letterSpacing: -0.8, marginTop: 3 }}>
+                <Text style={{ ...type.display, color: colors.ink, marginTop: 3 }}>
                   {sessionDayLabel(s.session_date)}
                 </Text>
               </View>
@@ -272,7 +273,7 @@ export default function CourtDateScreen() {
             Only you see your court date. In court your number is called, never your name.
           </Text>
         </View>
-      </ScrollView>
+      </ScreenScroll>
     </KeyboardAvoidingView>
   );
 }

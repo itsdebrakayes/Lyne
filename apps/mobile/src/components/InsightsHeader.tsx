@@ -65,4 +65,25 @@ export function InsightsHeader({
   );
 }
 
+/** The close button for a header's right slot: leaves the flow, not one step. */
+export function HeaderClose({ onPress, label }: { onPress: () => void; label: string }) {
+  const android = Platform.OS === 'android';
+  return (
+    <TouchableOpacity
+      onPress={onPress}
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      hitSlop={android ? undefined : { top: 4, bottom: 4, left: 4, right: 4 }}
+      style={android
+        ? { width: 48, height: 48, alignItems: 'center', justifyContent: 'center', marginRight: -12 }
+        : {
+          width: 40, height: 40, borderRadius: 20, backgroundColor: colors.surface,
+          borderWidth: 1, borderColor: colors.border, alignItems: 'center', justifyContent: 'center',
+        }}
+    >
+      <Ionicons name="close" size={android ? 24 : 20} color={colors.ink} />
+    </TouchableOpacity>
+  );
+}
+
 export default InsightsHeader;

@@ -14,7 +14,7 @@
  * makes them read as spans of time rather than as cards in a list.
  */
 import React, { useMemo, useState } from 'react';
-import { ScrollView, Text, TouchableOpacity, View } from 'react-native';
+import { Text, TouchableOpacity, View } from 'react-native';
 import { RouteProp, useNavigation, useRoute } from '@react-navigation/native';
 import { useQuery } from '@tanstack/react-query';
 import { Ionicons } from '@expo/vector-icons';
@@ -27,6 +27,7 @@ import { ErrorCard, SkeletonRows } from '../../components/Feedback';
 import EmptyState from '../../components/EmptyState';
 import { InsightsHeader } from '../../components/InsightsHeader';
 import { RootStackParamList } from '../../navigation/AppNavigator';
+import ScreenScroll, { useFooterRoom, useScreenEnd } from '../../components/ScreenScroll';
 
 type Params = RouteProp<RootStackParamList, 'WeekPlanner'>;
 
@@ -34,7 +35,10 @@ interface Cell { dow: number; hour: number; visits: number; avg_wait: number }
 interface ServicePlan { service_id: string; service_name: string; grid?: Cell[] }
 interface BestTimes { window_days: number; services: ServicePlan[]; detail_shared?: boolean }
 
-/** The design's row pitch. The blocks are placed against it, so it is one value. */
+/** The design's row pitch, and the least an hour gets. On a tall screen the
+    hours share the height between the week strip and the bar at the foot, so
+    the day reads as the whole screen rather than a strip with nothing under it.
+    The blocks are placed against the same pitch, so it is one value. */
 const ROW_H = 56;
 
 /** "10 AM – 12 PM", or "2 – 4 PM" when both ends share a meridiem. */
@@ -69,6 +73,8 @@ export default function WeekPlannerScreen() {
      it. The forecast does not change (the model is per-weekday over 90 days);
      the DATES do, which is what you need to actually plan the trip. */
   const [weekOffset, setWeekOffset] = useState(0);
+  const [viewH, setViewH] = useState(0);
+  const footer = useFooterRoom();
   const [dow, setDow] = useState<number>(() => {
     // Opened from a recommendation ("Friday at 1 PM"): start on that day.
     const asked = route.params?.targetDow;
@@ -187,7 +193,12 @@ export default function WeekPlannerScreen() {
     if (busiest) { movedRef.current = true; setDow(busiest[0]); }
   }, [grid, dayHours.length]);
 
+  const over = spans.quiet ? footer.height : 'nothing';
+  const end = useScreenEnd(over);
   const rowIndexOf = (hour: number) => dayHours.findIndex((h) => h.hour === hour);
+  const rowH = dayHours.length && viewH
+    ? Math.max(ROW_H, Math.floor((viewH - end - 8) / dayHours.length))
+    : ROW_H;
 
   return (
     <View style={{ flex: 1, backgroundColor: D.surface }}>
@@ -259,7 +270,7 @@ export default function WeekPlannerScreen() {
         </View>
       </View>
 
-      <ScrollView contentContainerStyle={{ paddingBottom: 140 + lift }} showsVerticalScrollIndicator={false}>
+      <ScreenScroll over={over} onLayout={(e) => setViewH(Math.round(e.nativeEvent.layout.height))}>
         {q.isLoading ? (
           <View style={{ padding: 22 }}><SkeletonRows count={6} /></View>
         ) : q.error ? (
@@ -283,7 +294,7 @@ export default function WeekPlannerScreen() {
         ) : (
           <View style={{ position: 'relative', paddingRight: 20, marginTop: 8 }}>
             {dayHours.map((h) => (
-              <View key={h.hour} style={{ flexDirection: 'row', height: ROW_H, borderTopWidth: 1, borderTopColor: D.lineSoft }}>
+              <View key={h.hour} style={{ flexDirection: 'row', height: rowH, borderTopWidth: 1, borderTopColor: D.lineSoft }}>
                 <View style={{ width: 56, paddingTop: 8, alignItems: 'center' }}>
                   <Text style={{ fontFamily: font.semibold, fontSize: 13, color: D.sub }}>
                     {h.hour > 12 ? h.hour - 12 : h.hour}
@@ -307,8 +318,8 @@ export default function WeekPlannerScreen() {
                 accessibilityLabel={`Peak hours, ${hourText(spans.peak.from)} to ${hourText(spans.peak.to)}, up to ${spans.peak.wait} minutes`}
                 style={{
                   position: 'absolute', left: 60, right: 72,
-                  top: rowIndexOf(spans.peak.from) * ROW_H + 4,
-                  height: ROW_H * 2 - 8, borderRadius: 16, backgroundColor: D.warmBg,
+                  top: rowIndexOf(spans.peak.from) * rowH + 4,
+                  height: rowH * 2 - 8, borderRadius: 16, backgroundColor: D.warmBg,
                   paddingVertical: 12, paddingHorizontal: 14,
                 }}
               >
@@ -326,8 +337,8 @@ export default function WeekPlannerScreen() {
                 accessibilityLabel={`Quiet window, ${hourText(spans.quiet.from)} to ${hourText(spans.quiet.to)}, about ${spans.quiet.wait} minutes`}
                 style={{
                   position: 'absolute', left: 60, right: 72,
-                  top: rowIndexOf(spans.quiet.from) * ROW_H + 4,
-                  height: ROW_H * 2 - 8, borderRadius: 16, backgroundColor: D.coolBg,
+                  top: rowIndexOf(spans.quiet.from) * rowH + 4,
+                  height: rowH * 2 - 8, borderRadius: 16, backgroundColor: D.coolBg,
                   paddingVertical: 12, paddingHorizontal: 14, justifyContent: 'space-between',
                 }}
               >
@@ -354,10 +365,12 @@ export default function WeekPlannerScreen() {
             )}
           </View>
         )}
-      </ScrollView>
+      </ScreenScroll>
 
       {/* the bottom banner */}
       {spans.quiet && (
+        <View onLayout={footer.onLayout} pointerEvents="box-none"
+          style={{ position: 'absolute', left: 0, right: 0, bottom: 0, paddingHorizontal: 12, paddingBottom: 30 + lift }}>
         <TouchableOpacity
           onPress={() => navigation.navigate('LineHelper', {
             businessId, branchId, branchName,
@@ -366,7 +379,6 @@ export default function WeekPlannerScreen() {
           })}
           accessibilityRole="button"
           style={{
-            position: 'absolute', left: 12, right: 12, bottom: 30 + lift,
             backgroundColor: D.ink, borderRadius: 20,
             paddingVertical: 16, paddingLeft: 18, paddingRight: 20,
             flexDirection: 'row', alignItems: 'center', gap: 18,
@@ -390,6 +402,7 @@ export default function WeekPlannerScreen() {
           </View>
           <Ionicons name="chevron-forward" size={18} color="rgba(255,255,255,.6)" />
         </TouchableOpacity>
+        </View>
       )}
     </View>
   );

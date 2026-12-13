@@ -18,7 +18,7 @@
  * somebody would plan a morning around.
  */
 import React, { useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, ScrollView, Text, TouchableOpacity, View } from 'react-native';
+import { ActivityIndicator, Text, TouchableOpacity, View } from 'react-native';
 import { RouteProp, useNavigation, useRoute } from '@react-navigation/native';
 import { useQuery } from '@tanstack/react-query';
 import { Ionicons } from '@expo/vector-icons';
@@ -27,8 +27,10 @@ import { D } from '../../lib/predictiveDesign';
 import { useNavBarLift, useTopPad } from '../../lib/insets';
 import api from '../../lib/apiClient';
 import { useAuth } from '../../hooks/useAuth';
-import { InsightsHeader } from '../../components/InsightsHeader';
+import { HeaderClose, InsightsHeader } from '../../components/InsightsHeader';
+import { useLeavePlanning } from '../../components/DoneBar';
 import { RootStackParamList } from '../../navigation/AppNavigator';
+import ScreenScroll, { useFooterRoom } from '../../components/ScreenScroll';
 
 type Params = RouteProp<RootStackParamList, 'LineHelper'>;
 
@@ -46,6 +48,8 @@ const clock = (d: Date) => {
 export default function LineHelperScreen() {
   const topPad = useTopPad(8);
   const lift = useNavBarLift();
+  const footer = useFooterRoom();
+  const leave = useLeavePlanning();
   const navigation = useNavigation<any>();
   const route = useRoute<Params>();
   const { user } = useAuth();
@@ -56,6 +60,9 @@ export default function LineHelperScreen() {
   const [letPass, setLetPass] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  /* Only one helper may run. When one already is, the way forward is that
+     helper's own screen, where it can be moved or cancelled. */
+  const [alreadyRunning, setAlreadyRunning] = useState(false);
 
   /* The bookable times come from the server: within opening hours, with
      enough history to predict the wait, and far enough ahead for the helper
@@ -96,7 +103,7 @@ export default function LineHelperScreen() {
   const schedule = async () => {
     if (!joinAt) return;
     try {
-      setBusy(true); setError('');
+      setBusy(true); setError(''); setAlreadyRunning(false);
       /* Changing the time: only one helper may run, so the old one is released
          now, at the moment the new time is confirmed, never earlier. Backing
          out of the edit leaves the original exactly as it was. */
@@ -116,15 +123,21 @@ export default function LineHelperScreen() {
         editFrom: { businessId, branchId, branchName, serviceId, serviceName, targetDow, targetHour },
       });
     } catch (e: any) {
+      if (e?.status === 409) {
+        setAlreadyRunning(true);
+        setError('You already have a Line Helper running. Cancel it or change its time first.');
+        return;
+      }
       setError(e?.message || 'That did not schedule. Try again in a moment.');
     } finally { setBusy(false); }
   };
 
   return (
     <View style={{ flex: 1, backgroundColor: D.bg }}>
-      <ScrollView contentContainerStyle={{ paddingHorizontal: 20, paddingTop: topPad, paddingBottom: 150 + lift }} showsVerticalScrollIndicator={false}>
+      <ScreenScroll over={footer.height} contentContainerStyle={{ paddingHorizontal: 20, paddingTop: topPad }}>
 
-        <InsightsHeader title="Line Helper" onBack={() => navigation.goBack()} />
+        <InsightsHeader title="Line Helper" onBack={() => navigation.goBack()}
+          right={<HeaderClose onPress={leave} label={replaceHelperId ? 'Cancel, and keep your helper at its old time' : 'Cancel, and leave without scheduling a helper'} />} />
 
         <Text style={{ fontFamily: font.semibold, fontSize: 24, lineHeight: 29, letterSpacing: -0.5, color: D.ink, maxWidth: 300 }}>
           Lyne joins the line at the time you agree.
@@ -237,9 +250,10 @@ export default function LineHelperScreen() {
           )}
         </View>
 
-        {/* YOUR PLAN */}
-        <View style={{ backgroundColor: D.ink, borderRadius: 20, paddingVertical: 16, paddingHorizontal: 20, marginTop: 12 }}>
-          <Text style={{ fontFamily: font.medium, fontSize: 13, color: 'rgba(255,255,255,.6)', marginBottom: 10 }}>
+        {/* YOUR PLAN — it takes the rest of the screen, its four times spread
+            down it, so the plan is the thing you read before you commit. */}
+        <View style={{ flexGrow: 1, backgroundColor: D.ink, borderRadius: 20, paddingVertical: 20, paddingHorizontal: 20, marginTop: 12 }}>
+          <Text style={{ fontFamily: font.medium, fontSize: 14, color: 'rgba(255,255,255,.6)', marginBottom: 14 }}>
             Your plan
           </Text>
           {options.isLoading ? (
@@ -249,29 +263,39 @@ export default function LineHelperScreen() {
               {options.data?.message || 'Pick a time above to see the plan.'}
             </Text>
           ) : (
-            <View style={{ gap: 8 }}>
+            <View style={{ flexGrow: 1, justifyContent: 'space-around', gap: 12 }}>
               {steps.map((s) => (
-                <View key={s.label} style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
-                  <View style={{ width: 24, height: 24, borderRadius: 12, backgroundColor: s.dot, alignItems: 'center', justifyContent: 'center' }}>
-                    <Ionicons name={s.icon} size={12} color="#fff" />
+                <View key={s.label} style={{ flexDirection: 'row', alignItems: 'center', gap: 14 }}>
+                  <View style={{ width: 32, height: 32, borderRadius: 16, backgroundColor: s.dot, alignItems: 'center', justifyContent: 'center' }}>
+                    <Ionicons name={s.icon} size={16} color="#fff" />
                   </View>
-                  <Text style={{ flex: 1, fontFamily: font.medium, fontSize: 14, color: 'rgba(255,255,255,.85)' }}>{s.label}</Text>
-                  <Text style={{ fontFamily: font.semibold, fontSize: 14, color: '#fff' }}>{clock(s.at)}</Text>
+                  <Text style={{ flex: 1, fontFamily: font.medium, fontSize: 16, color: 'rgba(255,255,255,.88)' }}>{s.label}</Text>
+                  <Text style={{ fontFamily: font.semibold, fontSize: 16, color: '#fff' }}>{clock(s.at)}</Text>
                 </View>
               ))}
             </View>
           )}
         </View>
 
-        {!!error && (
-          <Text style={{ fontFamily: font.bold, fontSize: 12.5, color: '#a62b25', marginTop: 14, textAlign: 'center' }}>
-            {error}
-          </Text>
-        )}
-      </ScrollView>
+      </ScreenScroll>
 
       {/* the committed action */}
-      <View style={{ position: 'absolute', left: 20, right: 20, bottom: 34 + lift }}>
+      <View onLayout={footer.onLayout} style={{ position: 'absolute', left: 0, right: 0, bottom: 0, paddingHorizontal: 20, paddingTop: 12, paddingBottom: 34 + lift, backgroundColor: D.bg }}>
+        {/* What stopped the schedule sits on the button that was tapped, so it
+            is never scrolled out of sight under the bar. */}
+        {!!error && (
+          <View style={{ alignItems: 'center', marginBottom: 10 }}>
+            <Text style={{ fontFamily: font.bold, fontSize: 12.5, lineHeight: 17, color: '#a62b25', textAlign: 'center' }}>
+              {error}
+            </Text>
+            {alreadyRunning && (
+              <TouchableOpacity onPress={() => navigation.navigate('HelperHold')} accessibilityRole="button"
+                style={{ paddingTop: 6, paddingHorizontal: 12 }}>
+                <Text style={{ fontFamily: font.semibold, fontSize: 14, color: D.accent }}>Open your Line Helper</Text>
+              </TouchableOpacity>
+            )}
+          </View>
+        )}
         {/* A TAP, as v2 draws it — and as joining a line now is. Both used to be
             hold-to-confirm; the design changed both together, so the two
             actions with the same consequence still carry the same weight. The

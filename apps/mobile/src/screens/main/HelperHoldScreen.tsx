@@ -15,7 +15,7 @@
  * the people behind move up.
  */
 import React, { useState } from 'react';
-import { ActivityIndicator, Alert, Platform, ScrollView, Text, TouchableOpacity, View } from 'react-native';
+import { ActivityIndicator, Alert, Platform, Text, TouchableOpacity, View } from 'react-native';
 import { useIsFocused, useNavigation, useRoute } from '@react-navigation/native';
 import { StatusBar } from 'expo-status-bar';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -26,7 +26,8 @@ import { useNavBarLift, useTopPad } from '../../lib/insets';
 import api from '../../lib/apiClient';
 import { ErrorCard, SkeletonRows } from '../../components/Feedback';
 import EmptyState from '../../components/EmptyState';
-import DoneBar, { DONE_BAR_SPACE, useBackGoesHome, useGoHome } from '../../components/DoneBar';
+import DoneBar, { useBackGoesHome, useGoHome } from '../../components/DoneBar';
+import ScreenScroll, { useFooterRoom } from '../../components/ScreenScroll';
 
 interface Helper {
   id: string;
@@ -62,12 +63,13 @@ const hhmm = (iso?: string | null) => {
   return `${d.getHours() % 12 === 0 ? 12 : d.getHours() % 12}:${String(d.getMinutes()).padStart(2, '0')}`;
 };
 
-/** "in 4 min", "now", "12 min ago" — the urgency beside the departure time. */
+/** "in 4 min", "in 3 hr", "in 5 days", "now", "12 min ago" — the urgency beside the departure time. */
 function relative(iso?: string | null): string {
   if (!iso) return '';
   const diff = Math.round((new Date(iso).getTime() - Date.now()) / 60000);
   if (!Number.isFinite(diff)) return '';
   if (diff === 0) return 'now';
+  if (diff >= 36 * 60) return `in ${Math.round(diff / 1440)} days`;
   if (diff > 0) return diff < 60 ? `in ${diff} min` : `in ${Math.round(diff / 60)} hr`;
   const past = Math.abs(diff);
   return past < 60 ? `${past} min ago` : `${Math.round(past / 60)} hr ago`;
@@ -84,6 +86,7 @@ export default function HelperHoldScreen() {
   const justScheduled = Boolean(route.params?.justScheduled);
   const goHome = useGoHome();
   useBackGoesHome(justScheduled);
+  const footer = useFooterRoom();
   const back = () => (justScheduled ? goHome() : navigation.goBack());
   const qc = useQueryClient();
 
@@ -148,19 +151,31 @@ export default function HelperHoldScreen() {
     return turnAt.toLocaleDateString([], { weekday: 'long' });
   })();
 
+  /* Before it joins, there is no place to give up yet: it is a booking, and
+     the words say so. Either way it ends here and goes Home, because the
+     screen behind would only say there is no helper. */
   const confirmRelease = () => {
     Alert.alert(
-      'Release your place?',
-      'Your ticket leaves the line and the people behind you move up. This cannot be undone.',
+      joined ? 'Release your place?' : 'Cancel your Line Helper?',
+      joined
+        ? 'Your ticket leaves the line and the people behind you move up. This cannot be undone.'
+        : `It will not join the line at ${clock(helper.scheduled_join_at)}. You can schedule another at any time.`,
       [
         { text: 'Keep it', style: 'cancel' },
         {
-          text: 'Release', style: 'destructive',
-          onPress: () => act.mutate('release', { onSuccess: back }),
+          text: joined ? 'Release' : 'Cancel helper', style: 'destructive',
+          onPress: () => act.mutate('release', { onSuccess: goHome }),
         },
       ],
     );
   };
+  const endLabel = joined ? 'Release my place' : 'Cancel this helper';
+  const closeButton = (
+    <TouchableOpacity onPress={confirmRelease} disabled={act.isPending} accessibilityRole="button" accessibilityLabel={endLabel}
+      style={{ width: 40, height: 40, borderRadius: 20, backgroundColor: 'rgba(255,255,255,.08)', alignItems: 'center', justifyContent: 'center' }}>
+      <Ionicons name="close" size={21} color="#fff" />
+    </TouchableOpacity>
+  );
 
   const updatedAt = q.dataUpdatedAt ? hhmm(new Date(q.dataUpdatedAt).toISOString()) : null;
   const title = joined ? 'Holding your place' : 'Helper scheduled';
@@ -220,9 +235,10 @@ export default function HelperHoldScreen() {
               <Text accessibilityRole="header" style={{ fontFamily: font.semibold, fontSize: 20, letterSpacing: -0.3, color: '#fff' }}>{title}</Text>
               {!!updatedAt && <Text style={{ fontFamily: font.medium, fontSize: 12, color: 'rgba(255,255,255,.55)' }}>Live · updated {updatedAt}</Text>}
             </View>
+            {closeButton}
           </View>
         ) : (
-          <View style={{ height: 52, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 20 }}>
+          <View style={{ height: 52, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 20 }}>
             <TouchableOpacity onPress={back} accessibilityRole="button" accessibilityLabel={justScheduled ? 'Done, back to Home' : 'Go back'}
               style={{ width: 40, height: 40, borderRadius: 20, backgroundColor: 'rgba(255,255,255,.08)', alignItems: 'center', justifyContent: 'center' }}>
               <Ionicons name="chevron-back" size={20} color="#fff" />
@@ -231,6 +247,7 @@ export default function HelperHoldScreen() {
               <Text accessibilityRole="header" numberOfLines={1} style={{ fontFamily: font.semibold, fontSize: 16, color: '#fff' }}>{title}</Text>
               {!!updatedAt && <Text style={{ fontFamily: font.medium, fontSize: 12, color: 'rgba(255,255,255,.55)', marginTop: 1 }}>Live · updated {updatedAt}</Text>}
             </View>
+            {closeButton}
           </View>
         )}
 
@@ -263,7 +280,7 @@ export default function HelperHoldScreen() {
         </View>
       </View>
 
-      <ScrollView contentContainerStyle={{ paddingHorizontal: 20, paddingTop: 24, paddingBottom: justScheduled ? DONE_BAR_SPACE : 40 + lift }} showsVerticalScrollIndicator={false}>
+      <ScreenScroll over={justScheduled ? footer.height : 'nothing'} contentContainerStyle={{ paddingHorizontal: 20, paddingTop: 24 }}>
         {/* The design says "Today" because its mock is a same-day helper. A
             helper can be scheduled for any day, and a checklist headed "Today"
             over tomorrow's times is simply wrong — it is the kind of thing that
@@ -271,12 +288,14 @@ export default function HelperHoldScreen() {
             day it actually is. */}
         <Text style={{ fontFamily: font.semibold, fontSize: 17, color: D.ink, marginBottom: 12 }}>{planDayLabel}</Text>
 
-        <View style={{ backgroundColor: D.surface, borderRadius: 20, borderWidth: 1, borderColor: '#edf0f4', paddingVertical: 4 }}>
+        {/* The day's four steps share whatever height is left, so a tall
+            screen spaces them out instead of ending in empty canvas. */}
+        <View style={{ flexGrow: 1, backgroundColor: D.surface, borderRadius: 20, borderWidth: 1, borderColor: '#edf0f4', paddingVertical: 4 }}>
           {steps.map((row, i) => {
             const prevDone = i > 0 && steps[i - 1].state === 'done';
             const last = i === steps.length - 1;
             return (
-              <View key={row.title} style={{ flexDirection: 'row', gap: 14, paddingHorizontal: 16 }}>
+              <View key={row.title} style={{ flexGrow: 1, flexDirection: 'row', gap: 14, paddingHorizontal: 16 }}>
                 <View style={{ width: 22, alignItems: 'center' }}>
                   <View style={{ width: 2, height: 12, backgroundColor: i === 0 ? 'transparent' : prevDone ? D.accent : '#e3e7ee' }} />
                   <View style={{
@@ -361,16 +380,17 @@ export default function HelperHoldScreen() {
 
         <TouchableOpacity onPress={confirmRelease} disabled={act.isPending} accessibilityRole="button" style={{ marginTop: 20, paddingVertical: 6 }}>
           <Text style={{ textAlign: 'center', fontFamily: font.semibold, fontSize: 14, color: '#a62b25' }}>
-            Release my place
+            {endLabel}
           </Text>
         </TouchableOpacity>
 
         {act.isPending && <ActivityIndicator style={{ marginTop: 12 }} color={D.accent} />}
-      </ScrollView>
+      </ScreenScroll>
       {/* Just scheduled: the way out, and the way to change the time while the
           helper has not yet joined. Pinned, so it is in reach without scrolling. */}
       {justScheduled && (
         <DoneBar
+          onLayout={footer.onLayout}
           note="Your helper is on Home. We will tell you when to leave."
           editLabel={!joined && route.params?.editFrom ? 'Change Time' : undefined}
           onEdit={() => navigation.replace('LineHelper', { ...route.params.editFrom, replaceHelperId: helper.id })}

@@ -22,11 +22,12 @@
  *    the figures are stale.
  */
 import React from 'react';
-import { ScrollView, Text, TouchableOpacity, View } from 'react-native';
+import { Text, TouchableOpacity, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { colors, font, shadow, isBranchOpen } from '../lib/theme';
 import { BranchSummary, orgAcronym, shortBranchName } from '../lib/mobileData';
 import { useWide } from '../lib/stage';
+import ScrollRail from './Rail';
 
 /* ── section header ─────────────────────────────────────────── */
 
@@ -84,9 +85,7 @@ export function TileGrid({ items }: { items: TileItem[] }) {
        of empty rail beside them — a fifth agency fits in that gap, and the
        leftover is now just enough for the sixth to peek, which is what tells
        you the row swipes. */
-    <ScrollView
-      horizontal
-      showsHorizontalScrollIndicator={false}
+    <ScrollRail
       contentContainerStyle={{ gap: wide ? 16 : 12, paddingRight: 4 }}
       snapToInterval={size + (wide ? 16 : 12)}
       decelerationRate="fast"
@@ -125,7 +124,7 @@ export function TileGrid({ items }: { items: TileItem[] }) {
           </View>
         </TouchableOpacity>
       ))}
-    </ScrollView>
+    </ScrollRail>
   );
 }
 
@@ -297,9 +296,7 @@ export function ProofRow() {
 export function Rail({ children }: { children: React.ReactNode }) {
   const wide = useWide();
   return (
-    <ScrollView
-      horizontal
-      showsHorizontalScrollIndicator={false}
+    <ScrollRail
       contentContainerStyle={{ gap: 12, paddingRight: 4 }}
       /* The cards are 232 wide with a 12 gap, so a flick lands one card at a
          time rather than drifting to a half-shown edge. */
@@ -307,6 +304,6 @@ export function Rail({ children }: { children: React.ReactNode }) {
       decelerationRate="fast"
     >
       {children}
-    </ScrollView>
+    </ScrollRail>
   );
 }

@@ -20,7 +20,7 @@
  */
 import React, { useMemo } from 'react';
 import {
-  ActivityIndicator, Linking, RefreshControl, ScrollView, Text, TouchableOpacity, View,
+  ActivityIndicator, Linking, RefreshControl, Text, TouchableOpacity, View,
 } from 'react-native';
 import { RouteProp, useNavigation, useRoute } from '@react-navigation/native';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -36,6 +36,7 @@ import { useRefresh } from '../../lib/useRefresh';
 import { useContentColumn, useContentColumnInner } from '../../lib/stage';
 import { ErrorCard } from '../../components/Feedback';
 import CourtDoors from '../../components/CourtDoors';
+import ScreenScroll, { useFooterRoom } from '../../components/ScreenScroll';
 import { PublicSession, clockLabel, sessionDayLabel } from '../main/SessionScreen';
 import { RootStackParamList } from '../../navigation/AppNavigator';
 
@@ -203,12 +204,13 @@ export default function BusinessScreen() {
   const hours = hourFacts(business?.default_opening_time, business?.default_closing_time);
 
   const loading = branchesQuery.isLoading || businessQuery.isLoading;
+  const footer = useFooterRoom();
 
   return (
     <View style={t.root}>
-      <ScrollView
-        contentContainerStyle={{ paddingBottom: 152 + lift, ...column }}
-        showsVerticalScrollIndicator={false}
+      <ScreenScroll
+        over={footer.height}
+        contentContainerStyle={column}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={colors.accentDeep} />}
       >
         {/* Identity panel — the reference's photo, carrying the mark instead. */}
@@ -440,7 +442,7 @@ export default function BusinessScreen() {
             </View>
           )}
         </View>
-      </ScrollView>
+      </ScreenScroll>
 
       {/* The one action, pinned.
           Sized like the reference's "Book Consultation" bar rather than a
@@ -452,7 +454,7 @@ export default function BusinessScreen() {
           The arrow sits in a WHITE disc, as in the reference. On the accent
           blue it disappeared into the panel; white is the only thing on a navy
           gradient that reads instantly as "press here". */}
-      <View style={{
+      <View onLayout={footer.onLayout} style={{
         position: 'absolute', left: 0, right: 0, bottom: 0,
         paddingHorizontal: 20, paddingTop: 12, paddingBottom: 30 + lift,
         backgroundColor: colors.bg, borderTopWidth: 1, borderTopColor: colors.border,
@@ -492,7 +494,7 @@ export default function BusinessScreen() {
                 color: openBranches.length ? 'rgba(255,255,255,.66)' : colors.muted,
               }}>
                 {openBranches.length
-                  ? `Now · from ${waitShort(shortest ?? 0)}`
+                  ? (shortest ? `Shortest wait about ${shortest} min` : 'No wait right now')
                   : 'Check the opening hours above'}
               </Text>
             </View>

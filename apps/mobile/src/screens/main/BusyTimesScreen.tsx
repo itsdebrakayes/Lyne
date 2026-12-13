@@ -15,7 +15,7 @@
  * you happened to expand.
  */
 import React, { useMemo, useState } from 'react';
-import { ActivityIndicator, ScrollView, Text, TouchableOpacity, View } from 'react-native';
+import { ActivityIndicator, Text, TouchableOpacity, View, useWindowDimensions } from 'react-native';
 import { RouteProp, useNavigation, useRoute } from '@react-navigation/native';
 import { useQuery } from '@tanstack/react-query';
 import { Ionicons } from '@expo/vector-icons';
@@ -29,6 +29,7 @@ import EmptyState from '../../components/EmptyState';
 import { InsightsHeader } from '../../components/InsightsHeader';
 import { scheduleQuietHourReminder, ensureNotificationPermission } from '../../lib/notifications';
 import { RootStackParamList } from '../../navigation/AppNavigator';
+import ScreenScroll from '../../components/ScreenScroll';
 
 type Params = RouteProp<RootStackParamList, 'BusyTimes'>;
 
@@ -146,9 +147,15 @@ export default function BusyTimesScreen() {
 
   const earlier = body();
 
+  /* A cell is at least square: the screen's width less the page, card and
+     day-label gutters, shared by the hours. On a tall screen the rows take
+     the height that is left, so the week fills the page. */
+  const { width: screenW } = useWindowDimensions();
+  const cellW = hours.length ? Math.floor((screenW - 40 - 38 - 28 - 4 * hours.length) / hours.length) : 0;
+
   return (
     <View style={{ flex: 1, backgroundColor: D.bg }}>
-      <ScrollView contentContainerStyle={{ paddingHorizontal: 20, paddingTop: topPad, paddingBottom: 40 + lift }} showsVerticalScrollIndicator={false}>
+      <ScreenScroll over="nothing" contentContainerStyle={{ paddingHorizontal: 20, paddingTop: topPad }}>
 
         <InsightsHeader title="Busy times" onBack={() => navigation.goBack()} />
 
@@ -210,6 +217,7 @@ export default function BusyTimesScreen() {
 
             {/* the grid */}
               <View style={{
+                flexGrow: 1,
                 backgroundColor: D.surface, borderRadius: 20,
                 paddingVertical: 20, paddingHorizontal: 18,
                 borderWidth: 1, borderColor: '#edf0f4',
@@ -226,19 +234,16 @@ export default function BusyTimesScreen() {
                   ))}
                 </View>
 
-                <View style={{ gap: 8, marginTop: 10 }}>
+                <View style={{ flexGrow: 1, gap: 8, marginTop: 10 }}>
                   {days.map((dow) => (
-                    <View key={dow} style={{ flexDirection: 'row', gap: 4, alignItems: 'center' }}>
-                      <Text style={{ width: 28, fontFamily: font.semibold, fontSize: 12, color: D.sub }}>
+                    <View key={dow} style={{ flexGrow: 1, minHeight: cellW, flexDirection: 'row', gap: 4, alignItems: 'stretch' }}>
+                      <Text style={{ width: 28, alignSelf: 'center', fontFamily: font.semibold, fontSize: 12, color: D.sub }}>
                         {DAY_SHORT[dow]}
                       </Text>
                       {hours.map((hour) => {
                         const cell = byKey.get(`${dow}-${hour}`);
                         const isSel = selected && cell
                           && selected.dow === cell.dow && selected.hour === cell.hour;
-                        /* aspectRatio 1 on a flex child gives the design's
-                           square cells at any width, which is what the source
-                           uses and what keeps the grid square on a small phone. */
                         return (
                           <TouchableOpacity
                             key={hour}
@@ -251,7 +256,7 @@ export default function BusyTimesScreen() {
                               : undefined}
                             accessibilityState={{ selected: Boolean(isSel) }}
                             style={{
-                              flex: 1, aspectRatio: 1, borderRadius: 6,
+                              flex: 1, borderRadius: 6,
                               /* An hour with no recorded visits is drawn empty,
                                  never in a made-up shade. */
                               backgroundColor: cell ? RAMP[waitLevel(cell.avg_wait)] : D.bg,
@@ -384,7 +389,7 @@ export default function BusyTimesScreen() {
             )}
           </>
         )}
-      </ScrollView>
+      </ScreenScroll>
     </View>
   );
 }

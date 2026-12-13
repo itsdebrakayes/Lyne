@@ -154,15 +154,19 @@ const ON_BLUE = {
 
 /** The touch target on the welcome screen: a hand tapping, with two rings
     spreading from it, so the screen reads "touch me" from across the room. */
-/* The pointing hand from Font Awesome 6 (CC BY 4.0), traced from its font so it
-   can be drawn the way a pointer is: a white glove with a thin dark edge and
-   lines between the fingers. Glyph units; the fingertip is at (168, 0). */
-const HAND_OUTLINE = 'M128 40Q128 23 140 12Q151 0 168 0Q185 0 196 12Q208 23 208 40V188Q221 176 240 176Q273 178 285 207Q299 193 320 192Q339 192 353 205Q366 217 368 236Q381 224 400 224Q420 225 434 238Q447 252 448 272V384Q447 438 411 475Q374 511 320 512H235Q227 512 220 511Q178 507 142 486Q106 466 80 432L8 336Q-2 322 0 306Q3 291 16 280Q30 270 46 272Q61 275 72 288L128 363Z';
-const HAND_FINGERS = 'M240 304Q239 289 224 288Q209 289 208 304V400Q209 415 224 416Q239 415 240 400ZM288 288Q273 289 272 304V400Q273 415 288 416Q303 415 304 400V304Q303 289 288 288ZM368 304Q367 289 352 288Q337 289 336 304V400Q337 415 352 416Q367 415 368 400Z';
-const HAND_TIP = { x: 168 / 448, y: 0.02 };
+/* Lyne's own pointing hand, drawn like the pointer on a computer screen: a
+   rounded white glove with a dark edge, thumb out, two short lines for the
+   curled fingers, leaning to the side. Units of its box; the fingertip is at
+   (95, 4). */
+const HAND_GLOVE = 'M50 45A45 45 0 0 1 140 45L140 112C158 92 215 92 240 108C268 124 292 150 292 195C292 262 278 305 236 330C198 352 130 352 96 326C80 314 70 300 64 286C40 292 -10 282 -14 248C-18 214 22 192 50 202Z';
+const HAND_CURL = 'M192 98C196 112 196 124 193 134M244 112C249 124 249 136 246 146';
+const HAND_BOX = { x: -22, y: -8, w: 330, h: 375 };
+const HAND_TIP = { x: (95 - HAND_BOX.x) / HAND_BOX.w, y: (4 - HAND_BOX.y) / HAND_BOX.h };
+const HAND_EDGE = '#0c1826';
 
-/* A hand tapping the panel: it presses, a ring spreads from where it touched,
-   and it lifts again, so the screen shows what to do as well as saying it. */
+/* A hand tapping the panel: it leans in and presses, a ring spreads from where
+   it touched, and it springs back, so the screen shows what to do as well as
+   saying it. */
 function TouchPulse({ size }: { size: number }) {
   const press = useRef(new Animated.Value(0)).current;
   const ring = useRef(new Animated.Value(0)).current;
@@ -175,9 +179,9 @@ function TouchPulse({ size }: { size: number }) {
     const ease = Easing.out(Easing.quad);
     const run = Animated.loop(Animated.sequence([
       Animated.delay(600),
-      Animated.timing(press, { toValue: 1, duration: 170, easing: ease, useNativeDriver: true }),
+      Animated.timing(press, { toValue: 1, duration: 200, easing: ease, useNativeDriver: true }),
       Animated.parallel([
-        Animated.timing(press, { toValue: 0, duration: 340, easing: ease, useNativeDriver: true }),
+        Animated.timing(press, { toValue: 0, duration: 520, easing: Easing.out(Easing.back(2.4)), useNativeDriver: true }),
         Animated.sequence([
           Animated.timing(ring, { toValue: 1, duration: 1300, easing: ease, useNativeDriver: true }),
           Animated.timing(ring, { toValue: 0, duration: 0, useNativeDriver: true }),
@@ -189,10 +193,9 @@ function TouchPulse({ size }: { size: number }) {
   }, [press, ring, still]);
 
   const handH = size * 1.05;
-  const handW = handH * 448 / 512;
+  const handW = handH * HAND_BOX.w / HAND_BOX.h;
   const width = size * 1.7;
   const height = size / 2 + handH * 0.96;
-  const origin = `${HAND_TIP.x * 100}% ${HAND_TIP.y * 100}%`;
   return (
     <View style={{ width, height }}>
       <View style={{
@@ -210,19 +213,19 @@ function TouchPulse({ size }: { size: number }) {
       <Animated.View style={{
         position: 'absolute', width: handW, height: handH,
         left: width / 2 - HAND_TIP.x * handW, top: size / 2 - HAND_TIP.y * handH,
-        transformOrigin: origin,
+        transformOrigin: [HAND_TIP.x * handW, HAND_TIP.y * handH, 0],
         transform: [
-          { rotate: '-14deg' },
-          { translateY: press.interpolate({ inputRange: [0, 1], outputRange: [0, size * 0.05] }) },
-          { scale: press.interpolate({ inputRange: [0, 1], outputRange: [1, 0.9] }) },
+          { rotate: press.interpolate({ inputRange: [0, 1], outputRange: ['-28deg', '-19deg'] }) },
+          { translateY: press.interpolate({ inputRange: [0, 1], outputRange: [0, size * 0.06] }) },
+          { scale: press.interpolate({ inputRange: [0, 1], outputRange: [1, 0.88] }) },
         ],
       }}>
-        <Svg width={handW} height={handH} viewBox="-14 -14 476 540">
-          <G transform="translate(14 20)" opacity={0.28}>
-            <Path d={HAND_OUTLINE} fill="#050f23" />
+        <Svg width={handW} height={handH} viewBox={`${HAND_BOX.x} ${HAND_BOX.y} ${HAND_BOX.w} ${HAND_BOX.h}`}>
+          <G transform="translate(8 12)" opacity={0.28}>
+            <Path d={HAND_GLOVE} fill="#050f23" />
           </G>
-          <Path d={HAND_OUTLINE} fill="#fff" stroke={colors.accentDeep} strokeWidth={14} strokeLinejoin="round" />
-          <Path d={HAND_FINGERS} fill={colors.accentDeep} />
+          <Path d={HAND_GLOVE} fill="#fff" stroke={HAND_EDGE} strokeWidth={12} strokeLinejoin="round" />
+          <Path d={HAND_CURL} fill="none" stroke={HAND_EDGE} strokeWidth={8} strokeLinecap="round" />
         </Svg>
       </Animated.View>
     </View>

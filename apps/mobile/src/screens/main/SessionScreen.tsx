@@ -25,7 +25,7 @@
  */
 import React, { useMemo, useState } from 'react';
 import {
-  ActivityIndicator, Alert, ScrollView, Text, TextInput, TouchableOpacity, View,
+  ActivityIndicator, Alert, Text, TextInput, TouchableOpacity, View,
 } from 'react-native';
 import { RouteProp, useNavigation, useRoute } from '@react-navigation/native';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -36,9 +36,10 @@ import api from '../../lib/apiClient';
 import Icon from '../../components/Icon';
 import { Press } from '../../components/Press';
 import { ErrorCard, SkeletonCard } from '../../components/Feedback';
-import DoneBar, { DONE_BAR_SPACE, useBackGoesHome, useGoHome } from '../../components/DoneBar';
+import DoneBar, { useBackGoesHome, useGoHome } from '../../components/DoneBar';
 import { useAuth } from '../../hooks/useAuth';
 import { RootStackParamList } from '../../navigation/AppNavigator';
+import ScreenScroll, { useFooterRoom } from '../../components/ScreenScroll';
 
 export type PublicSession = {
   id: string;
@@ -145,6 +146,7 @@ export default function SessionScreen() {
      through the organisation and its sessions felt like undoing the booking. */
   const goHome = useGoHome();
   useBackGoesHome(Boolean(justIssued));
+  const footer = useFooterRoom();
 
   const words = referenceWords(s);
   const needsSurname = s?.second_factor === 'surname';
@@ -425,8 +427,8 @@ export default function SessionScreen() {
 
   return (
     <View style={{ flex: 1, backgroundColor: colors.bg }}>
-      <ScrollView contentContainerStyle={{ paddingHorizontal: sp.screen, paddingTop: topPad, paddingBottom: justBooked ? DONE_BAR_SPACE : 48 }}
-        keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
+      <ScreenScroll over={justBooked ? footer.height : 'nothing'} contentContainerStyle={{ paddingHorizontal: sp.screen, paddingTop: topPad }}
+        keyboardShouldPersistTaps="handled">
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, marginBottom: sp.l }}>
           <TouchableOpacity onPress={() => (justIssued ? goHome() : navigation.goBack())} accessibilityRole="button" accessibilityLabel={justIssued ? 'Done, back to Home' : 'Back'}
             style={{ width: 40, height: 40, borderRadius: 20, backgroundColor: colors.surface, alignItems: 'center', justifyContent: 'center', ...shadow.card }}>
@@ -437,11 +439,12 @@ export default function SessionScreen() {
           </Text>
         </View>
         {body()}
-      </ScrollView>
+      </ScreenScroll>
       {/* Just booked: the way out, and the way to change it, pinned so they
           are always in reach however long the page is. */}
       {justBooked ? (
         <DoneBar
+          onLayout={footer.onLayout}
           note="Your booking is on Home whenever you need the code."
           editLabel={cancelling ? 'Giving it back…' : 'Change Or Cancel'}
           onEdit={changeOrCancel}

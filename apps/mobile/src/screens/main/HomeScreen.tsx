@@ -1,9 +1,9 @@
 import React, { useCallback, useMemo, useState } from 'react';
-import { RefreshControl, ScrollView, Text, TouchableOpacity, View } from 'react-native';
+import { RefreshControl, Text, TouchableOpacity, View } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import { useQuery } from '@tanstack/react-query';
-import { colors, font, shadow, t, sp, type, initials, personInitials, statusFromWait, statusMeta, waitShort, waitPhrase, branchOpenInfo, isBranchOpen, openTimeLabel, hoursFromBranch, depthText, TAB_BAR_CLEARANCE, radius} from '../../lib/theme';
-import { useNavBarLift, useTopPad } from '../../lib/insets';
+import { colors, font, shadow, t, sp, type, initials, personInitials, statusFromWait, statusMeta, waitShort, waitPhrase, branchOpenInfo, isBranchOpen, openTimeLabel, hoursFromBranch, depthText, radius} from '../../lib/theme';
+import { useTopPad } from '../../lib/insets';
 import api from '../../lib/apiClient';
 import { BranchSummary, orgAcronym, shortBranchName } from '../../lib/mobileData';
 import { useAuth } from '../../hooks/useAuth';
@@ -20,6 +20,7 @@ import Icon, { IconName } from '../../components/Icon';
 import Appear from '../../components/Appear';
 import HomeHero from '../../components/HomeHero';
 import { BranchCard, ProofRow, Rail, RailHead, TileGrid, type BadgeKind } from '../../components/HomeSections';
+import ScreenScroll from '../../components/ScreenScroll';
 
 /**
  * Marketplace — v5.
@@ -108,7 +109,6 @@ function leaveLabel(iso?: string | null): string {
 
 export default function HomeScreen() {
   const topPad = useTopPad(18);
-  const lift = useNavBarLift();
   const navigation = useNavigation<any>();
   const { user } = useAuth();
   const [refreshing, setRefreshing] = useState(false);
@@ -355,9 +355,8 @@ export default function HomeScreen() {
 
   return (
     <View style={t.root}>
-      <ScrollView
-        contentContainerStyle={{ paddingHorizontal: 20, paddingTop: topPad, paddingBottom: TAB_BAR_CLEARANCE + lift, ...column }}
-        showsVerticalScrollIndicator={false}
+      <ScreenScroll over="tabBar"
+        contentContainerStyle={{ paddingHorizontal: 20, paddingTop: topPad, ...column }}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={colors.accent} />}
       >
         {/* greeting + location */}
@@ -700,7 +699,7 @@ export default function HomeScreen() {
           </View>
         )}
 
-      </ScrollView>
+      </ScreenScroll>
       <TabBar active="Home" showTicketPill={false} />
     </View>
   );

@@ -179,6 +179,14 @@ export function isOffline(error: unknown): boolean {
   return error instanceof Error && typeof (error as { status?: number }).status !== 'number';
 }
 
+/** True when the server answered that the thing asked for is not there (or not
+ *  this account's): asking again will get the same answer, so stop polling and
+ *  say so instead of blaming the connection. */
+export function isGone(error: unknown): boolean {
+  const status = (error as { status?: number } | null)?.status;
+  return status === 404 || status === 403;
+}
+
 /**
  * True when a failure says nothing about whether the caller is signed in.
  *

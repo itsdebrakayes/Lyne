@@ -20,8 +20,9 @@
  * — a dense cell is a crowded hour.
  */
 import React, { useMemo, useState } from 'react';
-import { ScrollView, Text, TouchableOpacity, View } from 'react-native';
+import { Text, TouchableOpacity, View } from 'react-native';
 import { colors, font } from '../lib/theme';
+import Rail from './Rail';
 
 export interface HeatCell {
   dow: number;
@@ -101,7 +102,7 @@ export function BusyHeatmap({ grid, onSelect }: BusyHeatmapProps) {
       {/* Horizontally scrollable: ten hours at a legible tap size is wider than
           a phone, and squeezing them to fit produces 18pt targets. Scrolling is
           the honest trade. */}
-      <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+      <Rail>
         <View>
           {/* Hour axis */}
           <View style={{ flexDirection: 'row', marginLeft: 34, marginBottom: 6 }}>
@@ -157,7 +158,7 @@ export function BusyHeatmap({ grid, onSelect }: BusyHeatmapProps) {
             </View>
           ))}
         </View>
-      </ScrollView>
+      </Rail>
 
       {/* Legend. Without it the ramp is just decoration — nobody can say which
           end is the one to aim for. */}

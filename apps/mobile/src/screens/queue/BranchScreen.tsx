@@ -3,7 +3,7 @@ import { Modal, Pressable, RefreshControl, ScrollView, Text, TouchableOpacity, V
 import { RouteProp, useNavigation, useRoute } from '@react-navigation/native';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { LinearGradient } from 'expo-linear-gradient';
-import { colors, font, shadow, initials, statusFromWait, statusMeta, branchOpenInfo, hoursFromBranch, remoteJoinInfo } from '../../lib/theme';
+import { colors, font, shadow, initials, statusFromWait, statusMeta, branchOpenInfo, hoursFromBranch, remoteJoinInfo, type } from '../../lib/theme';
 import { useNavBarLift, useTopPad } from '../../lib/insets';
 import { useRefresh } from '../../lib/useRefresh';
 import api from '../../lib/apiClient';
@@ -15,6 +15,7 @@ import Icon from '../../components/Icon';
 import { Press } from '../../components/Press';
 import { useBusinessSector, usePlaceWords } from '../../lib/placeWords';
 import CourtDoors from '../../components/CourtDoors';
+import ScreenScroll, { useFooterRoom } from '../../components/ScreenScroll';
 import { useNow } from '../../lib/timing';
 
 type Params = RouteProp<RootStackParamList, 'Branch'>;
@@ -72,7 +73,7 @@ function PickerSheet<T extends { id: string }>({
             <Icon name="close" size={17} color={colors.sub} />
           </TouchableOpacity>
         </View>
-        <ScrollView contentContainerStyle={{ paddingHorizontal: 18, paddingBottom: 8, gap: 9 }}>
+        <ScrollView contentContainerStyle={{ paddingHorizontal: 18, gap: 9 }}>
           {items.map(item => {
             const selected = item.id === selectedId;
             return (
@@ -224,27 +225,31 @@ export default function BranchScreen() {
   const lines = useMemo(() => [...services].sort((a, b) => svcWait(a) - svcWait(b)), [services]);
 
   const arriveLabel = now.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  /* A court with no walk-in counter has nothing to choose, so no bar: its two
+     doors are the whole page and take its full height. */
+  const courtDoorsOnly = isCourt && !services.length;
+  const footer = useFooterRoom();
 
   return (
     <View style={{ flex: 1, backgroundColor: colors.bg }}>
-      <ScrollView contentContainerStyle={{ paddingHorizontal: 20, paddingTop: topPad, paddingBottom: 150 + lift, ...column }} showsVerticalScrollIndicator={false}
+      <ScreenScroll over={courtDoorsOnly ? 'nothing' : footer.height} contentContainerStyle={{ paddingHorizontal: 20, paddingTop: topPad, ...column }}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={colors.accent} />}>
 
-        {/* heading row */}
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingTop: 6, paddingBottom: 20 }}>
+        {/* heading: the controls on one row, the title large on its own */}
+        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingTop: 6 }}>
           <TouchableOpacity onPress={() => navigation.goBack()} accessibilityRole="button" accessibilityLabel="Go back"
             style={{ width: 42, height: 42, borderRadius: 21, backgroundColor: colors.surface, alignItems: 'center', justifyContent: 'center', ...shadow.card }}>
             <Icon name="back" size={20} color={colors.ink} />
           </TouchableOpacity>
-          <Text style={{ flex: 1, fontFamily: font.extra, fontSize: 22, color: colors.ink, letterSpacing: -0.6 }}>
-            {isCourt ? 'At the court' : 'Choose your line'}
-          </Text>
           <TouchableOpacity onPress={() => toggleSave.mutate()} disabled={toggleSave.isPending}
             accessibilityRole="button" accessibilityLabel={isSaved ? 'Remove from saved' : 'Save this agency'}
             style={{ width: 42, height: 42, borderRadius: 21, backgroundColor: colors.surface, alignItems: 'center', justifyContent: 'center', ...shadow.card }}>
             <Icon name={isSaved ? 'bookmarkFilled' : 'bookmark'} size={19} color={colors.ink} />
           </TouchableOpacity>
         </View>
+        <Text accessibilityRole="header" style={{ ...type.displayLg, color: colors.ink, marginTop: 18, marginBottom: 18 }}>
+          {isCourt ? 'At the court' : 'Choose your line'}
+        </Text>
 
         {/* Branch only. The service used to be a second dropdown ABOVE a list of
             the same services, so the one decision on this screen was offered
@@ -270,7 +275,7 @@ export default function BranchScreen() {
 
         {/* arriving */}
         {isCourt ? (
-          <CourtDoors businessId={businessId} businessName={branch?.business_name} style={{ marginTop: 14 }} />
+          <CourtDoors businessId={businessId} businessName={branch?.business_name} fill={courtDoorsOnly} style={{ marginTop: 14 }} />
         ) : (
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 14 }}>
             <View style={{ backgroundColor: colors.accent, borderRadius: 16, paddingVertical: 10, paddingHorizontal: 15 }}>
@@ -406,10 +411,10 @@ export default function BranchScreen() {
           </View>
         )}
 
-      </ScrollView>
+      </ScreenScroll>
 
-      {isCourt && !services.length ? null : (
-      <View style={{
+      {courtDoorsOnly ? null : (
+      <View onLayout={footer.onLayout} style={{
         position: 'absolute', left: 0, right: 0, bottom: 0,
         paddingHorizontal: 20, paddingTop: 12, paddingBottom: 30 + lift,
         backgroundColor: colors.bg, borderTopWidth: 1, borderTopColor: colors.border,

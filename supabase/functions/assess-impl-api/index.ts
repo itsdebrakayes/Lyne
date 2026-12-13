@@ -140,6 +140,7 @@ async function candidateSession(s: Row) {
   const ba = beforeAfterFrom((await sql`select requested_at, status, supplied_passed from assess_impl.run_events where session_id = ${s.id} and part = '2a'`).map((r) => ({ ...r, requested_at: iso(r.requested_at)! })) as never);
   return {
     candidateLabel: s.candidate_label,
+    attempt: Number(s.attempt),
     startedAt: iso(s.started_at),
     serverNow: new Date().toISOString(),
     submitted: !!sub,
@@ -155,6 +156,7 @@ async function candidateSession(s: Row) {
 }
 
 const SESSION_GONE = "This browser is no longer signed in to your assessment. Enter your name and email again to continue where you left off.";
+const RETAKE_OPEN = "DKS Technologies has given you a second attempt. Enter your name and email to open it.";
 
 async function sessionFor(req: Request): Promise<Row> {
   const token = bearer(req);
@@ -181,7 +183,10 @@ async function refuseEntry(email: string, reason: string): Promise<never> {
 /**
  * The single entry point. A reviewer's name and email get a request for their
  * password; an invited candidate's name and email start their session, or
- * continue it from any browser with the original start time.
+ * continue it from any browser with the original start time. After a submitted
+ * attempt they show that receipt, unless a reviewer granted a retake: then they
+ * open attempt 2 once, and continue it from then on. The invitation row is
+ * locked for the decision, so concurrent sign-ins all land on the same attempt.
  */
 async function startSession(req: Request) {
   const b = await body<{ token?: string; name?: string; email?: string }>(req);
@@ -206,23 +211,40 @@ async function startSession(req: Request) {
   if (!sameName(name, invite.name)) await refuseEntry(email, "name does not match the invitation");
 
   const hash = await sha256(`impl:${token}`);
-  await sql`
-    insert into assess_impl.sessions (token_hash, candidate_label, role, assessment_version, is_test, user_agent, last_seen_at, invite_id)
-    values (${hash}, ${invite.name}, ${ROLE}, ${ASSESSMENT_VERSION}, ${invite.is_test}, ${cleanText(req.headers.get("user-agent"), 300)}, now(), ${invite.id})
-    on conflict do nothing`;
-  const [s] = await sql`select * from assess_impl.sessions where invite_id = ${invite.id}`;
-  if (!s) throw new HttpError(409, "This browser key is already in use. Reload the page and try again.");
-  await sql`insert into assess_impl.session_keys (token_hash, session_id) values (${hash}, ${s.id}) on conflict (token_hash) do nothing`;
-  const [key] = await sql`select session_id from assess_impl.session_keys where token_hash = ${hash}`;
-  if (key.session_id !== s.id) throw new HttpError(409, "This browser key is already in use. Reload the page and try again.");
-  await sql`update assess_impl.sessions set last_seen_at = now() where id = ${s.id}`;
-  if (s.token_hash !== hash) await audit(`candidate:${s.id}`, "session.continued", s.id, null, { userAgent: cleanText(req.headers.get("user-agent"), 300) });
-  else await audit(`candidate:${s.id}`, "session.started", s.id, null, { invite: invite.email });
+  const userAgent = cleanText(req.headers.get("user-agent"), 300);
+  const { s, grant } = await sql.begin(async (tx) => {
+    await tx`select id from assess_impl.invites where id = ${invite.id} for update`;
+    const [latest] = await tx`
+      select s.*, exists(select 1 from assess_impl.submissions x where x.session_id = s.id) as submitted
+      from assess_impl.sessions s where s.invite_id = ${invite.id} order by s.attempt desc limit 1`;
+    const [grant] = latest?.submitted
+      ? await tx`select g.* from assess_impl.retake_grants g where g.invite_id = ${invite.id}
+                 and not exists (select 1 from assess_impl.sessions x where x.retake_grant_id = g.id)`
+      : [];
+    let s = latest;
+    if (!latest || grant) {
+      [s] = await tx`
+        insert into assess_impl.sessions (token_hash, candidate_label, role, assessment_version, is_test, user_agent, last_seen_at, invite_id, attempt, retake_grant_id)
+        values (${hash}, ${invite.name}, ${ROLE}, ${ASSESSMENT_VERSION}, ${invite.is_test}, ${userAgent}, now(), ${invite.id}, ${grant ? Number(latest.attempt) + 1 : 1}, ${grant?.id ?? null})
+        on conflict (token_hash) do nothing
+        returning *`;
+      if (!s) throw new HttpError(409, "This browser key is already in use. Reload the page and try again.");
+    }
+    await tx`insert into assess_impl.session_keys (token_hash, session_id) values (${hash}, ${s.id}) on conflict (token_hash) do nothing`;
+    const [key] = await tx`select session_id from assess_impl.session_keys where token_hash = ${hash}`;
+    if (key.session_id !== s.id) throw new HttpError(409, "This browser key is already in use. Reload the page and try again.");
+    await tx`update assess_impl.sessions set last_seen_at = now() where id = ${s.id}`;
+    return { s, grant: grant as Row | undefined };
+  });
+  if (s.token_hash !== hash) await audit(`candidate:${s.id}`, "session.continued", s.id, null, { userAgent, attempt: Number(s.attempt) });
+  else await audit(`candidate:${s.id}`, "session.started", s.id, null, { invite: invite.email, attempt: Number(s.attempt), ...(grant ? { retakeGrant: grant.id, retakeOf: grant.original_submission_id } : {}) });
   return reply(req, 200, await candidateSession(s));
 }
 
 async function getSession(req: Request) {
   const s = await sessionFor(req);
+  const [retake] = await sql`select 1 from assess_impl.retake_grants where original_session_id = ${s.id}`;
+  if (retake) throw new HttpError(401, RETAKE_OPEN);
   await sql`update assess_impl.sessions set last_seen_at = now() where id = ${s.id}`;
   return reply(req, 200, await candidateSession(s));
 }
@@ -471,13 +493,40 @@ async function gradeWritten(submissionId: string, which: ResponseKey[], actor: s
 
 /* ───────────────────────────── reviewer data ───────────────────────────── */
 
+/** Every retake grant with where it stands: by the submission it follows and by the retake's own submission. */
+async function retakeIndex() {
+  const grants = await sql`
+    select g.*, i.disabled as invite_disabled, osub.receipt_code as original_receipt,
+      rs.id as retake_session_id, rs.started_at as retake_started_at, rsub.id as retake_submission_id, rsub.receipt_code as retake_receipt
+    from assess_impl.retake_grants g
+    join assess_impl.invites i on i.id = g.invite_id
+    join assess_impl.submissions osub on osub.id = g.original_submission_id
+    left join assess_impl.sessions rs on rs.retake_grant_id = g.id
+    left join assess_impl.submissions rsub on rsub.session_id = rs.id`;
+  const view = (g: Row) => ({
+    grantedBy: g.granted_by,
+    grantedAt: iso(g.granted_at),
+    reason: g.reason,
+    status: g.retake_submission_id ? "submitted" : g.retake_session_id ? "in progress" : "not started",
+    startedAt: iso(g.retake_started_at),
+    submissionId: g.retake_submission_id ?? null,
+    receiptCode: g.retake_receipt ?? null,
+    inviteDisabled: !!g.invite_disabled,
+  });
+  return {
+    byOriginal: new Map(grants.map((g) => [g.original_submission_id as string, view(g)])),
+    byRetake: new Map(grants.filter((g) => g.retake_submission_id).map((g) => [g.retake_submission_id as string, { submissionId: g.original_submission_id as string, receiptCode: g.original_receipt as string }])),
+  };
+}
+
 async function loadAll() {
   const subs = await sql`
-    select s.*, ses.candidate_label, ses.is_test, coalesce(m.excluded, false) as excluded, m.exclusion_reason
+    select s.*, ses.candidate_label, ses.is_test, ses.attempt, ses.invite_id, coalesce(m.excluded, false) as excluded, m.exclusion_reason
     from assess_impl.submissions s
     join assess_impl.sessions ses on ses.id = s.session_id
     left join assess_impl.submission_meta m on m.submission_id = s.id
     order by s.submitted_at`;
+  const retakes = await retakeIndex();
   const reviews = await sql`select distinct on (submission_id, response) * from assess_impl.written_reviews order by submission_id, response, id desc`;
   const adjustments = await sql`select distinct on (submission_id, area) * from assess_impl.adjustments order by submission_id, area, id desc`;
   const latest = new Map<string, Row>();
@@ -502,7 +551,9 @@ async function loadAll() {
       }];
     })) as Record<ResponseKey, { status: string; detail: string | null; raw: number | null; rawMax: number; points: number | null; source: string | null; reviewer: string | null; at: string | null }>;
     const score = totals(s.technical, { triage: written.triage.points, handoff: written.handoff.points }, adj.get(s.id) ?? {});
-    return { s, written, score };
+    const attempt = Number(s.attempt);
+    const retake = retakes.byOriginal.get(s.id) ?? null;
+    return { s, written, score, attempt, retake, retakeOf: retakes.byRetake.get(s.id) ?? null, canGrantRetake: attempt === 1 && !retake };
   });
 }
 
@@ -524,6 +575,10 @@ function summaryRow(r: Awaited<ReturnType<typeof loadAll>>[number]) {
   return {
     id: s.id,
     candidateLabel: s.candidate_label,
+    attempt: r.attempt,
+    retake: r.retake,
+    retakeOf: r.retakeOf,
+    canGrantRetake: r.canGrantRetake,
     receiptCode: s.receipt_code,
     submittedAt: iso(s.submitted_at),
     assessmentVersion: s.assessment_version,
@@ -543,11 +598,12 @@ function summaryRow(r: Awaited<ReturnType<typeof loadAll>>[number]) {
   };
 }
 
+/** One row per invitation, showing where its latest attempt stands. */
 async function inviteList() {
   const rows = await sql`
     select i.*, ses.id as session_id, ses.started_at, sub.submitted_at
     from assess_impl.invites i
-    left join assess_impl.sessions ses on ses.invite_id = i.id
+    left join lateral (select * from assess_impl.sessions s where s.invite_id = i.id order by s.attempt desc limit 1) ses on true
     left join assess_impl.submissions sub on sub.session_id = ses.id
     order by i.created_at desc`;
   return rows.map((i) => ({
@@ -561,7 +617,7 @@ async function overview(req: Request) {
   await reviewerFor(req);
   const rows = await loadAll();
   const inProgress = await sql`
-    select ses.id, ses.candidate_label, ses.is_test, ses.started_at, ses.last_seen_at, ses.draft_saved_at,
+    select ses.id, ses.candidate_label, ses.is_test, ses.attempt, ses.started_at, ses.last_seen_at, ses.draft_saved_at,
       (select count(*)::int from assess_impl.run_events r where r.session_id = ses.id) as runs,
       (select count(*)::int from assess_impl.sim_events e where e.session_id = ses.id) as sims
     from assess_impl.sessions ses
@@ -572,7 +628,7 @@ async function overview(req: Request) {
     areas: rubricDefinition().areas,
     submissions: rows.map(summaryRow),
     invites: await inviteList(),
-    inProgress: inProgress.map((p) => ({ id: p.id, candidateLabel: p.candidate_label, isTest: p.is_test, startedAt: iso(p.started_at), lastSeenAt: iso(p.last_seen_at), draftSavedAt: iso(p.draft_saved_at), runs: p.runs, sims: p.sims })),
+    inProgress: inProgress.map((p) => ({ id: p.id, candidateLabel: p.candidate_label, isTest: p.is_test, attempt: Number(p.attempt), startedAt: iso(p.started_at), lastSeenAt: iso(p.last_seen_at), draftSavedAt: iso(p.draft_saved_at), runs: p.runs, sims: p.sims })),
   });
 }
 
@@ -678,6 +734,39 @@ async function saveMeta(req: Request, id: string) {
   return submissionDetail(req, id);
 }
 
+/**
+ * Gives the candidate of a submitted first attempt one more attempt. Repeating
+ * the request (a retry or a second click) finds the grant already there and
+ * adds nothing. Attempt 1 is not touched; the candidate's next sign-in opens
+ * attempt 2.
+ */
+async function grantRetake(req: Request, id: string) {
+  const who = await reviewerFor(req);
+  const b = await body<{ reason?: string }>(req);
+  const reason = cleanText(b.reason, 1000).trim();
+  if (reason.length < 10) throw new HttpError(400, "Say why, in at least 10 characters: it stays on the record beside both attempts.");
+  const [sub] = await sql`
+    select x.id, x.session_id, ses.invite_id, ses.attempt, i.email
+    from assess_impl.submissions x
+    join assess_impl.sessions ses on ses.id = x.session_id
+    join assess_impl.invites i on i.id = ses.invite_id
+    where x.id = ${id}`;
+  if (!sub) throw new HttpError(404, "Submission not found.");
+  if (Number(sub.attempt) !== 1) throw new HttpError(409, "This is already the retake. A candidate gets one retake at most.");
+  const created = await sql`
+    insert into assess_impl.retake_grants (invite_id, original_session_id, original_submission_id, granted_by, reason)
+    values (${sub.invite_id}, ${sub.session_id}, ${sub.id}, ${who.email}, ${reason})
+    on conflict do nothing
+    returning id`;
+  if (created.length) {
+    await audit(who.email, "retake.granted", id, null, { grant: created[0].id, invite: sub.email, attempt: 2 }, reason);
+  } else {
+    const [existing] = await sql`select original_submission_id from assess_impl.retake_grants where invite_id = ${sub.invite_id}`;
+    if (existing.original_submission_id !== id) throw new HttpError(409, "This candidate already has a retake.");
+  }
+  return submissionDetail(req, id);
+}
+
 async function saveInvite(req: Request) {
   const who = await reviewerFor(req);
   const b = await body<{ name?: string; email?: string }>(req);
@@ -742,6 +831,7 @@ serve(async (req, path) => {
   if ((hit = m("POST", /^\/review\/submissions\/([0-9a-f-]{36})\/regrade$/))) return await regrade(req, hit[1]);
   if ((hit = m("POST", /^\/review\/submissions\/([0-9a-f-]{36})\/adjust$/))) return await saveAdjustment(req, hit[1]);
   if ((hit = m("POST", /^\/review\/submissions\/([0-9a-f-]{36})\/meta$/))) return await saveMeta(req, hit[1]);
+  if ((hit = m("POST", /^\/review\/submissions\/([0-9a-f-]{36})\/retake$/))) return await grantRetake(req, hit[1]);
   if (m("GET", /^\/review\/audit$/)) return await auditRoute(req);
   if (m("POST", /^\/review\/invites$/)) return await saveInvite(req);
   if ((hit = m("POST", /^\/review\/invites\/([0-9a-f-]{36})$/))) return await setInviteDisabled(req, hit[1]);

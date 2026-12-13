@@ -17,8 +17,8 @@
  * hardware back, so every way out of a finished flow lands in the same place.
  */
 import React, { useCallback, useEffect, useState } from 'react';
-import { BackHandler, Text, View } from 'react-native';
-import { CommonActions, useIsFocused, useNavigation } from '@react-navigation/native';
+import { BackHandler, LayoutChangeEvent, Text, View } from 'react-native';
+import { CommonActions, StackActions, useIsFocused, useNavigation } from '@react-navigation/native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { colors, font, radius } from '../lib/theme';
 import { Press } from './Press';
@@ -32,6 +32,26 @@ export function useGoHome() {
   }, [navigation]);
 }
 
+/** The screens of planning a visit, from the first choice to the scheduled helper. */
+const PLANNING = ['Plan', 'BusyTimes', 'WeekPlanner', 'LineHelper', 'HelperHold'];
+
+/**
+ * Out of planning altogether, back to wherever it was started from (Home, or the
+ * branch that offered "Later"). Back only steps one screen, and planning is
+ * three or four deep, so changing your mind meant tapping back through every
+ * screen you had just used.
+ */
+export function useLeavePlanning() {
+  const navigation = useNavigation<any>();
+  const goHome = useGoHome();
+  return useCallback(() => {
+    const state = navigation.getState();
+    const first = state.routes.findIndex((r: { name: string }) => PLANNING.includes(r.name));
+    if (first <= 0) { goHome(); return; }
+    navigation.dispatch(StackActions.pop(state.index - first + 1));
+  }, [navigation, goHome]);
+}
+
 /** While `active`, Android's hardware back goes Home instead of back a step. */
 export function useBackGoesHome(active: boolean) {
   const goHome = useGoHome();
@@ -43,15 +63,12 @@ export function useBackGoesHome(active: boolean) {
   }, [active, focused, goHome]);
 }
 
-/** Room to leave at the bottom of a scroll view that has a DoneBar pinned over it. */
-export const DONE_BAR_SPACE = 190;
-
 /**
  * Pinned to the bottom of the screen: the screen above it scrolls, the way out
- * does not. Put it after the ScrollView, and give the scroll content
- * DONE_BAR_SPACE of bottom padding while it shows.
+ * does not. Put it after the ScreenScroll and hand its height over with
+ * useFooterRoom: `<DoneBar onLayout={footer.onLayout} />`, `over={footer.height}`.
  */
-export default function DoneBar({ seconds = 30, editLabel, onEdit, note }: {
+export default function DoneBar({ seconds = 30, editLabel, onEdit, note, onLayout }: {
   /** How long before it goes Home on its own. */
   seconds?: number;
   /** The change action, e.g. "Change Or Cancel". Omitted, only Done shows. */
@@ -59,6 +76,8 @@ export default function DoneBar({ seconds = 30, editLabel, onEdit, note }: {
   onEdit?: () => void;
   /** One line above the buttons, e.g. where to find this again. */
   note?: string;
+  /** useFooterRoom's onLayout, so the screen above leaves exactly this much room. */
+  onLayout?: (e: LayoutChangeEvent) => void;
 }) {
   const goHome = useGoHome();
   const focused = useIsFocused();
@@ -73,7 +92,7 @@ export default function DoneBar({ seconds = 30, editLabel, onEdit, note }: {
   }, [left, stopped, goHome]);
 
   return (
-    <View style={{
+    <View onLayout={onLayout} style={{
       position: 'absolute', left: 0, right: 0, bottom: 0, gap: 10,
       paddingHorizontal: 20, paddingTop: 14, paddingBottom: Math.max(insets.bottom, 12) + 4,
       backgroundColor: colors.bg, borderTopWidth: 1, borderTopColor: colors.borderSoft,

@@ -16,8 +16,7 @@
  */
 import React, { useEffect, useRef, useState } from 'react';
 import {
-  ActivityIndicator, Image, KeyboardAvoidingView, Platform, ScrollView,
-  Switch, Text, TextInput, TouchableOpacity, View, useWindowDimensions,
+  ActivityIndicator, Image, KeyboardAvoidingView, Platform, Switch, Text, TextInput, TouchableOpacity, View, useWindowDimensions,
 } from 'react-native';
 import { RouteProp, useNavigation, useRoute } from '@react-navigation/native';
 import { CameraView, useCameraPermissions } from 'expo-camera';
@@ -35,6 +34,7 @@ import { extractTrn, formatTrn, isValidTrn } from '../../lib/trn';
 import { ConfirmSheet } from '../../components/ConfirmSheet';
 import { RootStackParamList } from '../../navigation/AppNavigator';
 import { useNavBarLift } from '../../lib/insets';
+import ScreenScroll from '../../components/ScreenScroll';
 
 type Field = 'national_id' | 'trn';
 interface DocConfig {
@@ -261,7 +261,7 @@ export default function DocumentCaptureScreen() {
   return (
     <View style={t.root}>
       <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-        <ScrollView contentContainerStyle={t.content} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
+        <ScreenScroll over="nothing" contentContainerStyle={t.content} keyboardShouldPersistTaps="handled">
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, marginBottom: 22 }}>
             <TouchableOpacity onPress={() => navigation.goBack()} style={t.iconBtn}><Ionicons name="chevron-back" size={20} color={colors.ink} /></TouchableOpacity>
             <Text style={t.h2}>{cfg.title}</Text>
@@ -418,7 +418,7 @@ export default function DocumentCaptureScreen() {
               )}
             </>
           )}
-        </ScrollView>
+        </ScreenScroll>
       </KeyboardAvoidingView>
       <ConfirmSheet
         visible={confirmRemove}

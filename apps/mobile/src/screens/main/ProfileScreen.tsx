@@ -1,5 +1,5 @@
 import React, { useEffect, useState, useCallback } from 'react';
-import { ActivityIndicator, Alert, KeyboardAvoidingView, Modal, Platform, ScrollView, Switch, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { ActivityIndicator, Alert, KeyboardAvoidingView, Modal, Platform, Switch, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import { useQuery } from '@tanstack/react-query';
@@ -7,7 +7,7 @@ import * as Notifications from 'expo-notifications';
 import { useAuth } from '../../hooks/useAuth';
 import { getDocument, setDocument } from '../../lib/documentVault';
 import api, { supabase } from '../../lib/apiClient';
-import { colors, font, shadow, t, personInitials, inputReset, TAB_BAR_CLEARANCE } from '../../lib/theme';
+import { colors, font, shadow, t, personInitials, inputReset } from '../../lib/theme';
 import Constants from 'expo-constants';
 
 const appVersion = Constants.expoConfig?.version || '';
@@ -19,6 +19,7 @@ import { useContentColumn } from '../../lib/stage';
 import { PhoneAlertsCard } from '../../components/PhoneAlertsCard';
 import { rateLyne } from '../../lib/storeLinks';
 import { SettingsGroup } from '../../components/SettingsGroup';
+import ScreenScroll from '../../components/ScreenScroll';
 
 type DocKey = 'trn' | 'national_id' | 'phone';
 
@@ -142,7 +143,7 @@ export default function ProfileScreen() {
 
   return (
     <View style={t.root}>
-      <ScrollView contentContainerStyle={[{ paddingHorizontal: 20, paddingTop: topPad, paddingBottom: TAB_BAR_CLEARANCE + lift }, column]} showsVerticalScrollIndicator={false}>
+      <ScreenScroll over="tabBar" contentContainerStyle={[{ paddingHorizontal: 20, paddingTop: topPad }, column]}>
         <Text accessibilityRole="header" style={{ fontFamily: font.semibold, fontSize: 32, letterSpacing: -0.8, lineHeight: 35, color: colors.ink }}>Settings</Text>
 
         {/* profile */}
@@ -187,7 +188,7 @@ export default function ProfileScreen() {
             onPress: () => { setDeleteConfirm(''); setDeleteError(''); setDeleteOpen(true); } },
         ]} />
         <Text style={{ textAlign: 'center', fontFamily: font.medium, fontSize: 12, color: colors.faint, marginTop: 16 }}>Lyne {appVersion}</Text>
-      </ScrollView>
+      </ScreenScroll>
       <TabBar active="Profile" />
 
       {/* delete confirmation */}

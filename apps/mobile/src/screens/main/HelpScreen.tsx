@@ -7,18 +7,19 @@
  * A contact card closes it out.
  */
 import React, { useMemo } from 'react';
-import { Linking, ScrollView, Text, TouchableOpacity, View } from 'react-native';
+import { Linking, Text, TouchableOpacity, View } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import { useQuery } from '@tanstack/react-query';
 import { Ionicons } from '@expo/vector-icons';
 import Wordmark from '../../components/Wordmark';
 import { colors, font, shadow, t } from '../../lib/theme';
-import { useNavBarLift, useTopPad } from '../../lib/insets';
+import { useTopPad } from '../../lib/insets';
 import api from '../../lib/apiClient';
 import Icon from '../../components/Icon';
 import { GENERAL_FAQS, GuideSource, guideFromBusiness } from '../../lib/helpContent';
 import { orgAcronym } from '../../lib/mobileData';
 import { FaqBucket, FaqAnswer } from '../../components/FaqBucket';
+import ScreenScroll from '../../components/ScreenScroll';
 
 const SUPPORT_EMAIL = 'customersupport@uselyne.com';
 const SUPPORT_PHONE = '+18760000000';
@@ -37,7 +38,6 @@ const SECTION = {
 export default function HelpScreen() {
   const navigation = useNavigation<any>();
   const topPad = useTopPad(14);
-  const lift = useNavBarLift();
 
   /* The organisations on Lyne that have a Help guide. Guides used to be a
      hand-written file in the app, which did not know who had signed (an empty
@@ -58,9 +58,8 @@ export default function HelpScreen() {
 
   return (
     <View style={{ flex: 1, backgroundColor: colors.bg }}>
-      <ScrollView
-        contentContainerStyle={{ paddingHorizontal: 20, paddingTop: topPad, paddingBottom: 60 + lift }}
-        showsVerticalScrollIndicator={false}
+      <ScreenScroll over="nothing"
+        contentContainerStyle={{ paddingHorizontal: 20, paddingTop: topPad }}
       >
         {/* The header every pushed screen in the app now uses: a circular back
             button, the title, and one muted line saying what the screen holds.
@@ -139,7 +138,7 @@ export default function HelpScreen() {
             </TouchableOpacity>
           </View>
         </View>
-      </ScrollView>
+      </ScreenScroll>
     </View>
   );
 }

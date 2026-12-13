@@ -29,7 +29,8 @@ import { colors, font, inputReset, shadow } from '../../lib/theme';
 import { useNavBarLift, useTopPad } from '../../lib/insets';
 import { useContentColumn } from '../../lib/stage';
 import { CalendarSheet, formatDob, toISODate } from '../../components/CalendarSheet';
-import { AuthMotifFrame } from '../../components/AuthMotifFrame';
+import { AUTH_FRAME_ROOM, AuthMotifFrame } from '../../components/AuthMotifFrame';
+import ScreenScroll from '../../components/ScreenScroll';
 import { SocialAuthButtons } from '../../components/SocialAuthButtons';
 import { AuthMode, AuthModeSwitch } from '../../components/AuthModeSwitch';
 import { SignupCodeEntry } from '../../components/SignupCodeEntry';
@@ -151,13 +152,13 @@ export default function AuthScreen() {
       <AuthMotifFrame />
 
       <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-        <ScrollView
+        <ScreenScroll
           /* Sign in is short, so it sat high with a band of empty space below it;
              32pt more at the top centres it (measured on a 6.1" iPhone). Create
              account fills the screen and keeps the original spacing. */
-          contentContainerStyle={[styles.inner, { paddingTop: topPad + (signup ? 0 : 32), paddingBottom: 150 + lift }, column]}
+          over={AUTH_FRAME_ROOM + lift}
+          contentContainerStyle={[styles.inner, { paddingTop: topPad + (signup ? 0 : 32) }, column]}
           keyboardShouldPersistTaps="handled"
-          showsVerticalScrollIndicator={false}
         >
           <Animated.View layout={LAYOUT} style={{ alignItems: 'center', marginBottom: 22 }}>
             <Image
@@ -317,7 +318,7 @@ export default function AuthScreen() {
               </Animated.View>
             </>
           )}
-        </ScrollView>
+        </ScreenScroll>
       </KeyboardAvoidingView>
 
       <CalendarSheet visible={calendarOpen} value={dob} onClose={() => setCalendarOpen(false)} onSelect={(d) => { setDob(d); setCalendarOpen(false); }} />

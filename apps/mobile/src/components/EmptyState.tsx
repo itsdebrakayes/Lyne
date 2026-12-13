@@ -39,9 +39,12 @@ export default function EmptyState({
   const dark = tone === 'dark';
   const art = compact ? 96 : 132;
 
+  /* On a screen of its own the state takes the height that is left and sits in
+     the middle of it, rather than at the top over an empty page. Compact, inside
+     a card, it keeps its own size. */
   return (
-    <Appear>
-      <View style={{ alignItems: 'center', paddingVertical: compact ? 24 : 40, paddingHorizontal: 14 }}>
+    <Appear style={compact ? undefined : { flexGrow: 1 }}>
+      <View style={{ flexGrow: compact ? 0 : 1, justifyContent: 'center', alignItems: 'center', paddingVertical: compact ? 24 : 40, paddingHorizontal: 14 }}>
         <View
           style={{
             width: art, height: art, borderRadius: art / 3,

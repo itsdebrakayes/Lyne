@@ -12,7 +12,7 @@
  * find out who is in court today.
  */
 import React, { useState } from 'react';
-import { ActivityIndicator, KeyboardAvoidingView, Platform, ScrollView, Text, TouchableOpacity, View } from 'react-native';
+import { ActivityIndicator, KeyboardAvoidingView, Platform, Text, TouchableOpacity, View } from 'react-native';
 import { RouteProp, useNavigation, useRoute } from '@react-navigation/native';
 import { useQueryClient } from '@tanstack/react-query';
 import api from '../../lib/apiClient';
@@ -23,6 +23,7 @@ import Icon from '../../components/Icon';
 import { Press } from '../../components/Press';
 import { Field, Problem, c } from './SessionScreen';
 import { RootStackParamList } from '../../navigation/AppNavigator';
+import ScreenScroll from '../../components/ScreenScroll';
 
 type Params = RouteProp<RootStackParamList, 'CourtCheckIn'>;
 
@@ -58,8 +59,8 @@ export default function CourtCheckInScreen() {
 
   return (
     <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={{ flex: 1, backgroundColor: colors.bg }}>
-      <ScrollView contentContainerStyle={{ paddingHorizontal: sp.screen, paddingTop: topPad, paddingBottom: 48 }}
-        keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
+      <ScreenScroll over="nothing" contentContainerStyle={{ paddingHorizontal: sp.screen, paddingTop: topPad }}
+        keyboardShouldPersistTaps="handled">
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, marginBottom: sp.l }}>
           <TouchableOpacity onPress={() => navigation.goBack()} accessibilityRole="button" accessibilityLabel="Back"
             style={{ width: 40, height: 40, borderRadius: 20, backgroundColor: colors.surface, alignItems: 'center', justifyContent: 'center', ...shadow.card }}>
@@ -104,7 +105,7 @@ export default function CourtCheckInScreen() {
             Check in only once you are in the building, or online for a video hearing. Your number is called, never your name.
           </Text>
         </View>
-      </ScrollView>
+      </ScreenScroll>
     </KeyboardAvoidingView>
   );
 }

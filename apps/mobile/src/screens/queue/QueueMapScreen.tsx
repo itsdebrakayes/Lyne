@@ -18,7 +18,7 @@
  * feeding all of them — and the dark card's numbers now match the drawing.
  */
 import React, { useMemo } from 'react';
-import { RefreshControl, ScrollView, Text, TouchableOpacity, View } from 'react-native';
+import { RefreshControl, Text, TouchableOpacity, View } from 'react-native';
 import { RouteProp, useNavigation, useRoute } from '@react-navigation/native';
 import { useQuery } from '@tanstack/react-query';
 import Svg, { Circle, Path, Polyline } from 'react-native-svg';
@@ -34,6 +34,7 @@ import { SkeletonCard } from '../../components/Feedback';
 import Icon from '../../components/Icon';
 import EmptyState from '../../components/EmptyState';
 import { usePlaceWords } from '../../lib/placeWords';
+import ScreenScroll, { useFooterRoom } from '../../components/ScreenScroll';
 
 type Params = RouteProp<RootStackParamList, 'QueueMap'>;
 
@@ -104,6 +105,7 @@ export default function QueueMapScreen() {
   const barColumn = useContentColumnInner();
   const topPad = useTopPad(14);
   const lift = useNavBarLift();
+  const footer = useFooterRoom();
   const navigation = useNavigation<any>();
   const route = useRoute<Params>();
   const { businessId, branchId, serviceId, serviceName } = route.params;
@@ -149,7 +151,7 @@ export default function QueueMapScreen() {
 
   return (
     <View style={{ flex: 1, backgroundColor: colors.bg }}>
-      <ScrollView contentContainerStyle={{ paddingHorizontal: 20, paddingTop: topPad, paddingBottom: 150 + lift, ...column }} showsVerticalScrollIndicator={false}
+      <ScreenScroll over={footer.height} contentContainerStyle={{ paddingHorizontal: 20, paddingTop: topPad, ...column }}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={colors.accent} />}>
 
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingTop: 6, paddingBottom: 18 }}>
@@ -285,11 +287,11 @@ export default function QueueMapScreen() {
             </View>
           </>
         )}
-      </ScrollView>
+      </ScreenScroll>
 
       {/* The action, pinned — the same bar as the chooser and the agency
           screen, so three screens in a row do not each invent a way forward. */}
-      <View style={{
+      <View onLayout={footer.onLayout} style={{
         position: 'absolute', left: 0, right: 0, bottom: 0,
         paddingHorizontal: 20, paddingTop: 12, paddingBottom: 30 + lift,
         backgroundColor: colors.bg, borderTopWidth: 1, borderTopColor: colors.border,

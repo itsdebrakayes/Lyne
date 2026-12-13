@@ -42,6 +42,37 @@ const dateOnly = ['', 'ChainExpression > ', "CallExpression[callee.name='String'
   message: DATE_ONLY_FIX,
 }));
 
+/* 9 Dec 2026: React Native reads a transformOrigin string with /\d+(%|px)/, whole
+   numbers only, so "35.45%" became "45454545454545%" and the kiosk's hand left the
+   screen. */
+const ORIGIN_FIX =
+  'React Native reads a transformOrigin string as keywords and whole-number % or px only: "37.5%" is read as "5%", ' +
+  'and a computed string can send the view off screen. Give the point in numbers instead: transformOrigin: [x, y, 0], in points.';
+const originAsNumbers = [
+  { selector: "Property[key.name='transformOrigin'][value.type=/^(TemplateLiteral|Identifier|BinaryExpression|CallExpression|ConditionalExpression)$/]", message: ORIGIN_FIX },
+  { selector: "Property[key.name='transformOrigin'][value.type='Literal'][value.value=/\\d\\.\\d/]", message: ORIGIN_FIX },
+];
+
+/* 9 Dec 2026: every phone screen guessed its own bottom padding (40, 56, 140, 150,
+   190), so screens with nothing over them ended in a band of empty canvas, and short
+   screens stopped halfway down. The owner had to find and fix them one by one. */
+const END_FIX =
+  'A phone screen does not pad the end of its own scroll. Use <ScreenScroll over=...> from components/ScreenScroll.tsx: ' +
+  'over="tabBar" on a tab screen, over="nothing" on a pushed screen, over={footer.height} with useFooterRoom() under a pinned bar. ' +
+  'It ends the content at what really floats over it (Android buttons included) and stretches short content to the screen; ' +
+  'give the part that should take the spare height flexGrow: 1.';
+const screenEnds = [
+  { selector: "JSXOpeningElement[name.name=/^(ScrollView|ScreenScroll|FlatList|SectionList)$/]:not(:has(JSXAttribute[name.name='horizontal'])) > JSXAttribute[name.name='contentContainerStyle'] Property[key.name=/^(paddingBottom|paddingVertical|padding)$/]", message: END_FIX },
+  { selector: "Identifier[name='TAB_BAR_CLEARANCE']", message: END_FIX },
+];
+
+const RAIL_FIX =
+  'A row that scrolls sideways is <Rail> from components/Rail.tsx, not <ScrollView horizontal>. React Native gives every ' +
+  'ScrollView flexGrow 1, so inside a screen that stretches to the phone a sideways row takes the spare height and opens a gap under it.';
+const railOnly = [
+  { selector: "JSXOpeningElement[name.name='ScrollView']:has(JSXAttribute[name.name='horizontal'])", message: RAIL_FIX },
+];
+
 export default tseslint.config(
   { ignores: ['**/node_modules/**', '**/dist/**', '**/build/**', '**/.test-build/**', '**/ios/**', '**/android/**'] },
 
@@ -69,6 +100,16 @@ export default tseslint.config(
     files: ['apps/admin-desktop/src/**/*.{ts,tsx}', 'apps/mobile/src/**/*.{ts,tsx}'],
     ignores: ['apps/*/src/lib/timing.ts'],
     rules: { ...timerBan, 'no-restricted-syntax': ['error', shortDelay, ...dateOnly] },
+  },
+  {
+    files: ['apps/mobile/src/**/*.{ts,tsx}'],
+    ignores: ['apps/*/src/lib/timing.ts', 'apps/mobile/src/components/Rail.tsx'],
+    rules: { 'no-restricted-syntax': ['error', shortDelay, ...dateOnly, ...originAsNumbers, ...railOnly] },
+  },
+  {
+    files: ['apps/mobile/src/screens/**/*.tsx'],
+    ignores: ['apps/mobile/src/screens/kiosk/**'],
+    rules: { 'no-restricted-syntax': ['error', shortDelay, ...dateOnly, ...originAsNumbers, ...railOnly, ...screenEnds] },
   },
 
   /* Admin desktop: the window (src/) and the Electron main process (electron/) are two
