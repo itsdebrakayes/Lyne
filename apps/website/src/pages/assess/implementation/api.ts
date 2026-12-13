@@ -160,9 +160,25 @@ export type PartSummary = { points: number; max: number; passed: number; total: 
 
 export type SimulatorUse = { runs: number; internetDrops: number; internetRestores: number; restarts: number; serviceActions: number; firstUseSeconds: number | null };
 
+/** A reviewer's grant of one more attempt, seen from the attempt it follows. */
+export type ImplRetake = {
+  grantedBy: string;
+  grantedAt: string;
+  reason: string;
+  status: 'not started' | 'in progress' | 'submitted';
+  startedAt: string | null;
+  submissionId: string | null;
+  receiptCode: string | null;
+  inviteDisabled: boolean;
+};
+
 export type ImplSubmissionSummary = {
   id: string;
   candidateLabel: string;
+  attempt: number;
+  retake: ImplRetake | null;
+  retakeOf: { submissionId: string; receiptCode: string } | null;
+  canGrantRetake: boolean;
   receiptCode: string;
   submittedAt: string;
   assessmentVersion: string;
@@ -186,7 +202,7 @@ export type ImplOverview = {
   areas: Record<AreaKey, { title: string; max: number; from: string }>;
   submissions: ImplSubmissionSummary[];
   invites: Invite[];
-  inProgress: { id: string; candidateLabel: string; isTest: boolean; startedAt: string; lastSeenAt: string | null; draftSavedAt: string | null; runs: number; sims: number }[];
+  inProgress: { id: string; candidateLabel: string; isTest: boolean; attempt: number; startedAt: string; lastSeenAt: string | null; draftSavedAt: string | null; runs: number; sims: number }[];
 };
 
 export type ScoredCheck = { id: string; title: string; passed: boolean; earned: number; weight: number; points: number };

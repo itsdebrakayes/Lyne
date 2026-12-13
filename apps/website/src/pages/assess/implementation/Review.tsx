@@ -10,7 +10,7 @@
 import * as React from 'react';
 import {
   AlertTriangle, ArrowLeft, BookOpen, CheckCircle2, ChevronDown, Clock, History, ListChecks, LogOut, Mail, RadioTower, RefreshCw,
-  Scale, Search, ShieldAlert, SlidersHorizontal, Sparkles, Users, XCircle,
+  RotateCcw, Scale, Search, ShieldAlert, SlidersHorizontal, Sparkles, Users, XCircle,
 } from 'lucide-react';
 import { minutes, when } from '../api';
 import { DkWordmark, Modal, Pill, Spinner } from '../Brand';
@@ -154,7 +154,7 @@ function Dashboard({ me, call, onSignOut }: { me: Me; call: Call; onSignOut: () 
         {!overview ? (
           <div className="grid place-items-center py-24 text-[color:var(--dk-text-2)]"><Spinner className="h-6 w-6" /></div>
         ) : selected ? (
-          <SubmissionView id={selected} call={call} onBack={() => open(null)} onChanged={load} />
+          <SubmissionView key={selected} id={selected} call={call} onBack={() => open(null)} onOpen={open} onChanged={load} />
         ) : tab === 'candidates' ? (
           <CandidatesView overview={overview} onOpen={open} />
         ) : tab === 'invites' ? (
@@ -171,7 +171,7 @@ function Dashboard({ me, call, onSignOut }: { me: Me; call: Call; onSignOut: () 
           <AuditView
             call={call}
             labels={Object.fromEntries(overview.submissions.map((s) => [s.id, s.candidateLabel]))}
-            note="Append-only: every grade, area adjustment, exclusion and invitation change for this assessment, newest first."
+            note="Append-only: every grade, area adjustment, exclusion, retake grant and invitation change for this assessment, newest first."
           />
         )}
       </main>
@@ -185,6 +185,13 @@ function StatusPill({ s }: { s: ImplSubmissionSummary }) {
   if (s.excluded) return <Pill tone="neutral">Excluded</Pill>;
   if (s.total === null) return <Pill tone="warn">Written review pending</Pill>;
   return <Pill tone="pass">Scored</Pill>;
+}
+
+/** Shown only where a retake exists, so a candidate with one attempt reads as before. */
+function AttemptPill({ s, className = '' }: { s: Pick<ImplSubmissionSummary, 'attempt' | 'retake'>; className?: string }) {
+  if (s.attempt === 2) return <Pill tone="dusk" className={className}>Attempt 2 · retake</Pill>;
+  if (s.retake) return <Pill tone="neutral" className={className}>Attempt 1 · retake {s.retake.status}</Pill>;
+  return null;
 }
 
 function AreaCell({ a }: { a: ImplSubmissionSummary['areas'][AreaKey] }) {
@@ -256,6 +263,7 @@ function CandidatesView({ overview, onOpen }: { overview: ImplOverview; onOpen: 
                       <span className="font-code whitespace-nowrap">{s.receiptCode}</span>
                       <span className="whitespace-nowrap">{when(s.submittedAt)}</span>
                       {s.isTest ? <Pill tone="violet" className="!py-0 !text-[10.5px]">test</Pill> : null}
+                      <AttemptPill s={s} className="!py-0 !text-[10.5px]" />
                     </div>
                   </button>
                 </td>
@@ -300,7 +308,10 @@ function CandidatesView({ overview, onOpen }: { overview: ImplOverview; onOpen: 
               <tbody>
                 {overview.inProgress.map((p) => (
                   <tr key={p.id} className="border-t border-white/[0.05]">
-                    <td className="py-2 pr-3 text-white">{p.candidateLabel} {p.isTest ? <Pill tone="violet" className="!py-0 !text-[10.5px]">test</Pill> : null}</td>
+                    <td className="py-2 pr-3 text-white">
+                      {p.candidateLabel} {p.isTest ? <Pill tone="violet" className="!py-0 !text-[10.5px]">test</Pill> : null}{' '}
+                      {p.attempt === 2 ? <Pill tone="dusk" className="!py-0 !text-[10.5px]">Attempt 2 · retake</Pill> : null}
+                    </td>
                     <td className="py-2 pr-3 text-[color:var(--dk-text-2)]">{when(p.startedAt)}</td>
                     <td className="py-2 pr-3 text-[color:var(--dk-text-2)]">{when(p.lastSeenAt)}</td>
                     <td className="py-2 pr-3 text-[color:var(--dk-text-2)]">{when(p.draftSavedAt)}</td>
@@ -319,10 +330,11 @@ function CandidatesView({ overview, onOpen }: { overview: ImplOverview; onOpen: 
 
 /* ───────────────────────── submission detail ───────────────────────── */
 
-function SubmissionView({ id, call, onBack, onChanged }: { id: string; call: Call; onBack: () => void; onChanged: () => void }) {
+function SubmissionView({ id, call, onBack, onOpen, onChanged }: { id: string; call: Call; onBack: () => void; onOpen: (id: string) => void; onChanged: () => void }) {
   const [d, setD] = React.useState<ImplSubmissionDetail | null>(null);
   const [error, setError] = React.useState<string | null>(null);
   const [metaOpen, setMetaOpen] = React.useState(false);
+  const [retakeOpen, setRetakeOpen] = React.useState(false);
   const [queued, setQueued] = React.useState(false);
 
   const load = React.useCallback(async () => {
@@ -368,6 +380,7 @@ function SubmissionView({ id, call, onBack, onChanged }: { id: string; call: Cal
             <h1 className="font-display text-2xl font-semibold text-white">{d.candidateLabel}</h1>
             <StatusPill s={d} />
             {d.isTest ? <Pill tone="violet">test session</Pill> : null}
+            <AttemptPill s={d} />
           </div>
           <p className="mt-1 text-[13px] text-[color:var(--dk-text-3)]">
             Receipt <span className="font-code text-[color:var(--dk-text-2)]">{d.receiptCode}</span> · submitted {when(d.submittedAt)} · {minutes(d.elapsedSeconds)} elapsed · {d.assessmentVersion} · {d.rubricVersion}
@@ -375,6 +388,11 @@ function SubmissionView({ id, call, onBack, onChanged }: { id: string; call: Cal
           {d.excluded && d.exclusionReason ? <p className="mt-1 text-[13px] text-[color:var(--dk-text-2)]">Excluded: {d.exclusionReason}</p> : null}
         </div>
         <div className="ml-auto flex flex-wrap gap-2">
+          {d.canGrantRetake ? (
+            <button className="dkt-btn dkt-btn-quiet" onClick={() => setRetakeOpen(true)}>
+              <RotateCcw className="h-4 w-4" aria-hidden="true" /> Grant one retake
+            </button>
+          ) : null}
           <button className="dkt-btn dkt-btn-quiet" onClick={regrade} disabled={queued}>
             {queued ? <Spinner /> : <Sparkles className="h-4 w-4" aria-hidden="true" />} Retry automatic grading
           </button>
@@ -384,6 +402,8 @@ function SubmissionView({ id, call, onBack, onChanged }: { id: string; call: Cal
         </div>
       </div>
       {error ? <p className="text-[13px] text-[color:var(--dk-fail)]" role="alert">{error}</p> : null}
+
+      <RetakeCard d={d} onOpen={onOpen} />
 
       <AreaCard d={d} call={call} onSaved={applied} />
 
@@ -398,7 +418,88 @@ function SubmissionView({ id, call, onBack, onChanged }: { id: string; call: Cal
       <AuditTrail entries={d.audit} />
 
       <MetaDialog open={metaOpen} onOpenChange={setMetaOpen} d={d} call={call} onSaved={applied} />
+      <GrantRetakeDialog open={retakeOpen} onOpenChange={setRetakeOpen} d={d} call={call} onSaved={applied} />
     </div>
+  );
+}
+
+/** Where this attempt stands against the other one, with a way across. */
+function RetakeCard({ d, onOpen }: { d: ImplSubmissionDetail; onOpen: (id: string) => void }) {
+  if (d.retakeOf) {
+    const first = d.retakeOf;
+    return (
+      <Section title="Attempt 2 · retake" icon={<RotateCcw className="h-4 w-4" />}>
+        <p className="text-[13.5px] text-[color:var(--dk-text-2)]">
+          The candidate’s second attempt, granted after receipt <span className="font-code">{first.receiptCode}</span>. It has its own start time, autosave, check runs, grade and receipt. Attempt 1 is unchanged.
+        </p>
+        <button className="dkt-btn dkt-btn-quiet mt-3" onClick={() => onOpen(first.submissionId)}>Open attempt 1 · {first.receiptCode}</button>
+      </Section>
+    );
+  }
+  if (!d.retake) return null;
+  const r = d.retake;
+  const second = r.submissionId;
+  return (
+    <Section title="Retake granted" icon={<RotateCcw className="h-4 w-4" />}>
+      <dl className="grid gap-x-6 gap-y-2 text-[13.5px] sm:grid-cols-[max-content_1fr]">
+        <dt className="text-[color:var(--dk-text-3)]">Granted</dt>
+        <dd className="text-[color:var(--dk-text-2)]">{when(r.grantedAt)} by {r.grantedBy}</dd>
+        <dt className="text-[color:var(--dk-text-3)]">Reason</dt>
+        <dd className="text-[color:var(--dk-text-2)] whitespace-pre-wrap">{r.reason}</dd>
+        <dt className="text-[color:var(--dk-text-3)]">Attempt 2</dt>
+        <dd className="text-[color:var(--dk-text-2)]">
+          {r.status === 'submitted' ? `Submitted · receipt ${r.receiptCode}` : r.status === 'in progress' ? `In progress since ${when(r.startedAt)}` : `Not started. It opens when ${d.candidateLabel} next signs in with the same name and email.`}
+        </dd>
+      </dl>
+      {r.inviteDisabled ? (
+        <p className="mt-3 flex items-center gap-2 text-[13px] text-[color:var(--dk-warn)]" role="status">
+          <AlertTriangle className="h-4 w-4" aria-hidden="true" /> Sign-in is turned off for this invitation. Turn it on under Invitations before the candidate tries.
+        </p>
+      ) : null}
+      {second ? <button className="dkt-btn dkt-btn-quiet mt-3" onClick={() => onOpen(second)}>Open attempt 2 · {r.receiptCode}</button> : null}
+      <p className="mt-3 text-[12px] text-[color:var(--dk-text-3)]">This attempt, its grade and its receipt stay exactly as they are. Nothing is sent to the candidate.</p>
+    </Section>
+  );
+}
+
+function GrantRetakeDialog({ open, onOpenChange, d, call, onSaved }: { open: boolean; onOpenChange: (v: boolean) => void; d: ImplSubmissionDetail; call: Call; onSaved: (d: ImplSubmissionDetail) => void }) {
+  const [reason, setReason] = React.useState('');
+  const [busy, setBusy] = React.useState(false);
+  const [error, setError] = React.useState<string | null>(null);
+  React.useEffect(() => {
+    if (open) { setReason(''); setError(null); }
+  }, [open]);
+  const ready = reason.trim().length >= 10;
+  const grant = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      onSaved(await call<ImplSubmissionDetail>('POST', `/review/submissions/${d.id}/retake`, { reason }));
+      onOpenChange(false);
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Modal open={open} onOpenChange={(v) => { if (!busy) onOpenChange(v); }} title={`Grant ${d.candidateLabel} one retake`} description="A candidate gets one retake, and it cannot be taken back once granted.">
+      <ul className="list-disc space-y-1.5 pl-5 text-[13.5px] text-[color:var(--dk-text-2)]">
+        <li>Their next sign-in at /assess/implementation, with the same name and email, opens attempt 2: fresh starter files, blank notes, and a new timer from when they press Begin.</li>
+        <li>This attempt ({d.receiptCode}) stays as it is: code, written answers, grade, receipt and audit history.</li>
+        <li>Nothing is sent to the candidate. Tell them yourself.</li>
+      </ul>
+      <label className="mt-4 block text-[12.5px] text-[color:var(--dk-text-2)]" htmlFor="retake-reason">Why? Kept on the record beside both attempts.</label>
+      <textarea id="retake-reason" className="dkt-input mt-1 min-h-[96px]" value={reason} onChange={(e) => setReason(e.target.value)} maxLength={1000} />
+      {!ready ? <p className="mt-1 text-[12px] text-[color:var(--dk-text-3)]">At least 10 characters.</p> : null}
+      {error ? <p className="mt-3 text-[13px] text-[color:var(--dk-fail)]" role="alert">{error}</p> : null}
+      <div className="mt-5 flex justify-end gap-2">
+        <button className="dkt-btn dkt-btn-quiet" onClick={() => onOpenChange(false)} disabled={busy}>Cancel</button>
+        <button className="dkt-btn dkt-btn-primary" onClick={grant} disabled={!ready || busy}>
+          {busy ? <Spinner /> : <RotateCcw className="h-4 w-4" aria-hidden="true" />} Grant retake
+        </button>
+      </div>
+    </Modal>
   );
 }
 
