@@ -40,7 +40,7 @@ const ORIGIN = API_URL.replace(/\/api\/?$/, '');
 const linkOf = (s: Screen) => `${ORIGIN}${s.path}`;
 const embedOf = (s: Screen) => `<iframe src="${linkOf(s)}" style="width:100%;height:100%;border:0" allow="autoplay"></iframe>`;
 
-function lastSeen(iso: string | null) {
+export function lastSeen(iso: string | null) {
   if (!iso) return 'Not opened yet';
   const minutes = Math.round((Date.now() - new Date(iso).getTime()) / 60000);
   if (minutes < 3) return 'On now';

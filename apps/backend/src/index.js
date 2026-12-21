@@ -25,6 +25,9 @@ const {
   publicQueueLimiter,
   displayLimiter,
   displayProbeLimiter,
+  stationPairLimiter,
+  stationCollectLimiter,
+  stationMeLimiter,
   sessionLookupLimiter,
   listFeedLimiter,
   paymentLimiter,
@@ -190,6 +193,14 @@ app.use('/display',     displayProbeLimiter, display.pages);
 app.get('/api/display/:token', displayProbeLimiter, displayLimiter);
 app.use('/api/display', display.feed);
 
+/* Lyne Station devices before they are paired, and asking what to show once
+   they are (routes/stations.js). Their own limits, like the screens above. */
+const stations = require('./routes/stations');
+app.post('/api/stations/pair',         stationPairLimiter);
+app.post('/api/stations/pair/collect', stationCollectLimiter);
+app.get('/api/stations/me',            stationMeLimiter);
+app.use('/api/stations',               stations.device);
+
 // Global rate limiter
 app.use(generalLimiter);
 
@@ -267,6 +278,7 @@ app.use('/api/audit',          require('./routes/audit'));
 /* An executive's full copy of their own organisation's records (CSV in a zip). */
 app.use('/api/export',         require('./routes/orgExport'));
 app.use('/api/displays',       display.manage);
+app.use('/api/stations',       stations.manage);
 
 // Staff invite — invite-code-based staff onboarding (no self-registration)
 app.use('/api/staff-invite',   require('./routes/staff-invite'));
@@ -328,7 +340,16 @@ require('./lib/fieldCrypto').assertReady();
 const PORT = process.env.PORT || 4000;
 app.listen(PORT, () => {
   console.log(`LYNE backend running on port ${PORT} [${process.env.NODE_ENV || 'development'}]`);
+  /* With several workers (src/cluster.js) the primary names the one that runs
+     the timed jobs; a single process runs them itself. */
+  if (require('cluster').isWorker) {
+    process.once('message', (m) => { if (m === 'lyne:run-jobs') startJobs(); });
+  } else {
+    startJobs();
+  }
+});
 
+function startJobs() {
   // Analytics summaries refresh EVERY 2 HOURS. The dashboards tell users
   // "numbers recalculate automatically every 2 hours", so this must actually be
   // true — it previously ran once daily at 01:00, making that claim false.
@@ -532,4 +553,4 @@ app.listen(PORT, () => {
     `[Retention] ${process.env.RETENTION_ENABLED === 'true' ? 'ENFORCING' : 'Dry run'}; `
     + `next sweep at 03:00 (in ${Math.round(msUntilThree / 60000)} minutes).`
   );
-});
+}

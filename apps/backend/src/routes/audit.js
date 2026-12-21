@@ -16,6 +16,15 @@ const pool   = require('../db/pool');
 const { requireAuth } = require('../middleware/auth');
 const { requireStaffRole, isPlatformAdmin } = require('../middleware/tenantAccess');
 
+/* A Lyne Station kiosk's actions are logged as the device (migration 064). */
+async function nameStations(rows) {
+  const ids = [...new Set(rows.filter((r) => r.actor_type === 'station' && r.actor_id).map((r) => r.actor_id))];
+  if (!ids.length) return;
+  const [names] = await pool.query('SELECT id, name FROM stations WHERE id IN (?)', [ids]);
+  const byId = new Map(names.map((n) => [n.id, n.name]));
+  for (const r of rows) if (r.actor_type === 'station') r.actor_name = byId.get(r.actor_id) || 'Kiosk';
+}
+
 // GET /api/audit
 router.get('/', requireAuth, requireStaffRole('manager', 'executive', 'platform_admin'), async (req, res) => {
   try {
@@ -81,6 +90,7 @@ router.get('/', requireAuth, requireStaffRole('manager', 'executive', 'platform_
       `SELECT COUNT(*) AS total FROM audit_logs al ${where}`,
       params
     );
+    await nameStations(rows);
 
     res.json({
       data:       rows,
@@ -109,6 +119,7 @@ router.get('/:id', requireAuth, requireStaffRole('manager', 'executive', 'platfo
       [req.params.id, isPlatformAdmin(req), req.dbStaff.business_id]
     );
     if (!rows.length) return res.status(404).json({ error: 'Audit log entry not found.' });
+    await nameStations(rows);
     res.json(rows[0]);
   } catch (err) {
     console.error(err);

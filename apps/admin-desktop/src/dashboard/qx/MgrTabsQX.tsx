@@ -22,13 +22,14 @@
 import { TargetHistory } from './TargetHistory';
 import { ClosuresPanel } from '../../components/dashboard/ClosuresPanel';
 import { LobbyScreensPanel } from '../../components/dashboard/LobbyScreensPanel';
+import { StationsPanel } from '../../components/dashboard/StationsPanel';
 import { BranchTwoFactorPanel, MicrosoftAccountPanel } from '../../components/dashboard/TwoFactorPanel';
 import { SettingsMenu } from '../../components/dashboard/SettingsMenu';
 import { createContext, useContext, useMemo, useState } from 'react';
 import { deskIsLine, useSectorTerms, lower, type SectorTerms } from '@/hooks/useSectorTerms';
 import {
   AlertTriangle, ArrowRight, Bell, Building2, CalendarOff, Check, CheckCircle2, ChevronDown, Clock, Coffee, Download,
-  FileText, Headphones, KeyRound, Mail, MessageSquare, MonitorPlay, Plus, ShieldCheck, TrendingUp, UserX, Users, Waypoints, Zap, PlayCircle,
+  FileText, Headphones, KeyRound, Mail, MessageSquare, MonitorPlay, MonitorSmartphone, Plus, ShieldCheck, TrendingUp, UserX, Users, Waypoints, Zap, PlayCircle,
 } from 'lucide-react';
 import {
   Card, Stat, Chart, Table, Row, InlineSearch, IconBtn, Status, Focus, Note, Heatmap,
@@ -915,6 +916,7 @@ export function MgrSettingsTab() {
         { key: 'floor', group: `This ${place}`, label: 'On The Floor', icon: Users, find: 'overflow line helper text sms kiosk printer', body: floor },
         { key: 'closures', group: `This ${place}`, label: 'Closures And Outages', icon: CalendarOff, find: 'holiday close outage day off', body: <ClosuresPanel span={12} /> },
         { key: 'screens', group: `This ${place}`, label: 'Lobby Screens', icon: MonitorPlay, find: 'tv now serving signage display kiosk', body: <LobbyScreensPanel span={12} services={d.services.map((sv) => ({ id: sv.id, name: sv.name }))} /> },
+        { key: 'stations', group: `This ${place}`, label: 'Kiosks And Screens', icon: MonitorSmartphone, find: 'kiosk tv pair code lyne station device computer unpair', body: <StationsPanel span={12} /> },
         { key: 'twofactor', group: 'Security', label: 'Two-Factor Sign-In', icon: ShieldCheck, find: '2fa authenticator code password', body: <BranchTwoFactorPanel span={12} /> },
         { key: 'microsoft', group: 'Security', label: 'Microsoft Account', icon: KeyRound, find: 'sign in single sign-on sso outlook', body: <MicrosoftAccountPanel span={12} /> },
         { key: 'alerts', group: 'You', label: 'Alerts To Me', icon: Bell, find: 'notifications idle over target', body: alerts },

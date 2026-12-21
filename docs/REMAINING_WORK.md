@@ -62,6 +62,8 @@ See `docs/security/DATA_SECURITY_OVERVIEW.md` §8 for detail.
 | Windows code-signing certificate | Organisation validation is slow; start early (`docs/launch/desktop-signing.md`) |
 | SMS sender registration | Approval lead time (`docs/LAUNCH_PROCUREMENT.md`) |
 | One kiosk device to prove the print path | `docs/KIOSK_HARDWARE.md` |
+| Lyne Station on a real Windows PC | The installer builds on a Mac and has not been run on Windows: install, start at sign-in, the five-minute watchdog task, touch, sound. Needs migration 064 and a deploy first (`docs/STATION_INSTALL.md`) |
+| Lyne Station: automatic updates; Android kiosks and TV boxes | Updating means running the new installer on each device. Android is the owner's decision |
 | Mobile views for managers and executives | Needs design references |
 | Chart legend toggles, multi-select on lists, report cover page | Waiting on reference images |
 

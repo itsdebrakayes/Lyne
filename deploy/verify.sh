@@ -105,6 +105,21 @@ else
   hmm "API_DOMAIN is not set — skipping the TLS checks"
 fi
 
+head_ "Kiosk"
+if [ -n "${ADMIN_DOMAIN:-}" ] && [ -n "${API_DOMAIN:-}" ]; then
+  kiosk_page="$(curl -fsS --max-time 15 "https://${ADMIN_DOMAIN}/kiosk/" 2>/dev/null)"
+  kiosk_js="$(printf '%s' "$kiosk_page" | grep -oE '/kiosk/_expo/static/js/web/[^"]+\.js' | head -n 1)"
+  if [ -z "$kiosk_js" ]; then
+    no "https://${ADMIN_DOMAIN}/kiosk/ is not the kiosk build — every Lyne Station kiosk shows Reconnecting (deploy.sh build_kiosk)"
+  elif [ "$(curl -fsS --max-time 30 "https://${ADMIN_DOMAIN}${kiosk_js}" 2>/dev/null | grep -cF "https://${API_DOMAIN}/api")" -gt 0 ]; then
+    ok "the kiosk at https://${ADMIN_DOMAIN}/kiosk/ is built for https://${API_DOMAIN}/api"
+  else
+    no "the kiosk build does not point at https://${API_DOMAIN}/api — rebuild it (deploy.sh build_kiosk, which clears Metro's cache)"
+  fi
+else
+  hmm "ADMIN_DOMAIN or API_DOMAIN is not set — skipping the kiosk check"
+fi
+
 head_ "Database"
 if [ -f secrets/mysql-ca.crt ] && [ -n "${MYSQL_HOST:-}" ]; then
   ok "the CA certificate is present"

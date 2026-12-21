@@ -4,18 +4,33 @@
  * Applies per-endpoint rate limits to prevent abuse of public-facing
  * and sensitive endpoints. Uses express-rate-limit.
  *
- * Limits applied:
- *   - Login/signup:        10 requests per 15 minutes per IP
- *   - Queue join:          20 requests per 15 minutes per IP
- *   - OCR scan/upload:     5 requests per 15 minutes per IP
- *   - Public queue status: 60 requests per minute per IP
- *   - General API:         200 requests per 15 minutes per IP
+ * Limits applied ("per person" falls back to the address for nobody signed in):
+ *   - General API:         1000 requests per 15 minutes per person or paired device
+ *   - Queue join:          20 per 15 minutes per person
+ *   - OCR scan/upload:     5 per 15 minutes per person
+ *   - Public queue status: 60 per minute per address
+ *   - Lobby screens:       40 per minute per screen link
  */
+const cluster = require('cluster');
 const rateLimit = require('express-rate-limit');
+const { ClusterMemoryStoreWorker } = require('@express-rate-limit/cluster-memory-store');
+const { callerKey } = require('./auth');
+
+/* Every limit here goes through this, so it counts once across all the API's
+   workers (src/cluster.js keeps the shared counts in the primary process). A
+   limiter with the library's own store would count per worker, and the day a
+   second worker started its limit would silently double. One process alone
+   keeps the library's in-memory store. */
+function limiter(name, options) {
+  if (!cluster.isWorker) return rateLimit(options);
+  /* Each shared store listens on the worker's channel to the primary: one listener per limiter, on purpose. */
+  cluster.worker.setMaxListeners(cluster.worker.getMaxListeners() + 1);
+  return rateLimit({ ...options, store: new ClusterMemoryStoreWorker({ prefix: name }) });
+}
 
 /* SCALING — see docs/SCALING.md §2 before changing any of this.
  *
- * Two known limitations, both deliberate, both fine at one API process:
+ * Two known limitations, both deliberate, both fine on one machine:
  *
  *   1. These are FIXED WINDOW counters, so a caller can spend a full window in
  *      its last second and a fresh one immediately after. A TOKEN BUCKET
@@ -23,11 +38,10 @@ const rateLimit = require('express-rate-limit');
  *      limit guards real money — paymentLimiter first, where the boundary turns
  *      ten card attempts an hour into twenty.
  *
- *   2. The store is IN MEMORY, so the counts live in one process. The day a
- *      SECOND API instance starts, every limit here silently doubles and stops
- *      meaning what it says. That is a hard trigger, not a judgement call:
- *      move to a shared store (rate-limit-redis) in the same change that adds
- *      the second instance.
+ *   2. The counts are held in memory on ONE machine: shared by that machine's
+ *      API workers (limiter() below), but not by a second machine. The day a
+ *      second droplet serves the API, every limit here doubles; move to a
+ *      store both can reach (rate-limit-redis) in the same change.
  */
 
 /**
@@ -57,7 +71,7 @@ const rateLimit = require('express-rate-limit');
  * one person's budget for a specific action.
  */
 function actorOrIp(req) {
-  const actor = req.dbUser?.id || req.dbStaff?.id;
+  const actor = req.dbUser?.id || req.dbStaff?.id || (req.station ? `station:${req.station.id}` : null);
   /* `req.ip` is what this library uses by default, so the anonymous path here
      behaves exactly as it did before this key existed. */
   return actor ? `actor:${actor}` : `ip:${req.ip}`;
@@ -84,7 +98,7 @@ const AUTH_MAX = Number(process.env.AUTH_RATE_LIMIT_MAX) || 10;
    that we own — this is the shape it needs: a tight per-ADDRESS budget, because
    before sign-in there is no actor to key on and the address is all there is.
    That is also exactly why it was wrong on sync-user. */
-const authLimiter = rateLimit({
+const authLimiter = limiter('auth', {
   windowMs:         15 * 60 * 1000, // 15 minutes
   max:              AUTH_MAX,
   standardHeaders:  true,
@@ -106,7 +120,7 @@ const authLimiter = rateLimit({
    signed-in person rather than the address, because a branch wifi is one
    address for everybody in the building — the same reason the other
    authenticated limiters moved. */
-const profileSyncLimiter = rateLimit({
+const profileSyncLimiter = limiter('profile-sync', {
   windowMs:         15 * 60 * 1000,
   max:              60,
   keyGenerator:     actorOrIp,
@@ -116,7 +130,7 @@ const profileSyncLimiter = rateLimit({
 });
 
 // ── Queue join ────────────────────────────────────────────────
-const queueJoinLimiter = rateLimit({
+const queueJoinLimiter = limiter('queue-join', {
   keyGenerator:     actorOrIp,
   windowMs:         15 * 60 * 1000,
   max:              20,
@@ -126,7 +140,7 @@ const queueJoinLimiter = rateLimit({
 });
 
 // ── OCR scan / upload ─────────────────────────────────────────
-const ocrLimiter = rateLimit({
+const ocrLimiter = limiter('ocr', {
   keyGenerator:     actorOrIp,
   windowMs:         15 * 60 * 1000,
   max:              5,
@@ -136,7 +150,7 @@ const ocrLimiter = rateLimit({
 });
 
 // ── Public queue status ───────────────────────────────────────
-const publicQueueLimiter = rateLimit({
+const publicQueueLimiter = limiter('public-queue', {
   windowMs:         60 * 1000, // 1 minute
   max:              60,
   standardHeaders:  true,
@@ -150,7 +164,7 @@ const publicQueueLimiter = rateLimit({
 // limit would let a row of screens use up the address's budget and lock the
 // staff beside them out of the admin app. So a screen is counted on its own,
 // per link per address, and these routes are mounted before the general limit.
-const displayLimiter = rateLimit({
+const displayLimiter = limiter('display', {
   keyGenerator:     (req) => `display:${req.ip}:${String(req.params?.token || req.path).slice(0, 64)}`,
   windowMs:         60 * 1000,
   max:              40,
@@ -159,7 +173,7 @@ const displayLimiter = rateLimit({
   message: { error: 'This screen is asking too often.' },
 });
 // Guessing links: an address that asks for many DIFFERENT screens is not a screen.
-const displayProbeLimiter = rateLimit({
+const displayProbeLimiter = limiter('display-probe', {
   windowMs:         5 * 60 * 1000,
   max:              600,
   standardHeaders:  true,
@@ -181,7 +195,7 @@ const displayProbeLimiter = rateLimit({
 // A person subscribes once. Ten attempts an hour is already generous for
 // somebody genuinely fighting a declined card, and it takes card testing from
 // "free" to "pointless".
-const paymentLimiter = rateLimit({
+const paymentLimiter = limiter('payment', {
   keyGenerator:     actorOrIp,
   windowMs:        60 * 60 * 1000,
   max:             10,
@@ -190,12 +204,18 @@ const paymentLimiter = rateLimit({
   message: { error: 'Too many payment attempts. Please try again later.' },
 });
 
-/* Per address. A local demo stack sees every device (desk, kiosk, phone,
-   admin) as one address, so docker-compose.demo.yml raises it there. */
+/* Per signed-in person or paired device, and per address only for callers who
+   are neither. It was per address alone, and one phone watching its ticket asks
+   about 470 times in fifteen minutes, so three people on a courthouse wifi or
+   one carrier's NAT used up the whole address and everyone behind it was
+   refused (load test, 21 Dec 2026). The identity is proven before it is used
+   (identify() in middleware/auth.js checks the token's signature), so a caller
+   cannot choose their own bucket by sending a made-up header. */
 const GENERAL_MAX = Number(process.env.RATE_LIMIT_MAX) || 1000;
-const generalLimiter = rateLimit({
+const generalLimiter = limiter('general', {
   windowMs:         15 * 60 * 1000,
   max:              GENERAL_MAX,
+  keyGenerator:     async (req) => (await callerKey(req)) || `ip:${req.ip}`,
   standardHeaders:  true,
   legacyHeaders:    false,
   message: { error: 'Too many requests. Please try again later.' },
@@ -210,7 +230,7 @@ const generalLimiter = rateLimit({
 // 15 in 15 minutes is deliberately tight. The honest user checks once, maybe
 // mistypes twice, then registers. Nobody legitimately needs a sixteenth attempt,
 // and a court's own staff use the authenticated staff route, not this one.
-const sessionLookupLimiter = rateLimit({
+const sessionLookupLimiter = limiter('session-lookup', {
   windowMs:         15 * 60 * 1000,
   max:              15,
   standardHeaders:  true,
@@ -220,7 +240,7 @@ const sessionLookupLimiter = rateLimit({
 
 /* The court's list connector (migration 056). A registry sends a few files a
    day at most; anything more is somebody guessing at keys. */
-const listFeedLimiter = rateLimit({
+const listFeedLimiter = limiter('list-feed', {
   windowMs:         15 * 60 * 1000,
   max:              30,
   standardHeaders:  true,
@@ -228,8 +248,39 @@ const listFeedLimiter = rateLimit({
   message: { error: 'Too many lists sent. Wait 15 minutes, then send again.' },
 });
 
+/* Lyne Station (routes/stations.js). A new device asks for a code once per
+   15 minutes and then checks every few seconds whether a manager has entered
+   it; both are anonymous, so they count by address, generously, because a
+   building may set up many devices on one connection. A paired device checks
+   what it should show once a minute. */
+const stationPairLimiter = limiter('station-pair', {
+  windowMs:         15 * 60 * 1000,
+  max:              60,
+  standardHeaders:  true,
+  legacyHeaders:    false,
+  message: { error: 'Too many pairing codes from this connection. Wait 15 minutes.' },
+});
+const stationCollectLimiter = limiter('station-collect', {
+  windowMs:         60 * 1000,
+  max:              600,
+  standardHeaders:  true,
+  legacyHeaders:    false,
+  message: { error: 'Checking too often. The device will try again.' },
+});
+const stationMeLimiter = limiter('station-me', {
+  windowMs:         60 * 1000,
+  max:              30,
+  standardHeaders:  true,
+  legacyHeaders:    false,
+  keyGenerator:     async (req) => (await callerKey(req)) || `ip:${req.ip}`,
+  message: { error: 'Checking too often. The device will try again.' },
+});
+
 module.exports = {
   actorOrIp,
+  stationPairLimiter,
+  stationCollectLimiter,
+  stationMeLimiter,
   authLimiter,
   profileSyncLimiter,
   queueJoinLimiter,

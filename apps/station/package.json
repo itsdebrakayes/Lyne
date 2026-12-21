@@ -1,0 +1,70 @@
+{
+  "name": "lyne-station",
+  "productName": "Lyne Station",
+  "version": "1.0.0",
+  "description": "Turns a computer into a Lyne kiosk or lobby screen.",
+  "author": "DKS Technologies",
+  "private": true,
+  "main": "src/main.js",
+  "scripts": {
+    "start": "electron .",
+    "start:windowed": "LYNE_STATION_WINDOWED=1 electron .",
+    "test": "node --test test/",
+    "package:win": "WINDOWS_SIGNING=off electron-builder --win",
+    "package:win:signed": "electron-builder --win",
+    "package:mac": "CSC_IDENTITY_AUTO_DISCOVERY=false electron-builder --mac -c.mac.identity=null"
+  },
+  "devDependencies": {
+    "electron": "^40.10.2",
+    "electron-builder": "^26.15.3"
+  },
+  "build": {
+    "appId": "com.lyne.station",
+    "productName": "Lyne Station",
+    "copyright": "DKS Technologies",
+    "files": [
+      "src/**/*",
+      "package.json"
+    ],
+    "directories": {
+      "output": "release"
+    },
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "../admin-desktop/build/icon.ico",
+      "artifactName": "Lyne-Station-Setup-${version}.${ext}",
+      "signtoolOptions": {
+        "sign": "build/sign-windows.js"
+      }
+    },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "runAfterFinish": true,
+      "createDesktopShortcut": false,
+      "createStartMenuShortcut": true,
+      "installerIcon": "../admin-desktop/build/icon.ico",
+      "uninstallerIcon": "../admin-desktop/build/icon.ico",
+      "include": "build/installer.nsh"
+    },
+    "mac": {
+      "target": [
+        {
+          "target": "dmg",
+          "arch": [
+            "universal"
+          ]
+        }
+      ],
+      "icon": "../admin-desktop/build/icon.icns",
+      "category": "public.app-category.business"
+    }
+  }
+}

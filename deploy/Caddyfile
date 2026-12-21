@@ -80,9 +80,23 @@
 	@html path /index.html /
 	header @html Cache-Control "no-store"
 
+	# The kiosk Lyne Station loads (apps/mobile's web build, deploy.sh
+	# build_kiosk): a single-page app of its own under /kiosk/.
+	@kioskAssets path /kiosk/_expo/* /kiosk/assets/*
+	header @kioskAssets Cache-Control "public, max-age=31536000, immutable"
+	@kioskHtml path /kiosk /kiosk/ /kiosk/index.html
+	header @kioskHtml Cache-Control "no-store"
+	@kiosk path /kiosk /kiosk/*
+	handle @kiosk {
+		try_files {path} /kiosk/index.html
+		file_server
+	}
+
 	# Single-page app: unknown paths are routes, not 404s.
-	try_files {path} /index.html
-	file_server
+	handle {
+		try_files {path} /index.html
+		file_server
+	}
 
 	log {
 		output file /data/access-admin.log {

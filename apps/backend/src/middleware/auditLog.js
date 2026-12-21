@@ -33,8 +33,8 @@ function auditLog(action, resourceType, getResourceId, { anonymous = false } = {
     // Fire-and-forget — do not block the request
     setImmediate(async () => {
       try {
-        const actorId   = anonymous ? null : (req.dbStaff?.id || req.dbUser?.id || null);
-        const actorType = req.dbStaff ? 'staff' : (req.dbUser ? 'user' : 'anonymous');
+        const actorId   = anonymous ? null : (req.station?.id || req.dbStaff?.id || req.dbUser?.id || null);
+        const actorType = req.station ? 'station' : req.dbStaff ? 'staff' : (req.dbUser ? 'user' : 'anonymous');
         const businessId = req.dbStaff?.business_id || req.body?.business_id || req.query?.business_id || null;
         const resourceId = anonymous ? null : (getResourceId ? getResourceId(req) : (req.params.id || null));
         const ipAddress  = anonymous ? null : (req.ip || req.connection?.remoteAddress || null);

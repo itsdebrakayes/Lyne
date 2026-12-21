@@ -174,7 +174,7 @@ async function moveReviewerTicket(ticketId, newStatus, now) {
     await conn.beginTransaction();
     const [[row]] = await conn.query(
       `SELECT t.*, q.branch_id, q.service_id FROM queue_tickets t JOIN queues q ON q.id = t.queue_id
-        WHERE t.id = ? FOR UPDATE`, [ticketId]);
+        WHERE t.id = ? FOR UPDATE OF t`, [ticketId]);
     if (!row) { await conn.rollback(); return; }
     ticket = row;
     const fields = {

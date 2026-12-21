@@ -10,6 +10,7 @@ import Constants from 'expo-constants';
 import { Platform } from 'react-native';
 import { noteNetworkFailure, noteNetworkSuccess } from './network';
 import { abortAfter } from './timing';
+import { station } from './station';
 
 type ExpoExtra = {
   supabaseUrl?: string;
@@ -103,7 +104,9 @@ async function request<T>(
   timeoutMs = 15_000
 ): Promise<T> {
   const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-  if (requireAuth) {
+  if (requireAuth && station) {
+    headers['Authorization'] = `Station ${station.token}`;
+  } else if (requireAuth) {
     const token = await getToken();
     if (token) headers['Authorization'] = `Bearer ${token}`;
   }
@@ -156,6 +159,7 @@ async function request<T>(
 
   if (!res.ok) {
     const err = await res.json().catch(() => ({ message: res.statusText }));
+    if (station && res.status === 401 && err?.code === 'station_unpaired') station.unpaired();
     /* Carry the status on the error.
        "The server refused you" and "the server could not be reached" are
        different problems with opposite correct responses — sign the person out

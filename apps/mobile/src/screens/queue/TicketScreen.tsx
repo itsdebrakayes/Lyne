@@ -100,7 +100,10 @@ export default function TicketScreen() {
     queryKey: ['active-ticket'],
     queryFn: () => api.get<TicketRecord | null>('/tickets/active'),
     enabled: !providedTicketId,
-    refetchInterval: 5_000,
+    /* Only until there is a ticket: then the ticket's own query follows it, and a
+       transfer asks again (movedTo). Stopping this second poll cut each phone's
+       requests by 38% in the court-morning load test (docs/HOSTING.md). */
+    refetchInterval: (query) => (query.state.data?.id ? false : 5_000),
   });
   const ticketId = providedTicketId || activeTicketQuery.data?.id;
   const ticketQuery = useQuery({

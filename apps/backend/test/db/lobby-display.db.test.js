@@ -11,7 +11,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const express = require('express');
 const { seal, fingerprint } = require('../../src/lib/fieldCrypto');
-const Module = require('module');
+const { stubSupabase } = require('../helpers/fakeSupabase');
 
 const ENABLED = process.env.LYNE_TEST_DB === '1';
 const host = process.env.MYSQL_HOST || '127.0.0.1';
@@ -21,11 +21,6 @@ if (ENABLED && !/^(127\.0\.0\.1|localhost|::1)$/.test(host)) {
 
 const A = 'lbt-biz-a';
 const B = 'lbt-biz-b';
-
-function stubModule(request, exports, parent) {
-  const resolved = Module._resolveFilename(request, parent);
-  require.cache[resolved] = { id: resolved, filename: resolved, loaded: true, exports, children: [], paths: [] };
-}
 
 let pool;
 let server;
@@ -112,9 +107,7 @@ async function call(token, method, path, body) {
 test('a lobby screen shows numbers and counters by private link, and nothing else', { skip: !ENABLED && 'set LYNE_TEST_DB=1 (npm run test:db)' }, async (t) => {
   process.env.SUPABASE_URL = process.env.SUPABASE_URL || 'https://lobby-display-test.invalid';
   process.env.SUPABASE_PUBLISHABLE_KEY = process.env.SUPABASE_PUBLISHABLE_KEY || 'test-key';
-  stubModule('@supabase/supabase-js', {
-    createClient: () => ({ auth: { getUser: async (token) => ({ data: { user: { id: token } }, error: null }) } }),
-  }, module);
+  stubSupabase(module);
 
   pool = require('../../src/db/pool');
   const display = require('../../src/routes/display');

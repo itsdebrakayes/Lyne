@@ -66,6 +66,12 @@ const screenEnds = [
   { selector: "Identifier[name='TAB_BAR_CLEARANCE']", message: END_FIX },
 ];
 
+const FIT_FIX =
+  'adjustsFontSizeToFit does nothing on the web: React Native Web ignores it and cuts the text with "…", which is how the '
+  + "kiosk's web build (the one Lyne Station shows) lost the end of its titles. Use <FitText> from src/components/FitText.tsx, "
+  + 'which shrinks to fit on iOS, Android and the web.';
+const fitText = [{ selector: "JSXAttribute[name.name='adjustsFontSizeToFit']", message: FIT_FIX }];
+
 const RAIL_FIX =
   'A row that scrolls sideways is <Rail> from components/Rail.tsx, not <ScrollView horizontal>. React Native gives every ' +
   'ScrollView flexGrow 1, so inside a screen that stretches to the phone a sideways row takes the spare height and opens a gap under it.';
@@ -103,13 +109,13 @@ export default tseslint.config(
   },
   {
     files: ['apps/mobile/src/**/*.{ts,tsx}'],
-    ignores: ['apps/*/src/lib/timing.ts', 'apps/mobile/src/components/Rail.tsx'],
-    rules: { 'no-restricted-syntax': ['error', shortDelay, ...dateOnly, ...originAsNumbers, ...railOnly] },
+    ignores: ['apps/*/src/lib/timing.ts', 'apps/mobile/src/components/Rail.tsx', 'apps/mobile/src/components/FitText.tsx'],
+    rules: { 'no-restricted-syntax': ['error', shortDelay, ...dateOnly, ...originAsNumbers, ...railOnly, ...fitText] },
   },
   {
     files: ['apps/mobile/src/screens/**/*.tsx'],
     ignores: ['apps/mobile/src/screens/kiosk/**'],
-    rules: { 'no-restricted-syntax': ['error', shortDelay, ...dateOnly, ...originAsNumbers, ...railOnly, ...screenEnds] },
+    rules: { 'no-restricted-syntax': ['error', shortDelay, ...dateOnly, ...originAsNumbers, ...railOnly, ...screenEnds, ...fitText] },
   },
 
   /* Admin desktop: the window (src/) and the Electron main process (electron/) are two

@@ -30,6 +30,7 @@ const assert = require('node:assert/strict');
 const express = require('express');
 const { seal, fingerprint } = require('../../src/lib/fieldCrypto');
 const Module = require('module');
+const { stubSupabase } = require('../helpers/fakeSupabase');
 
 const ENABLED = process.env.LYNE_TEST_DB === '1';
 const host = process.env.MYSQL_HOST || '127.0.0.1';
@@ -121,11 +122,7 @@ test('simultaneous walk-ins and app joins never share or skip a place', { skip: 
 
   // Only identity is faked: the token IS the Supabase uid. Everything after
   // that — staff/user lookup, transactions, row locks, numbering — is real.
-  stubModule('@supabase/supabase-js', {
-    createClient: () => ({
-      auth: { getUser: async (token) => ({ data: { user: { id: token } }, error: null }) },
-    }),
-  }, module);
+  stubSupabase(module);
   stubModule('../../src/utils/pushSender', { sendPushToUser: async () => ({ sent: 0 }) }, module);
 
   pool = require('../../src/db/pool');

@@ -158,3 +158,4 @@ apps/mobile/.test-build/
 
 # Playwright sessions saved by e2e/customer.setup.ts — never commit
 e2e/.auth/
+.kiosk-build/

@@ -190,7 +190,7 @@ router.post('/tickets/:id/outcome', requireAuth, requireStaffRole(...COURTROOM_C
            JOIN queues q ON q.id = t.queue_id
            JOIN branches b ON b.id = q.branch_id
            JOIN services s ON s.id = q.service_id
-          WHERE t.id = ? FOR UPDATE`,
+          WHERE t.id = ? FOR UPDATE OF t`,
         [req.params.id]
       );
       if (!ticket) { await conn.rollback(); return res.status(404).json({ error: 'Ticket not found.' }); }
@@ -383,7 +383,7 @@ router.post('/tickets/:id/in-court', requireAuth, requireStaffRole(...COURTROOM_
       const [[ticket]] = await conn.query(
         `SELECT t.*, q.branch_id, q.service_id, b.business_id
            FROM queue_tickets t JOIN queues q ON q.id = t.queue_id JOIN branches b ON b.id = q.branch_id
-          WHERE t.id = ? FOR UPDATE`,
+          WHERE t.id = ? FOR UPDATE OF t`,
         [req.params.id]
       );
       if (!ticket) { await conn.rollback(); return res.status(404).json({ error: 'Ticket not found.' }); }

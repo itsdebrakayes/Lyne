@@ -9,11 +9,11 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const express = require('express');
 const { seal, fingerprint } = require('../../src/lib/fieldCrypto');
-const Module = require('module');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { execFileSync } = require('child_process');
+const { stubSupabase } = require('../helpers/fakeSupabase');
 
 const ENABLED = process.env.LYNE_TEST_DB === '1';
 const host = process.env.MYSQL_HOST || '127.0.0.1';
@@ -26,11 +26,6 @@ const B = 'oxt-biz-b';
 const SECRET_CODE = 'OXQ7Z';
 const SECRET_TOKEN = 'oxt-guest-token-0123456789abcdef';
 const SECRET_UID = 'oxt-exec-a-uid';
-
-function stubModule(request, exports, parent) {
-  const resolved = Module._resolveFilename(request, parent);
-  require.cache[resolved] = { id: resolved, filename: resolved, loaded: true, exports, children: [], paths: [] };
-}
 
 let pool;
 let server;
@@ -90,9 +85,7 @@ const auth = (token) => ({ Authorization: `Bearer ${token}` });
 test('an executive exports their whole organisation, and only theirs', { skip: !ENABLED && 'set LYNE_TEST_DB=1 (npm run test:db)' }, async (t) => {
   process.env.SUPABASE_URL = process.env.SUPABASE_URL || 'https://org-export-test.invalid';
   process.env.SUPABASE_PUBLISHABLE_KEY = process.env.SUPABASE_PUBLISHABLE_KEY || 'test-key';
-  stubModule('@supabase/supabase-js', {
-    createClient: () => ({ auth: { getUser: async (token) => ({ data: { user: { id: token } }, error: null }) } }),
-  }, module);
+  stubSupabase(module);
 
   pool = require('../../src/db/pool');
   const router = require('../../src/routes/orgExport');

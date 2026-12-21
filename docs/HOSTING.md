@@ -16,6 +16,7 @@ Google and Supabase accounts.
 - [Hardening checklist](#hardening-checklist)
 - [Backups](#backups)
 - [Deploying](#deploying)
+- [Court traffic: what the server can carry](#court-traffic-what-the-server-can-carry)
 - [When to grow](#when-to-grow)
 
 ---
@@ -204,14 +205,99 @@ exists only on the `demo` branch.
 
 ---
 
+## Court traffic: what the server can carry
+
+Measured on 21 December 2026 with `tools/loadtest/court-morning.mjs`, which
+replays a court morning against a copy of the stack in Docker: phones on the
+ticket screen, 16 clerks calling and recording, 3 managers, 4 kiosks and 6 lobby
+screens. Nothing in it touches the real database or Supabase.
+
+**Phones are the load.** 95–99% of requests are phones asking about their own
+ticket. One phone with the ticket screen open makes 0.53 requests a second. The
+phone app after 21 December makes 0.33: the ticket screen no longer asks
+`/tickets/active` once it has its ticket. That is 38% fewer requests and about
+30% less database work. It reaches people with the next app release.
+
+### What was wrong, and what changed
+
+| Found | Before | After |
+|---|---|---|
+| The general limit counted a whole address as one caller, so a courthouse Wi-Fi shared 1,000 requests per 15 minutes | 150 phones: 2,570 of 4,951 requests refused, every kiosk check-in among them | None refused, at any size tested |
+| Every request asked Supabase who was calling (80–250 ms from the droplet; the test copies it at 110 ms) | Half of requests took 118 ms or more | 4 ms; the token's signature is checked in the API |
+| Every request rewrote the caller's row in `user_sessions`: 64% of all database time | 2.6 ms of database CPU per request at 400 phones | 1.6 ms; the row is written once a minute |
+| One Node process used one of the droplet's two CPUs | Limit: one CPU | `WEB_CONCURRENCY` workers, with limits and jobs shared correctly |
+| Two people checked in at the same moment could deadlock on shared rows (`FOR UPDATE` over a join locked every table in it) | Check-ins failed under load | `FOR UPDATE OF` the one row; a repo check keeps it so |
+
+### How fast is a production CPU?
+
+A CPU cap in Docker limits how many CPUs, not how fast. The same fixed job takes
+224 ms on the M1 Pro these runs used and 1,045 ms on the droplet, so one
+production CPU does **about a fifth** of the work (4.7 times slower). A figure
+read straight off a laptop would promise five times what production can carry.
+
+### Capacity
+
+**These are estimates, not proof.** They are worked out from the CPU each request
+used in one-minute runs at the laptop's own speed (150 to 1,500 phones, two
+requests failed in all), multiplied by 4.7, stopping at 70% busy. The database
+runs out first at both sizes.
+
+| Size | Comfortable | Phones on the ticket screen, today's app | With the next app release |
+|---|---|---|---|
+| Now: 2 vCPU / 4 GB, database 1 vCPU / 2 GB | 70–95 requests/s | 130–180 | about 180–250 |
+| 4 vCPU / 8 GB with 4 workers, database 2 vCPU / 4 GB | 145–180 requests/s | 270–340 | about 370–480 |
+
+Treat these as the hopeful end, because:
+
+- **Slowing the containers to production's speed did not confirm them.** At the
+  present size, 75 phones were served in both runs, but 95% of phone requests took
+  under 0.16 s in one and up to 3.5 s in the other. 150 phones fell behind in
+  both. Docker slows a container by freezing it, and the laptop was busy, so this
+  says "less than the table", not how much less.
+- **One run with 4 workers stalled for several seconds at 800 phones** and not at
+  1,500. The cause was not found.
+- The managed database's own CPU was not measured (assumed to be the droplet's
+  class), nor the model worker and Caddy sharing the droplet, nor a database
+  holding a year of history.
+
+Against the expected traffic (estimates from the courts' published yearly figures;
+no court has given a daily headcount):
+
+| Day | Peak | Size |
+|---|---|---|
+| An ordinary day at the Supreme Court and the Traffic Court together | about 65 requests/s | 4 vCPU / 8 GB and a 2 vCPU / 4 GB database. The present size would be at its limit |
+| A Traffic Court public day | about 150 requests/s | That size would be at its limit: go one size up for the day |
+| Everyone waiting has the app open | 200–500 requests/s | Beyond both sizes. Replace polling with push first |
+
+**Before a court goes live,** run the same test against a droplet and managed
+database of the chosen size, rented for an hour. Only that settles the number.
+Resizing production needs the owner's approval.
+
+### Running it again
+
+```bash
+node tools/loadtest/court-morning.mjs --cpu-speed 1 --workers 2 --steps 150,400
+```
+
+That runs at this machine's own speed, which is the steady way to compare two
+versions of the code; it prints requests, failures, waiting times and CPU for each
+step. Without `--cpu-speed 1` it slows the containers to production's speed, which
+is rougher (above). The other options are at the top of the file. Quit heavy
+programs first: a busy or swapping laptop gives nonsense. After a droplet resize,
+measure its CPU again (`tools/loadtest/lib/cpuSpeed.js` says how).
+
+---
+
 ## When to grow
 
 Resize on evidence, not on anticipation. The signals:
 
 | Signal | Action |
 |---|---|
-| Sustained database CPU > 70% | Resize the managed database (in place, minimal downtime) |
-| Connection pool saturation | Raise the pool, then add a read replica for analytics |
+| Sustained database CPU > 70% | Resize the managed database (in place, minimal downtime). It is the first thing to run out in a court morning |
+| Droplet CPU > 70% in a morning rush | Resize the droplet and set `WEB_CONCURRENCY` to its vCPU count |
+| A public day or other known rush | Size up the day before and back down after; it is billed by the hour |
+| Connection pool saturation | Raise `DB_POOL_SIZE` (workers × pool must stay under the database's connection limit), then add a read replica for analytics |
 | Model worker overrunning its 2h window | Move it to its own droplet |
 | Second agency onboarded | Review whether tenants share a database or get their own |
 

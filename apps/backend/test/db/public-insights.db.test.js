@@ -9,7 +9,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const express = require('express');
 const { seal, fingerprint } = require('../../src/lib/fieldCrypto');
-const Module = require('module');
+const { stubSupabase } = require('../helpers/fakeSupabase');
 
 const ENABLED = process.env.LYNE_TEST_DB === '1';
 const host = process.env.MYSQL_HOST || '127.0.0.1';
@@ -24,11 +24,6 @@ const QUEUE = 'pit-queue';
 const EXEC = 'pit-exec-uid';
 const MANAGER = 'pit-mgr-uid';
 const CUSTOMER = 'pit-user-uid';
-
-function stubModule(request, exports, parent) {
-  const resolved = Module._resolveFilename(request, parent);
-  require.cache[resolved] = { id: resolved, filename: resolved, loaded: true, exports, children: [], paths: [] };
-}
 
 let pool;
 let server;
@@ -107,9 +102,7 @@ const publicFeed = (type) => call(null, 'GET', `/api/predictions/public?business
 test('an executive decides how much timing detail the public sees', { skip: !ENABLED && 'set LYNE_TEST_DB=1 (npm run test:db)' }, async (t) => {
   process.env.SUPABASE_URL = process.env.SUPABASE_URL || 'https://public-insights-test.invalid';
   process.env.SUPABASE_PUBLISHABLE_KEY = process.env.SUPABASE_PUBLISHABLE_KEY || 'test-key';
-  stubModule('@supabase/supabase-js', {
-    createClient: () => ({ auth: { getUser: async (token) => ({ data: { user: { id: token } }, error: null }) } }),
-  }, module);
+  stubSupabase(module);
 
   pool = require('../../src/db/pool');
   const app = express();

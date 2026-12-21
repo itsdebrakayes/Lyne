@@ -70,11 +70,40 @@ build_admin() {
       && node scripts/assert-production-bundle.mjs )
 }
 
+# The kiosk: apps/mobile's web build (App.web.tsx), which Lyne Station loads
+# from https://ADMIN_DOMAIN/kiosk/. Built into the admin site after vite has
+# emptied it. Its dependencies are React Native's and large, so the build is
+# kept per version of apps/mobile (its git tree hash) and only made again when
+# that changes; the dependencies are reinstalled only when the lockfile does.
+# It takes its settings from here and app.json alone: Metro's cache kept an
+# earlier build's API address (seen 21 Dec 2026), hence --clear, and no .env.
+build_kiosk() {
+  local tree cache lock
+  tree="$(git -C "$ROOT" rev-parse HEAD:apps/mobile)" || return 1
+  cache="$ROOT/.kiosk-build/$tree"
+  if [ ! -f "$cache/index.html" ]; then
+    lock="$(sha256sum "$ROOT/apps/mobile/package-lock.json" | cut -d' ' -f1)"
+    ( unset NODE_ENV; cd "$ROOT/apps/mobile" \
+        && { [ "$(cat node_modules/.lyne-lock 2>/dev/null)" = "$lock" ] \
+             || { npm ci --silent --no-audit --no-fund && echo "$lock" > node_modules/.lyne-lock; }; } \
+        && rm -rf "$cache.tmp" \
+        && EXPO_NO_DOTENV=1 EXPO_PUBLIC_API_URL="https://${API_DOMAIN}/api" \
+           npx expo export --platform web --output-dir "$cache.tmp" --max-workers 2 --clear ) || return 1
+    [ -f "$cache.tmp/index.html" ] || return 1
+    rm -rf "$cache" && mv "$cache.tmp" "$cache"
+    ls -1dt "$ROOT"/.kiosk-build/*/ 2>/dev/null | tail -n +4 | xargs -r rm -rf
+  fi
+  rm -rf "$ROOT/apps/admin-desktop/dist/kiosk"
+  cp -R "$cache" "$ROOT/apps/admin-desktop/dist/kiosk"
+  chmod -R go+rX "$ROOT/apps/admin-desktop/dist/kiosk"
+}
+
 rollback_to() {
   local target="$1"
   warn "Rolling back to ${target}"
   git -C "$ROOT" checkout --quiet "$target" || die "could not check out ${target}. Roll back by hand."
   build_admin || warn "the admin app failed to rebuild on the rolled-back commit; the API is what matters here."
+  build_kiosk || warn "the kiosk failed to rebuild on the rolled-back commit; Lyne Station kiosks show their reconnecting screen until it does."
   fix_modes
   $COMPOSE build --pull || die "the rolled-back image would not build. This droplet needs hands."
   $COMPOSE up -d --remove-orphans || die "the rolled-back containers would not start. This droplet needs hands."
@@ -167,6 +196,8 @@ fi
 log "Building the admin app"
 build_admin || die "the admin app did not build into a bundle that can sign in; see the lines above."
 [ -f apps/admin-desktop/dist/index.html ] || die "the admin build produced no index.html"
+log "Building the kiosk (Lyne Station)"
+build_kiosk || die "the kiosk did not build; see the lines above. Lyne Station kiosks load it from /kiosk/."
 
 # ── Containers ───────────────────────────────────────────────────────────────
 log "Building images"

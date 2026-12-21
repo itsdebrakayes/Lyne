@@ -219,7 +219,17 @@ function scopedBranchId(req, requestedBranchId) {
   return requestedBranchId;
 }
 
+/* The business of an active branch the caller may manage, or null. For routes
+   that take a branch_id from the body or query (lobby screens, Lyne Station). */
+async function branchInReach(req, branchId) {
+  const [rows] = await pool.query('SELECT business_id FROM branches WHERE id = ? AND is_active = TRUE LIMIT 1', [branchId]);
+  if (!rows.length) return null;
+  if (!assertBusinessAccess(req, rows[0].business_id) || !assertBranchAccess(req, branchId)) return null;
+  return rows[0].business_id;
+}
+
 module.exports = {
+  branchInReach,
   sectionServiceIds,
   pushSectionScope,
   assertSectionAccess,

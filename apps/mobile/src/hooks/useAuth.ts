@@ -9,6 +9,7 @@ import {
   retryPendingUnregister, unregisterPushDevice,
 } from '../lib/notifications';
 import { GOVERNMENT_TERMS, type SectorTerms } from '../lib/sectorTerms';
+import { station } from '../lib/station';
 
 /** Where the confirmation link lands; see apps/website AuthConfirmed. */
 const SITE_URL = (process.env.EXPO_PUBLIC_SITE_URL || 'https://uselyne.com').replace(/\/+$/, '');
@@ -60,6 +61,19 @@ export interface KioskActor {
   terms: SectorTerms;
 }
 
+/** The kiosk as /auth/me describes it: a signed-in kiosk clerk, or a paired Lyne Station. */
+function kioskFrom(record: StaffRecord & { branch_id: string }): KioskActor {
+  return {
+    staffId:      record.id,
+    name:         record.full_name,
+    branchId:     record.branch_id,
+    branchName:   record.branch_name || 'this branch',
+    businessName: record.business_name || '',
+    roleLabel:    record.role_label || 'Kiosk Clerk',
+    terms:        record.terms?.visitor?.many ? record.terms : GOVERNMENT_TERMS,
+  };
+}
+
 export const useAuth = () => {
   const [user, setUser]     = useState<UserProfile | null>(null);
   const [kiosk, setKiosk]   = useState<KioskActor | null>(null);
@@ -102,15 +116,7 @@ export const useAuth = () => {
         );
       }
       setUser(null);
-      setKiosk({
-        staffId:      me.record.id,
-        name:         me.record.full_name,
-        branchId:     me.record.branch_id,
-        branchName:   me.record.branch_name || 'this branch',
-        businessName: me.record.business_name || '',
-        roleLabel:    me.record.role_label || 'Kiosk Clerk',
-        terms:        me.record.terms?.visitor?.many ? me.record.terms : GOVERNMENT_TERMS,
-      });
+      setKiosk(kioskFrom({ ...me.record, branch_id: me.record.branch_id }));
       return me.record;
     }
     await supabase.auth.signOut();
@@ -175,7 +181,24 @@ export const useAuth = () => {
     }
   }, [syncMobileUser]);
 
+  /* A paired Lyne Station is the kiosk by its device token; nobody signs in. */
+  const loadStation = useCallback(async () => {
+    setLoading(true);
+    try {
+      const me = await api.get<AuthMe>('/auth/me');
+      if (me.type === 'staff' && me.record?.role_name === 'kiosk_clerk' && me.record.branch_id) {
+        setKiosk(kioskFrom({ ...me.record, branch_id: me.record.branch_id }));
+      }
+      setUnreachable(false);
+    } catch (error) {
+      setUnreachable(isTransient(error));
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
   useEffect(() => {
+    if (station) { void loadStation(); return undefined; }
     let mounted = true;
     supabase.auth.getSession().then(({ data: { session } }) => {
       if (mounted) applySession(session);
@@ -194,7 +217,7 @@ export const useAuth = () => {
       }
     });
     return () => { mounted = false; subscription.unsubscribe(); };
-  }, [applySession]);
+  }, [applySession, loadStation]);
 
   const signIn = async (email: string, password: string) => {
     const { error } = await supabase.auth.signInWithPassword({ email, password });
@@ -337,9 +360,10 @@ export const useAuth = () => {
      is already synced, and after a failed load that is exactly the uid we need
      to retry. */
   const retrySession = useCallback(async () => {
+    if (station) { await loadStation(); return; }
     const { data: { session } } = await supabase.auth.getSession();
     await applySession(session, true);
-  }, [applySession]);
+  }, [applySession, loadStation]);
 
   // Re-reads the profile after an edit (e.g. adding a document) so the
   // screen reflects the saved values immediately.

@@ -37,7 +37,7 @@ When you add a feature, add its row. When a fix touches a row, re-walk it.
 | Account deletion | Account → Privacy & Security → Delete | Account and sign-in removed; signing in again is refused (App Store 5.1.1(v)) |
 | Update notice | Older app version than API's `APP_*_MINIMUM` | Required update blocks the app; optional one hides itself |
 
-## Kiosk (tablet in the branch: `apps/mobile` kiosk mode, and `apps/admin-desktop` kiosk window)
+## Kiosk (tablet in the branch: `apps/mobile` kiosk mode; on a Windows kiosk, the same screen in Lyne Station)
 
 | Feature | How a user reaches it | Proof it works |
 |---|---|---|
@@ -50,6 +50,20 @@ When you add a feature, add its row. When a fix touches a row, re-walk it.
 | Upright layout | Kiosk iPad in portrait (a floor stand) | The choices and the service tiles stack top to bottom and fill the screen; buttons sit at the bottom within reach |
 | Wait on the ticket | Check in to a shared line (Traffic Court) | The ticket's Estimated Wait matches the line's "About N min" on the start screen (it said 4 h 28 min against 22 min before 4 Dec 2026) |
 | Still There? | Leave a half-finished check-in untouched | "Still There?" at 60 s with a countdown; I'm Still Here keeps the details; at 80 s it starts over with the fields empty |
+| Long names whole | The kiosk at 1280×800, 1920×1080 and 1080×1920 (Lyne Station window, or the web build at `/kiosk/`) | "Tax Administration Jamaica" fills two lines; "Touch Anywhere To Begin" on one; line names such as "GCT Registration" are whole, wrapped or a little smaller, never ended with "…" (`FitText`; a lint rule refuses `adjustsFontSizeToFit`, which the web ignores) |
+
+## Lyne Station (`apps/station`, a Windows PC as a kiosk or lobby TV)
+
+| Feature | How a user reaches it | Proof it works |
+|---|---|---|
+| Pairing code | Install from the thumb drive, or start an unpaired device | Navy screen: "Pair This Device", a code such as `QRD-CTK` in very large letters, the two steps naming Settings → Kiosks And Screens, "This code changes in 15 minutes"; a new code appears by itself when it expires |
+| Pair as a kiosk | Manager → Settings → Kiosks And Screens → the code, Kiosk, a name → Pair Device | Within about 3 s the device opens the kiosk for that location (its organisation, location and lines), with nobody signed in on it; the row reads Paired with the platform and who paired it |
+| Check in on it | The paired kiosk → Touch Anywhere To Begin → Join A Line → a service → a name → Get My Ticket | A ticket such as ENQ-001 with place and wait; in the database a `kiosk` ticket at that location |
+| Pair as a lobby screen | Kiosks And Screens → the code, Lobby Screen, which screen → Pair Device | The device shows that screen's Now Calling page (organisation, location, clock, Waiting, Live) with no pointer; a call is spoken with nobody touching it |
+| Unpair | Kiosks And Screens → Unpair → Yes, Unpair It | Within a minute the device drops its key and shows a new code; the row is gone |
+| Lost network | Unplug the network (or stop the API) | After about a minute: "Reconnecting", the device's name above it and a countdown; within 30 s of the network returning it is back on the kiosk or screen by itself |
+| Switched-off screen | Settings → Lobby Screens → switch the paired screen off | The TV reads "This Screen Is Switched Off" until it is switched on again |
+| Kiosk outside Station | Open `admin.uselyne.com/kiosk/` in an ordinary browser | "Lyne Kiosk" and a line saying it runs on a kiosk set up with Lyne Station; no sign-in form |
 
 ## Admin desktop (`apps/admin-desktop`, Electron, Mac universal + Windows)
 
@@ -140,6 +154,8 @@ Common to every role:
 | Deploy | `bash deploy/verify.sh` ends with all checks passed |
 | TV call screen | Open a lobby screen's link on a TV (Pearson Specter: Waiting Hall), then call a court user from a desk | Within ~5 s the call fills the screen: Now Calling, the number, the name (Full Name screen), "Please Go To Court No. 2"; it is said aloud as often as the screen is set ("Number T zero one two. Marcus Hall. Please go to Court Number 2."); Call Again shows "Calling Again"; a restricted matter shows and says no name; on a screen turned upright nothing is cut off |
 | Calls never talk over each other | Call three people from three desks within the same second | The screen shows, chimes and says them one at a time, oldest call first (to the millisecond), each in full before the next; two copies of the page on one computer take turns; `node --test test/lobby-voice.test.js` passes |
+| Court-morning load | `node tools/loadtest/court-morning.mjs --cpu-speed 1 --workers 2 --steps 150` (Docker, at the laptop's own speed, other programs quit): no request is refused or fails and 95% of the phones' requests take under 0.1 s. It checks the code, not production's size: see docs/HOSTING.md, "Court traffic" |
+| Several API workers | `docker logs lyne_api` after a deploy: "[cluster] starting 2 API workers", then each job's start line once, not once per worker |
 | Field encryption | Names, emails, phones and dates of birth read `enc:v1:…` in the database and plain in every screen; Client Cases search by part of a name, email or phone still finds the person; staff lists stay in name order; `npm run test:db` (field-encryption) passes |
 
 ## How to check

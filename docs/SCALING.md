@@ -48,10 +48,13 @@ droplet is still one API process. Traffic is the trigger, not customer count.
 
 ## 2. Token bucket rate limiting, and shared rate-limit state
 
-**Today:** `express-rate-limit` with its default fixed-window counter, held in
-memory, in one API process. Authenticated limits are keyed by the signed-in
-person (see `actorOrIp` in `apps/backend/src/middleware/rateLimiter.js`);
-anonymous ones fall back to IP.
+**Today:** `express-rate-limit` with its fixed-window counter. Authenticated
+limits are keyed by the signed-in person or paired device (`callerKey` in
+`apps/backend/src/middleware/auth.js`); anonymous ones fall back to IP. The API
+runs as several workers on one droplet (`src/cluster.js`, `WEB_CONCURRENCY`),
+and every limiter goes through `limiter()` in `rateLimiter.js`, which keeps the
+counts in the primary process (`@express-rate-limit/cluster-memory-store`), so
+two workers still count once.
 
 **The two known weaknesses, and why neither bites yet:**
 
@@ -63,14 +66,14 @@ the boundary entirely, which is the correct algorithm and worth adopting when
 the limits start protecting something expensive rather than something merely
 abusable.
 
-*In-memory state is per process.* With two API processes each keeps its own
-counter, so the effective limit doubles and the limiter quietly stops meaning
-what it says. The fix is a shared store — Redis, via `rate-limit-redis`.
+*The shared counts live on one machine.* Workers on the same droplet share
+them; a second droplet would not, and every limit would quietly double. The fix
+is a store both machines reach — Redis, via `rate-limit-redis` — swapped in
+inside `limiter()`.
 
-**Adopt a shared store the moment there is more than one API process.** That is
-a hard trigger, not a judgement call: the day a second instance starts, the
-limits are wrong. It is also the same day Kubernetes or a second droplet arrives,
-so treat them as one piece of work.
+**Adopt Redis the day a second machine serves the API.** That is a hard
+trigger, not a judgement call. It is also the same day Kubernetes or a load
+balancer arrives, so treat them as one piece of work.
 
 **Adopt token bucket when:** a limit guards real money or a paid third-party
 call, and the boundary burst would cost something. `paymentLimiter` is the

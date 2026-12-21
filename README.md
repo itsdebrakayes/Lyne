@@ -94,13 +94,14 @@ feature work ──► staging ──(merge when tested)──► production   (
 ```
 apps/
   mobile/          Expo (React Native) customer app — iOS and Android
-  admin-desktop/   React + Electron staff app; the same build is the web admin and the kiosk
+  admin-desktop/   React + Electron staff app; the same build is the web admin
+  station/         Lyne Station: the Windows app that makes a PC a kiosk or a lobby TV (docs/STATION_INSTALL.md)
   backend/         Node/Express API over MySQL; background jobs live in src/jobs
   model/           Python analytics worker (six models) — runs in its own container
   website/         Marketing site (uselyne.com), built by godaddy-build.mjs
 database/
   schema.sql       Base schema
-  migrations/      Numbered, append-only migrations (001…037)
+  migrations/      Numbered, append-only migrations (001…064)
   security/        harden_database.sql — least-privilege grants for the app login
   checks/          Read-only health checks (review_readiness.sql)
   review_tenant_seed.sql / review_tenant_history.sql   The ONLY seeds allowed on production
@@ -109,6 +110,7 @@ deploy/            Everything for the droplet: compose file, Caddyfile, deploy/v
 supabase/          Supabase config, edge functions, email templates, Supabase-side migrations
 docs/              Design, operations and launch documents (index in §23)
 tools/checks/      Lint rules and repo checks that turn corrections into failures (§14)
+tools/loadtest/    The court-morning load test (docs/HOSTING.md, "Court traffic")
 legal/             Privacy policy, terms, account deletion, cookie and refund policy (source text)
 e2e/               Playwright end-to-end tests
 store-assets/      App Store / Play screenshots and graphics
@@ -151,7 +153,7 @@ Builds are made with EAS ([§17](#17-mobile-releases-app-store-and-google-play))
 
 ### Staff admin — `apps/admin-desktop`
 
-React + Vite, wrapped in Electron for the installed desktop app. The same build is served as the **web admin** at `admin.uselyne.com`, and `kiosk.html` is the walk-in intake screen.
+React + Vite, wrapped in Electron for the installed desktop app. The same build is served as the **web admin** at `admin.uselyne.com`. The kiosk is not part of it: see Lyne Station below.
 
 Role dashboards:
 
@@ -185,6 +187,10 @@ A manager can switch Line Helper off for their branch (Settings → "Let Lyne Ho
 - The Sessions screen groups sittings into one card per day, today and the days ahead first, earlier days folded away; a court calls them Sittings (`terms.session`, `SESSION_WORDS` in `src/utils/sectorTerms.js`).
 - Known limits: two judges in Chambers or on video the same day are two sittings but share one line; there is no reminder before the next date yet. Attorneys are not on the list exports, so Lyne does not show them.
 
+### Lyne Station — `apps/station`
+
+A small Electron app for Windows that turns a PC into a **kiosk** (a touch screen at the entrance) or a **lobby screen** (the PC behind a TV), installed from a thumb drive. It shows a six-letter code; a manager or executive enters it in **Settings → Kiosks And Screens** (`components/dashboard/StationsPanel.tsx`) and picks Kiosk or one of the Lobby Screens. The device then holds its own key (`Authorization: Station <key>`, migration 064, `src/routes/stations.js`, `src/lib/stations.js`), never a person's sign-in; Unpair withdraws it. A kiosk key acts as that location's Information Desk (`kiosk_clerk`) and nothing more; a screen key can only learn its `/display/<link>`. The kiosk it shows is the phone app's kiosk built for the web (`apps/mobile/App.web.tsx`), which `deploy/deploy.sh` publishes at `admin.uselyne.com/kiosk/`; opened in a plain browser it says it needs Lyne Station. Station runs full screen, starts at sign-in and every five minutes if it is not running, keeps the display awake, speaks calls with no touch, reloads a page that fails, shows **Reconnecting** while Lyne is out of reach, and checks every minute what it should show. Installing, pairing and retiring a device: [docs/STATION_INSTALL.md](docs/STATION_INSTALL.md).
+
 ### API — `apps/backend`
 
 Node / Express over MySQL. Supabase is used **only** to verify who is signed in; all application data lives in MySQL.
@@ -206,13 +212,13 @@ The public marketing site: product information, the organisation quote estimator
 ```text
                  uselyne.com (GoDaddy, static, no data)
 
- Customer app (iOS/Android)        Staff admin (desktop / web / kiosk)
-            │   Supabase JWT in the Authorization header   │
-            └───────────────────────┬──────────────────────┘
+ Customer app (iOS/Android)        Staff admin (desktop / web)       Lyne Station (kiosk / lobby TV)
+            │   Supabase JWT in the Authorization header   │    device key: "Station <key>"  │
+            └───────────────────────┬──────────────────────┴─────────────────────────────────┘
                                     ▼
                  Caddy (TLS) on the droplet ── admin.uselyne.com static files
                                     ▼
-                 Express API (container lyne_api) ── background jobs
+                 Express API (container lyne_api: WEB_CONCURRENCY workers; jobs on one)
                     │          │             │
         verify JWT  │          │ SQL (TLS)   │ push
                     ▼          ▼             ▼
@@ -223,7 +229,8 @@ The public marketing site: product information, the organisation quote estimator
                  Model worker (container lyne_model_worker)
 ```
 
-- **Auth split.** Supabase handles sign-up, sign-in, password reset and email confirmation. The API verifies the Supabase JWT on every protected request, then looks up the matching MySQL user or staff record and its role.
+- **Auth split.** Supabase handles sign-up, sign-in, password reset and email confirmation. The API verifies the Supabase JWT on every protected request against Supabase's published keys, cached in the process (`getClaims`; no call to Supabase per request), then looks up the matching MySQL user or staff record and its role. A paired kiosk or lobby screen sends its device key instead (`identify()` in `middleware/auth.js`).
+- **Several workers.** `src/cluster.js` runs `WEB_CONCURRENCY` copies of the API in one container. Background jobs run in one of them only (the primary picks it, and picks again if it dies); rate-limit counts are kept in the primary and shared. Measured gain and sizing: docs/HOSTING.md, "Court traffic".
 - **Tenancy.** Every organisation is a `businesses` row. Each staff route checks business, branch, queue and ticket ownership (`middleware/tenantAccess.js`). A large organisation can also be given its own deployment and database; the tenant checks are a second line of defence, not the only one.
 - **One wait formula.** The wait a customer sees is `people ahead ÷ open counters × minutes per person` (`utils/etaMath.js`), where minutes per person is today's average service time for that service at that branch, or the service's base time before anyone is served (`serviceMinutesTodaySql`). A ticket's estimate when it is issued (`utils/ticketSlot.js`) uses the same formula, so the kiosk ticket and the line's figure on the start screen agree. The wait model refines it later where there is history. The same number appears on every screen.
 
@@ -260,7 +267,8 @@ Production values go in `/srv/lyne/.env`, created from `deploy/env.production.ex
 | Supabase | `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`, `SUPABASE_SERVICE_KEY` | The service key must never appear in any client bundle |
 | Field encryption | `FIELD_ENCRYPTION_KEY` | 32 bytes, `openssl rand -base64 32`. The API refuses to start in production without it. Back it up with the other secrets: without it, sealed values cannot be read. Never change it on a server that holds sealed values |
 | Drive times | `MAPBOX_TOKEN` | Live-traffic drive time for the "Time to head out" reminder (`POST /api/travel/drive-time`). Empty = straight-line estimate at 30 km/h. Server-side only |
-| Web | `FRONTEND_URL`, `ALLOWED_ORIGINS`, `TRUST_PROXY`, `PORTAL_HANDOFF_SECRET`, `RATE_LIMIT_MAX` | Generate the handoff secret with `openssl rand -base64 48`. `RATE_LIMIT_MAX` is requests per 15 minutes per client address; empty means 1,000 |
+| Web | `FRONTEND_URL`, `ALLOWED_ORIGINS`, `TRUST_PROXY`, `PORTAL_HANDOFF_SECRET`, `RATE_LIMIT_MAX` | Generate the handoff secret with `openssl rand -base64 48`. `RATE_LIMIT_MAX` is requests per 15 minutes per signed-in person or paired device (per address with no sign-in); empty means 1,000 |
+| API processes | `WEB_CONCURRENCY`, `DB_POOL_SIZE` | How many API workers run (`src/cluster.js`; compose default 2, one per vCPU) and each worker's database connections (compose default 10). Workers × pool must stay under the managed database's connection limit. Measured in docs/HOSTING.md, "Court traffic" |
 | Queue lifecycle | `TICKET_EXPIRY_ENABLED`, `TICKET_EXPIRY_GRACE_MINUTES`, `RETENTION_ENABLED`, `RETENTION_MEASUREMENTS_MONTHS` | |
 | Model worker | `PIPELINE_EMAIL`, `PIPELINE_PASSWORD`, `PIPELINE_BUSINESS_ID`, `PIPELINE_TIMEZONE` | |
 | Errors | `SENTRY_DSN` | Empty = off |
@@ -284,6 +292,8 @@ Mobile build-time variables (`EXPO_PUBLIC_API_URL`, `EXPO_PUBLIC_SITE_URL`, `EXP
 **Reports** (Reports tab, managers and executives; `dashboard/reportDoc.ts`) are written as a study, not a printout: introduction, methodology with sample sizes, numbered figures each with a "what this shows" paragraph and an analysis, observations, a final analysis with reasoned recommendations, limitations and appendices. Every sentence is generated from the period's figures; charts are table cells so Word keeps them.
 
 **Operating records** (migration 045). National holidays close a branch by themselves (dates as observed, in `public_holidays`, to 2030; health organisations are exempt), and a manager or executive can choose Stay Open in Settings (`holiday_openings`). `branch_closures`: a manager closes their branch, or an executive any branch or all of them, for a run of days, as a closure or an outage, with a reason (Settings). Joining, kiosk tickets, check-in, registering and clocking in are refused (managers and executives may still clock in), the app shows the reason and the expected reopening, anyone waiting is taken off the line and told, staff get a bell message and booked clients a notification. `counter_sittings`: clocking in opens a counter, clocking out or a break closes it, and a supervisor's move shifts the person at once, with a bell message; the desk updates within 15 seconds. A counter's open time is the union of its sittings, so someone picking it up keeps it open. A shift nobody clocked out of is ended at closing time and marked `auto_closed`. Sessions record `started_at` (first check-in) and `ended_at`; ending early needs a reason. Moving a booking is status `rescheduled`, and the next booking links back through `rescheduled_from_id`.
+
+**Devices** (migration 064, `stations`). One row per Lyne Station: its pairing code while it waits (six letters, 15 minutes), a hash of its pairing secret and, once paired, a hash of its key, never the key; what it is (`kiosk` or `screen`), its location and lobby screen, who paired it and who unpaired it. The same migration adds `station` to `audit_logs.actor_type`. Codes nobody used are deleted a day after they expire.
 
 **Case watching** (migration 047). A supervisor can take a client's case, a branch manager or executive can assign one, and the watcher or a manager can transfer it or let it go (`/api/case-watch`, `case_watches`). One watcher at a time; the history stays, and the new supervisor gets a bell message. The watcher hears (`utils/caseAlerts.js`) when the client joins a line, however the visit ends, and when a flag changes. A flagged client with no watcher goes to the branch's supervisors when they join. Staff bell only, never the client. Cases have no due date and are not reopened. The report's Client Cases chapter counts cases watched, taken on and transferred.
 
@@ -353,7 +363,7 @@ Trust is the product, so security is layered. Every protected API request passes
 
 1. `helmet` headers, compression, request logging
 2. a CORS allowlist (`ALLOWED_ORIGINS`); native apps send no Origin and are allowed through
-3. rate limiting (`middleware/rateLimiter.js`): general, auth, queue join, OCR, and public polling limits. The general limit is 1,000 requests per 15 minutes per client address (`RATE_LIMIT_MAX`); `docker-compose.demo.yml` raises it to 20,000, because a demo laptop running the desk, the kiosk, the phone and the admin is one address
+3. rate limiting (`middleware/rateLimiter.js`): general, auth, queue join, OCR, and public polling limits. The general limit is 1,000 requests per 15 minutes per signed-in person or paired device, and per address only for calls with no sign-in (`RATE_LIMIT_MAX`, keyed by `callerKey` in `middleware/auth.js`): a courthouse's Wi-Fi or a mobile network puts hundreds of people behind one address, and counting them together refused 2,570 of 4,951 requests at 150 phones in the court-morning load test. Every limit counts once across the API's workers (`limiter()` in `rateLimiter.js`, shared through the primary process in `src/cluster.js`). `docker-compose.demo.yml` raises the limit to 20,000
 4. Supabase JWT verification (`middleware/auth.js`), using the publishable key, then two-factor: a staff token that has not passed its second factor (`aal2`) is refused where it is required (`src/lib/mfa.js`)
 5. session limiting (`middleware/sessionLimiter.js`)
 6. tenant access checks (`middleware/tenantAccess.js`)
@@ -451,6 +461,8 @@ docker compose --profile tools up -d adminer               # optional database b
 | Layer | What | Run |
 |---|---|---|
 | Unit / route wiring | Backend middleware chains, tenant scoping, wait maths, join window, payment ledger, end-of-day contract | `cd apps/backend && npm test` |
+| Lyne Station | What a device shows: code, kiosk or screen, reconnecting, unpaired | `npm --prefix apps/station test`; pairing and permissions in `apps/backend/test/db/stations.db.test.js` (`npm run test:db`) |
+| Load | A court morning replayed against a copy of the stack in Docker, with the droplet's CPU count: phones polling their tickets, clerks calling, kiosks checking in, lobby screens | `node tools/loadtest/court-morning.mjs --cpu-speed 1 --workers 2 --steps 150,400`; results in docs/HOSTING.md, "Court traffic" |
 | Data invariants | 18 rules checked against a live database (duplicate positions, stale tickets, code reuse…) | `node apps/backend/scripts/check-integrity.mjs` |
 | Properties | Position allocator and end-of-day lifecycle | `check-position-allocator.mjs`, `check-end-of-day.mjs` |
 | End to end | Playwright against the real admin and mobile web builds, including the verification-code leak check | `npm run test:e2e` (from the repo root, against the demo stack) |
@@ -460,7 +472,7 @@ docker compose --profile tools up -d adminer               # optional database b
 
 The invariant and property scripts take `MYSQL_*` from the environment and connect as the application user on purpose, which also proves the hardened grants are enough.
 
-GitHub Actions (`.github/workflows/ci.yml`) runs the correction checks, backend tests, the admin typecheck, the mobile typecheck and tests, and model tests on every push. `tools/checks/baseline.json` lists violations that predate a check; its counts may only go down. Dependabot opens weekly update pull requests against `staging`.
+GitHub Actions (`.github/workflows/ci.yml`) runs the correction checks, backend tests, the Lyne Station tests, the admin typecheck, the mobile typecheck and tests, and model tests on every push. `tools/checks/baseline.json` lists violations that predate a check; its counts may only go down. Dependabot opens weekly update pull requests against `staging`.
 
 Not yet covered: an automated end-to-end test of join → call → serve → notify through the real routes.
 
@@ -477,7 +489,7 @@ The full first-time setup is `deploy/README.md`. For a routine release:
    mysql --host="$MYSQL_HOST" --port="$MYSQL_PORT" --user=doadmin -p \
      --ssl-ca=secrets/mysql-ca.crt --ssl-mode=VERIFY_CA lyne < database/migrations/0NN_name.sql
    ```
-4. **Deploy.** `bash deploy/deploy.sh`. This builds the admin app (with Supabase's address and publishable key passed in from `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY` in `.env`, and stops if the bundle could not sign in) and the images, starts the containers, waits for `/health`, checks the public URL, and records the commit as last-good. It first resets every tracked file to world-readable (the API container runs as a non-root user, and a checkout made under `umask 077` once took production down with `EACCES` on `index.js`).
+4. **Deploy.** `bash deploy/deploy.sh`. This builds the admin app and, when `apps/mobile` has changed, the kiosk's web build into it at `/kiosk/` (the first time also installs the phone app's dependencies on the droplet, a few minutes; later builds are cached by the folder's git tree). It builds the admin app (with Supabase's address and publishable key passed in from `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY` in `.env`, and stops if the bundle could not sign in) and the images, starts the containers, waits for `/health`, checks the public URL, and records the commit as last-good. It first resets every tracked file to world-readable (the API container runs as a non-root user, and a checkout made under `umask 077` once took production down with `EACCES` on `index.js`).
    If `deploy/Caddyfile` changed, `deploy.sh` validates the new file and restarts the proxy (a second or two); a file that does not validate stops the deploy with the old proxy still serving.
 5. **Verify.** Run `bash deploy/verify.sh`; it should report no failures. The firewall and SSH checks need root and show as "to look at". Check the job lines in `docker logs lyne_api`, and look at the app on a phone.
 
@@ -525,6 +537,7 @@ Everything is in `docs/launch/`. In short:
 - The packaged app loads from its own `app://lyne-admin` origin. That origin must be in the server's `ALLOWED_ORIGINS`, otherwise every request is refused.
 - **Signing:** macOS needs the Apple Developer ID certificate and notarisation, or Gatekeeper refuses the app on first open. Windows needs an OV/EV code-signing certificate through a cloud HSM (SSL.com eSigner or DigiCert KeyLocker); this is not bought yet. Until then, `npm run build:win:unsigned` produces a working but unsigned installer. Details: `docs/launch/desktop-signing.md`.
 - Release links shown on the website come from `apps/website/src/lib/desktopRelease.ts`.
+- **Lyne Station** (`apps/station`, the kiosk and lobby-screen app) is built the same way: `npm --prefix apps/station run package:win` (unsigned) or `package:win:signed`, which signs with the admin app's `electron/sign-windows.js`. The installer goes on a thumb drive; see `docs/STATION_INSTALL.md`.
 - **Presentation mode** (for screen sharing): the screen icon in the top bar, or Ctrl/Cmd + Shift + P, enlarges the working area by 25% (`src/lib/presentation.ts`; it zooms `.qx-main` only, because the sidebar is sized to the window height). Remembered per computer. On the line desk, the action bar (Start Service, Transfer and the rest) sticks to the bottom of the window, so it is on screen at 1280×720 and 1366×768.
 
 ---
@@ -658,13 +671,14 @@ Nothing about an organisation is built into the mobile app, so onboarding never 
 |---|---|
 | `docs/FEATURE_MAP.md` | Every feature from the user's side, how to reach it, and what proves it works |
 | `deploy/README.md` | Setting up the droplet and database from scratch, and the routine deploy |
-| `docs/HOSTING.md` | Why production is shaped the way it is; hardening; growth triggers |
+| `docs/HOSTING.md` | Why production is shaped the way it is; hardening; measured court traffic and sizing; growth triggers |
 | `docs/SCALING.md` | What to change as load grows |
 | `docs/PROVIDER_SETUP.md` | Apple, Google and Supabase accounts, keys and sign-in providers |
 | `docs/launch/` | Store builds, listings, screenshots, reviewer notes, desktop signing, accounts |
 | `docs/app-review-notes.md` | The notes given to App Review |
 | `docs/CLIENT_ONBOARDING.md` | Bringing a new organisation live |
 | `docs/KIOSK_HARDWARE.md` | Kiosk devices and ticket printing |
+| `docs/STATION_INSTALL.md` | Setting up a Windows kiosk or lobby TV with Lyne Station, pairing it, retiring it |
 | `docs/LAUNCH_PROCUREMENT.md` | Accounts and purchases, with lead times |
 | `docs/TEST_ACCOUNTS.md` | Demo logins (staging / demo only) |
 | `docs/pre-launch-security-checklist.md` | The security checklist |
@@ -692,6 +706,7 @@ The live list is `docs/REMAINING_WORK.md`. The main items:
 - Google and Apple sign-in (they ship together).
 - An automated end-to-end test of join → call → serve → notify; alerting when the model worker stops refreshing.
 - **Before onboarding an organisation:** a platform-admin console, a Windows signing certificate, SMS sender registration, and one kiosk device to prove printing.
+- **Lyne Station:** not yet run on a real Windows PC (the installer builds; the watchdog task is untested); no automatic update; Android kiosks and TV boxes are not covered.
 - **Before a paid contract:** a payments provider, a data-retention policy, and encryption-at-rest confirmation.
 
 ---

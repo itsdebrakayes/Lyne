@@ -163,6 +163,23 @@ for (const f of tracked.filter((p) => /^apps\/mobile\/(App\.tsx|src\/.*\.tsx?)$/
   });
 }
 
+/* 10. A locking read that joins other tables names the table it locks (21 Dec 2026 load test: kiosk
+       check-ins and clerk calls each took an exclusive lock on the organisation's and the location's
+       rows through their joins, so a busy court queued behind one row and deadlocked, and the kiosk
+       said "Failed to check in"). */
+for (const f of tracked.filter((p) => /^apps\/backend\/(src|scripts)\/.*\.(js|mjs)$/.test(p))) {
+  const text = read(f);
+  for (const m of text.matchAll(/`(?:[^`\\]|\\.)*`/g)) {
+    const sql = m[0];
+    if (!/FOR UPDATE(?!\s+OF\b)/.test(sql)) continue;
+    if (/\bJOIN\b/i.test(sql) || /\$\{\s*\w*FROM\w*\s*\}/.test(sql)) {
+      const line = text.slice(0, m.index + sql.search(/FOR UPDATE/)).split('\n').length;
+      fail('lock-only-your-own-rows', `${f}:${line}`,
+        'Write FOR UPDATE OF <alias> naming the table whose rows this transaction changes (OF t for the ticket, OF ss for the sitting). A bare FOR UPDATE locks every joined row too, the branch and the organisation included, so every desk and kiosk in the building waits on one row and they deadlock.');
+    }
+  }
+}
+
 if (failures.length) {
   for (const x of failures) console.error(`\n✗ ${x.check}\n    ${x.where}\n    → ${x.fix}`);
   console.error(`\n${failures.length} repo check(s) failed.`);

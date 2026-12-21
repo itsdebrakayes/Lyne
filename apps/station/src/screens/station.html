@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self'" />
+    <title>Lyne Station</title>
+    <link rel="stylesheet" href="station.css" />
+  </head>
+  <body>
+    <main id="stage" aria-live="polite">
+      <section data-screen="starting">
+        <p class="eyebrow">Lyne Station</p>
+        <h1>Starting</h1>
+        <div class="dots" aria-hidden="true"><i></i><i></i><i></i></div>
+      </section>
+
+      <section data-screen="pairing">
+        <p class="eyebrow">Lyne Station</p>
+        <h1>Pair This Device</h1>
+        <p class="code" id="code" aria-label="Pairing code"></p>
+        <ol class="steps">
+          <li>On a computer, open <b>Lyne Admin</b> and go to <b>Settings</b>, then <b>Kiosks And Screens</b>.</li>
+          <li>Enter this code and choose what this device is for: the kiosk, or a lobby screen.</li>
+        </ol>
+        <p class="quiet" id="expires"></p>
+        <p class="quiet warn" id="pair-offline" hidden>Not connected to the network. The code works as soon as it is back.</p>
+      </section>
+
+      <section data-screen="reconnecting">
+        <p class="eyebrow" id="reconnect-name">Lyne Station</p>
+        <h1>Reconnecting</h1>
+        <p class="body">This screen lost its connection to Lyne. It comes back by itself as soon as the network does; nothing needs to be done here.</p>
+        <p class="quiet" id="retry"></p>
+      </section>
+
+      <section data-screen="message">
+        <p class="eyebrow" id="message-name">Lyne Station</p>
+        <h1 id="message-title"></h1>
+        <p class="body" id="message-body"></p>
+      </section>
+    </main>
+    <footer id="footer"></footer>
+    <script src="station.js"></script>
+  </body>
+</html>

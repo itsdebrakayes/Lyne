@@ -94,9 +94,6 @@ export default defineConfig(({ mode }) => {
         input: {
           // The Electron admin app. Stays at dist/index.html.
           main: path.resolve(__dirname, 'index.html'),
-          // The standalone lobby terminal — its own page, its own bundle, no
-          // admin session. Served to a tablet; never packaged into Electron.
-          kiosk: path.resolve(__dirname, 'kiosk.html'),
         },
       },
     },

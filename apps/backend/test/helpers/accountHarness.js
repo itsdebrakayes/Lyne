@@ -12,6 +12,7 @@
  */
 const express = require('express');
 const Module = require('module');
+const { stubSupabase } = require('./fakeSupabase');
 
 const squash = (sql) => sql.replace(/\s+/g, ' ').trim();
 
@@ -245,16 +246,7 @@ async function startWith({ serviceKey = 'service-key', deleteUser } = {}) {
   else delete process.env.SUPABASE_SERVICE_KEY;
 
   const adminDeleteUser = deleteUser || (async () => ({ error: null }));
-  stubModule('@supabase/supabase-js', {
-    createClient: () => ({
-      auth: {
-        getUser: async (token) => (ACTORS[token]
-          ? { data: { user: { id: token } }, error: null }
-          : { data: { user: null }, error: new Error('bad token') }),
-        admin: { deleteUser: adminDeleteUser },
-      },
-    }),
-  }, module);
+  stubSupabase(module, { userFor: (token) => (ACTORS[token] ? { id: token } : null), admin: { deleteUser: adminDeleteUser } });
   stubModule('../../src/db/pool', fakePool, module);
 
   // The service client is built once per process from SUPABASE_SERVICE_KEY.

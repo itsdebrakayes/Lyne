@@ -9,7 +9,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const express = require('express');
 const { seal, fingerprint } = require('../../src/lib/fieldCrypto');
-const Module = require('module');
+const { stubSupabase } = require('../helpers/fakeSupabase');
 
 const ENABLED = process.env.LYNE_TEST_DB === '1';
 const host = process.env.MYSQL_HOST || '127.0.0.1';
@@ -26,11 +26,6 @@ const claims = (t) => JSON.parse(Buffer.from(t.split('.')[1], 'base64url').toStr
 /* What the stubbed Supabase admin API holds: uid -> factors. */
 const factors = new Map();
 const deleted = [];
-
-function stubModule(request, exports, parent) {
-  const resolved = Module._resolveFilename(request, parent);
-  require.cache[resolved] = { id: resolved, filename: resolved, loaded: true, exports, children: [], paths: [] };
-}
 
 let pool;
 let server;
@@ -81,22 +76,16 @@ test('two-factor is enforced by the server, switched on by an enrolled executive
   process.env.SUPABASE_PUBLISHABLE_KEY = process.env.SUPABASE_PUBLISHABLE_KEY || 'test-key';
   process.env.SUPABASE_SERVICE_KEY = process.env.SUPABASE_SERVICE_KEY || 'test-service-key';
   const userFor = (uid, totp) => ({ id: uid, factors: totp ? [{ id: `${uid}-f`, factor_type: 'totp', status: 'verified' }] : [] });
-  stubModule('@supabase/supabase-js', {
-    createClient: () => ({
-      auth: {
-        getUser: async (token) => {
-          try { const c = claims(token); return { data: { user: userFor(c.sub, c.totp) }, error: null }; } catch { return { data: { user: null }, error: new Error('bad') }; }
-        },
-        admin: {
-          getUserById: async (uid) => ({ data: { user: userFor(uid, (factors.get(uid) || []).length > 0) }, error: null }),
-          mfa: {
-            listFactors: async ({ userId }) => ({ data: { factors: factors.get(userId) || [] }, error: null }),
-            deleteFactor: async ({ id, userId }) => { deleted.push(id); factors.set(userId, (factors.get(userId) || []).filter((f) => f.id !== id)); return { data: { id }, error: null }; },
-          },
-        },
+  stubSupabase(module, {
+    userFor: (token) => { const c = claims(token); return { ...userFor(c.sub, c.totp), aal: c.aal }; },
+    admin: {
+      getUserById: async (uid) => ({ data: { user: userFor(uid, (factors.get(uid) || []).length > 0) }, error: null }),
+      mfa: {
+        listFactors: async ({ userId }) => ({ data: { factors: factors.get(userId) || [] }, error: null }),
+        deleteFactor: async ({ id, userId }) => { deleted.push(id); factors.set(userId, (factors.get(userId) || []).filter((f) => f.id !== id)); return { data: { id }, error: null }; },
       },
-    }),
-  }, module);
+    },
+  });
 
   pool = require('../../src/db/pool');
   const { forgetOrg } = require('../../src/lib/mfa');

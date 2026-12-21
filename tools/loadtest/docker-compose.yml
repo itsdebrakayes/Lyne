@@ -1,0 +1,76 @@
+# The load test's own copy of Lyne: a fresh database built from schema.sql and
+# the migrations, and the API image, each held to the size it has in production
+# (droplet 2 vCPU / 4 GB, managed MySQL 1 vCPU / 2 GB unless LT_* says other).
+# Nothing here reaches the real database or Supabase: sign-in is answered by the
+# `auth` stand-in (lib/fakeSupabase.mjs), with keys court-morning.mjs makes. Started and removed by
+# court-morning.mjs; see docs/HOSTING.md, "Court traffic".
+name: lyne-loadtest
+
+services:
+  db:
+    image: mysql:8.0
+    command: --default-time-zone=America/Jamaica --max-connections=300
+    environment:
+      TZ: America/Jamaica
+      MYSQL_ROOT_PASSWORD: loadtest-root
+      MYSQL_DATABASE: lyne
+      MYSQL_USER: lyne
+      MYSQL_PASSWORD: loadtest
+    ports:
+      - "127.0.0.1:3399:3306"
+    volumes:
+      - ../../database:/lyne-sql:ro
+      - ../../database/docker-init.sh:/docker-entrypoint-initdb.d/00-lyne-init.sh:ro
+    cpus: ${LT_DB_CPUS:-1}
+    mem_limit: ${LT_DB_MEM:-2g}
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "-uroot", "-ploadtest-root"]
+      # Often until it is up, then hardly ever: each check starts a program, and
+      # one every 5 s took a third of a CPU as slow as production's.
+      start_interval: 2s
+      start_period: 180s
+      interval: 30m
+      timeout: 5s
+
+  auth:
+    image: node:20-alpine
+    command: ["node", "/loadtest/lib/fakeSupabase.mjs"]
+    environment:
+      PORT: 54321
+      JWKS_FILE: /loadtest/.run/jwks.json
+      USER_DELAY_MS: ${LT_SUPABASE_MS:-110}
+    volumes:
+      - ./:/loadtest:ro
+    ports:
+      - "127.0.0.1:54999:54321"
+
+  api:
+    build: ${LT_API_CONTEXT:-../../apps/backend}
+    image: lyne-loadtest-api
+    depends_on:
+      db:
+        condition: service_healthy
+      auth:
+        condition: service_started
+    environment:
+      TZ: America/Jamaica
+      NODE_ENV: production
+      PORT: 4000
+      MYSQL_HOST: db
+      MYSQL_PORT: 3306
+      MYSQL_USER: lyne
+      MYSQL_PASSWORD: loadtest
+      MYSQL_DATABASE: lyne
+      SUPABASE_URL: http://auth:54321
+      SUPABASE_PUBLISHABLE_KEY: loadtest-publishable-key
+      FIELD_ENCRYPTION_KEY: ${FIELD_ENCRYPTION_KEY}
+      ALLOWED_ORIGINS: http://localhost
+      TRUST_PROXY: "1"
+      RATE_LIMIT_MAX: ${RATE_LIMIT_MAX:-}
+      WEB_CONCURRENCY: ${WEB_CONCURRENCY:-1}
+      DB_POOL_SIZE: ${DB_POOL_SIZE:-}
+      TICKET_EXPIRY_ENABLED: "false"
+    ports:
+      - "127.0.0.1:4999:4000"
+    cpus: ${LT_API_CPUS:-2}
+    mem_limit: ${LT_API_MEM:-4g}

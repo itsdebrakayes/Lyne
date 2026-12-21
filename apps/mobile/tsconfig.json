@@ -5,6 +5,7 @@
   },
   "include": [
     "App.tsx",
+    "App.web.tsx",
     "src/**/*.ts",
     "src/**/*.tsx"
   ],

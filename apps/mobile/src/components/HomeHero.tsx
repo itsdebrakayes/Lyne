@@ -23,6 +23,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { AccessibilityInfo, Animated, Easing, Text, TouchableOpacity, View } from 'react-native';
 import { colors, font, shadow } from '../lib/theme';
 import { useInterval } from '../lib/timing';
+import FitText from './FitText';
 
 export interface HeroBeat {
   kicker: string;
@@ -241,9 +242,9 @@ export function HomeHero({
             {helper ? (
               <>
                 <View style={{ width: 7, height: 7, borderRadius: 4, backgroundColor: '#3fd07f' }} />
-                <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8} style={{ flexShrink: 1, fontFamily: font.extra, fontSize: 13.5, color: '#fff' }}>
+                <FitText numberOfLines={1} minimumFontScale={0.8} style={{ flexShrink: 1, fontFamily: font.extra, fontSize: 13.5, color: '#fff' }}>
                   Leave by {helper.leaveLabel}
-                </Text>
+                </FitText>
               </>
             ) : (
               <>

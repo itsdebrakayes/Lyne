@@ -16,6 +16,7 @@
  */
 const express = require('express');
 const Module = require('module');
+const { stubSupabase } = require('./fakeSupabase');
 
 const squash = (sql) => sql.replace(/\s+/g, ' ').trim();
 
@@ -377,15 +378,7 @@ function buildApp() {
   process.env.SUPABASE_URL = 'https://lifecycle-harness.test';
   process.env.SUPABASE_PUBLISHABLE_KEY = 'harness-key';
 
-  stubModule('@supabase/supabase-js', {
-    createClient: () => ({
-      auth: {
-        getUser: async (token) => (ACTORS[token]
-          ? { data: { user: { id: token } }, error: null }
-          : { data: { user: null }, error: new Error('bad token') }),
-      },
-    }),
-  }, module);
+  stubSupabase(module, { userFor: (token) => (ACTORS[token] ? { id: token } : null) });
   stubModule('../../src/db/pool', fakePool, module);
   // Push delivery is a network call to Expo; never make one from a test.
   stubModule('../../src/utils/pushSender', { sendPushToUser: async () => ({ sent: 0 }) }, module);

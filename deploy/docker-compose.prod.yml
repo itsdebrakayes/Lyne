@@ -106,8 +106,14 @@ services:
       # Caddy is the one proxy in front of us, so rate limits and logs see the
       # real client address instead of the container's gateway.
       TRUST_PROXY:              ${TRUST_PROXY:-1}
-      # Requests per 15 min per client address. Empty = the default of 1000.
+      # Requests per 15 min per signed-in person or paired device (per address
+      # for anyone not signed in). Empty = the default of 1000.
       RATE_LIMIT_MAX:           ${RATE_LIMIT_MAX:-}
+      # API workers (src/cluster.js), one per vCPU, and database connections
+      # each may hold: workers x pool must stay inside the managed database's
+      # connection limit. See docs/HOSTING.md, "Court traffic".
+      WEB_CONCURRENCY:          ${WEB_CONCURRENCY:-2}
+      DB_POOL_SIZE:             ${DB_POOL_SIZE:-10}
 
       # Error reporting. Empty = off completely; see env.production.example.
       SENTRY_DSN:               ${SENTRY_DSN:-}

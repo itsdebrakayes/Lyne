@@ -210,6 +210,10 @@ router.post('/portal-token', requireAuth, async (req, res) => {
 router.get('/me', requireAuth, async (req, res) => {
   try {
     if (req.dbUser) return res.json({ type: 'user', record: withPremiumState(req.dbUser) });
+    /* A paired Lyne Station kiosk is not a person: no profile, no two-factor. */
+    if (req.station) {
+      return res.json({ type: 'staff', record: req.dbStaff, station: true, mfa: { applies: false, org_requires: false, branch_requires: false, enrolled: false, required: false, aal: 'aal1', satisfied: true } });
+    }
     if (req.dbStaff) {
       const m = req.mfa || {};
       const mfa = { applies: !!m.applies, org_requires: !!m.orgRequires, branch_requires: !!m.branchRequires, enrolled: !!m.enrolled, required: !!m.required, aal: m.aal || 'aal1', satisfied: m.satisfied !== false };

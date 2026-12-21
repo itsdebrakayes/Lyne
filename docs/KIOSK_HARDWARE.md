@@ -87,8 +87,12 @@ mount, and a network dependency between them.
 
 ### Route C — Windows/Android mini-PC + monitor + printer
 
-Full flexibility, standard OS printing, and the existing **Electron admin app**
-could in principle run in kiosk mode. But it is three or four components to buy,
+**On Windows the software is built:** Lyne Station (`apps/station`, December 2026)
+installs from a thumb drive, pairs with a code and runs the kiosk or a lobby
+screen locked and full screen; see [STATION_INSTALL.md](STATION_INSTALL.md). It
+does not print. Android has no equivalent yet.
+
+Full flexibility and standard OS printing. But it is three or four components to buy,
 mount, cable and secure. I would only go here if a client insists on their own
 standard hardware.
 

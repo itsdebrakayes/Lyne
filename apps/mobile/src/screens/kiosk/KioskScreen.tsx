@@ -10,7 +10,7 @@
  * walk-in on somebody's behalf — and it is preserved as ClerkConsoleScreen for
  * the roaming-staff case, which needs a phone rather than a terminal.
  *
- * Ported from the admin-desktop terminal (src/kiosk/KioskApp.tsx), which was
+ * Ported from an admin-desktop mock-up of a terminal (removed 21 Dec 2026), which was
  * the design but never a working feature: its services, its branch and its
  * waiting counts were hardcoded, and issuing a ticket built a number in local
  * state without calling the API. Somebody who "took a ticket" on it joined no
@@ -53,6 +53,7 @@ import {
   TriageQuestions, UrgentNotice, triageComplete, triagePayload, type TriageAnswers, type TriageQuestion,
 } from '../../components/TriageQuestions';
 import { useInterval, useNow } from '../../lib/timing';
+import FitText from '../../components/FitText';
 
 interface WalkInTicket {
   id: string;
@@ -602,9 +603,8 @@ function Welcome({ org, branch, onStart, kx, services, court, caseOnly }: {
       <Text style={[greetingStyle(big ? kx.s(side ? 54 : 66) : 32), { color: colors.accent }]}>
         Welcome To
       </Text>
-      <Text
+      <FitText
         numberOfLines={org.length > 18 ? 2 : 1}
-        adjustsFontSizeToFit
         minimumFontScale={0.5}
         style={{
           alignSelf: 'stretch', textAlign: 'center', fontFamily: font.extra, color: colors.ink,
@@ -613,18 +613,17 @@ function Welcome({ org, branch, onStart, kx, services, court, caseOnly }: {
         }}
       >
         {org}
-      </Text>
+      </FitText>
       {!!branch && (
-        <Text
+        <FitText
           numberOfLines={1}
-          adjustsFontSizeToFit
           style={{
             alignSelf: 'stretch', textAlign: 'center', fontFamily: font.semibold,
             fontSize: big ? kx.s(side ? 40 : 46) : 22, color: colors.sub, marginTop: big ? kx.s(12) : 8,
           }}
         >
           {branch}
-        </Text>
+        </FitText>
       )}
     </View>
   );
@@ -641,12 +640,12 @@ function Welcome({ org, branch, onStart, kx, services, court, caseOnly }: {
           paddingVertical: big ? kx.s(42) : 28, paddingHorizontal: big ? kx.s(30) : 18,
         }}
       >
-        <Text numberOfLines={1} adjustsFontSizeToFit style={{
+        <FitText numberOfLines={1} style={{
           alignSelf: 'stretch', fontFamily: font.extra, fontSize: big ? kx.s(56) : 26, color: ON_BLUE.ink,
           letterSpacing: big ? -1.2 : -0.6, textAlign: 'center',
         }}>
           Touch Anywhere To Begin
-        </Text>
+        </FitText>
         <Text lineBreakStrategyIOS="push-out" textBreakStrategy="balanced" style={{
           fontFamily: font.semibold, fontSize: big ? kx.s(25) : 15, color: ON_BLUE.sub,
           textAlign: 'center', marginTop: big ? kx.s(10) : 8, marginBottom: big ? kx.s(12) : 8,
@@ -679,10 +678,10 @@ function Welcome({ org, branch, onStart, kx, services, court, caseOnly }: {
               flexDirection: one ? 'row' : 'column', alignItems: one ? 'center' : 'flex-start',
               justifyContent: 'space-between', gap: big ? kx.s(6) : 4, ...shadow.card,
             }}>
-              <Text numberOfLines={1} style={{ fontFamily: font.extra, fontSize: big ? kx.s(28) : 16, color: colors.ink, flexShrink: 1 }}>
+              <FitText numberOfLines={2} minimumFontScale={0.6} style={{ fontFamily: font.extra, fontSize: big ? kx.s(28) : 16, color: colors.ink, flexShrink: 1 }}>
                 {s.name}
-              </Text>
-              <Text numberOfLines={1} style={{ fontFamily: font.semibold, fontSize: big ? kx.s(22) : 14, color: colors.sub }}>
+              </FitText>
+              <Text numberOfLines={2} style={{ fontFamily: font.semibold, fontSize: big ? kx.s(22) : 14, color: colors.sub }}>
                 {waiting === 0 ? 'No One Waiting' : (
                   <>
                     <Text style={{ fontFamily: font.extra, color: colors.ink }}>{waiting}</Text> Waiting · About{' '}
@@ -820,14 +819,13 @@ function ChooseService({ services, onPick, onBack, kx, help, total = 3, court = 
         </View>
 
         <View>
-          <Text
+          <FitText
             numberOfLines={2}
-            adjustsFontSizeToFit
             minimumFontScale={0.7}
             style={{ fontFamily: font.extra, fontSize: kx.s(T.name), lineHeight: kx.s(T.nameLH), color: colors.ink, letterSpacing: -1 }}
           >
             {s.name}
-          </Text>
+          </FitText>
           {!!s.description && (
             <Text numberOfLines={2} style={{ fontFamily: font.semibold, fontSize: kx.s(T.desc), lineHeight: kx.s(T.desc * 1.38), color: colors.sub, marginTop: kx.s(8) }}>
               {s.description}
@@ -841,11 +839,11 @@ function ChooseService({ services, onPick, onBack, kx, help, total = 3, court = 
           justifyContent: 'space-between', gap: kx.s(4),
           paddingTop: kx.s(size === 'hero' ? 24 : 14), borderTopWidth: 1.5, borderTopColor: colors.borderSoft,
         }}>
-          <Text numberOfLines={1} adjustsFontSizeToFit style={{
+          <FitText numberOfLines={1} style={{
             fontFamily: font.extra, fontSize: kx.s(T.wait), color: busy ? colors.busy : colors.ink, letterSpacing: -1.2,
           }}>
             {waiting ? waitText(wait) : 'No Wait'}
-          </Text>
+          </FitText>
           <Text style={{ fontFamily: font.bold, fontSize: kx.s(T.waiting), color: colors.sub }}>
             {waiting ? `${waiting} Waiting` : 'No One Waiting'}
           </Text>
@@ -977,9 +975,8 @@ function Confirm({ svc, onBack, onNext, kx, total = 3, sector }: {
           paddingVertical: big ? kx.s(long ? 16 : 28) : 24, paddingHorizontal: big ? kx.s(44) : 24,
           alignItems: 'center', justifyContent: 'center', ...shadow.hero,
         }}>
-          <Text
+          <FitText
             numberOfLines={1}
-            adjustsFontSizeToFit
             style={{
               alignSelf: 'stretch', textAlign: 'center', fontFamily: font.extra, color: '#fff', letterSpacing: big ? -4 : -2.4,
               fontSize: big ? kx.s(!waiting ? 140 : wait < 60 ? (long ? 120 : 160) : 108) : 58,
@@ -990,7 +987,7 @@ function Confirm({ svc, onBack, onNext, kx, total = 3, sector }: {
               : wait < 60
                 ? <>{wait}<Text style={{ fontSize: big ? kx.s(56) : 20, color: 'rgba(255,255,255,.62)', letterSpacing: -1 }}> min</Text></>
                 : waitText(wait)}
-          </Text>
+          </FitText>
           <Text style={{ fontFamily: font.extra, fontSize: big ? kx.s(24) : 12.5, color: 'rgba(255,255,255,.66)', letterSpacing: 2.6, marginTop: big ? kx.s(6) : 8 }}>
             {waiting ? 'ESTIMATED WAIT' : 'YOU ARE NEXT'}
           </Text>
@@ -1225,7 +1222,7 @@ function Details({
                 }}>
                   <Text style={{ fontFamily: font.extra, fontSize: kx.s(22), color: colors.accentInk }}>{i + 1}</Text>
                 </View>
-                <Text numberOfLines={1} adjustsFontSizeToFit style={{ fontFamily: font.extra, fontSize: kx.s(24), color: colors.ink, marginTop: kx.s(4) }}>{title}</Text>
+                <FitText numberOfLines={1} style={{ fontFamily: font.extra, fontSize: kx.s(24), color: colors.ink, marginTop: kx.s(4) }}>{title}</FitText>
                 <Text style={{ fontFamily: font.semibold, fontSize: kx.s(19), lineHeight: kx.s(26), color: colors.sub }}>{body}</Text>
               </View>
             ))}
@@ -1379,12 +1376,12 @@ function Ticket({ ticket, serviceName, notify, onDone, kx, help, court }: {
               {court ? "You're Checked In" : "You're In The Line"}
             </Text>
           </View>
-          <Text numberOfLines={1} adjustsFontSizeToFit style={{
+          <FitText numberOfLines={1} style={{
             fontFamily: font.extra, fontSize: big ? kx.s(upright ? 144 : 120) : 64, color: '#fff',
             letterSpacing: big ? -4 : -3, alignSelf: 'stretch', textAlign: 'center',
           }}>
             {room ? room.room : ticket.ticket_number}
-          </Text>
+          </FitText>
           {room ? (
             <Text style={{ fontFamily: font.bold, fontSize: big ? kx.s(28) : 16, color: 'rgba(255,255,255,.76)', textAlign: 'center' }}>
               {room.where.replace(`${room.room}, `, '')}
@@ -1412,9 +1409,9 @@ function Ticket({ ticket, serviceName, notify, onDone, kx, help, court }: {
               flex: 1, alignItems: 'center', paddingHorizontal: 8,
               borderLeftWidth: i ? 1.5 : 0, borderLeftColor: colors.borderSoft,
             }}>
-              <Text numberOfLines={1} adjustsFontSizeToFit style={{ fontFamily: font.extra, fontSize: big ? kx.s(42) : 20, color: colors.ink, letterSpacing: -1 }}>
+              <FitText numberOfLines={1} style={{ fontFamily: font.extra, fontSize: big ? kx.s(42) : 20, color: colors.ink, letterSpacing: -1 }}>
                 {value}
-              </Text>
+              </FitText>
               <Text style={{ fontFamily: font.bold, fontSize: big ? kx.s(19) : 11.5, color: colors.sub, marginTop: big ? kx.s(2) : 4, textAlign: 'center' }}>
                 {label}
               </Text>

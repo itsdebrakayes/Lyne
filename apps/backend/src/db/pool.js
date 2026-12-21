@@ -62,7 +62,9 @@ const pool = mysql.createPool({
   password:           process.env.MYSQL_PASSWORD || '',
   database:           process.env.MYSQL_DATABASE || 'lyne',
   waitForConnections: true,
-  connectionLimit:    20,
+  /* Per API worker: WEB_CONCURRENCY workers hold up to this many each, and
+     the managed database's own limit has to cover them all (docs/HOSTING.md). */
+  connectionLimit:    Number(process.env.DB_POOL_SIZE) || 20,
   queueLimit:         0,
   /**
    * MUST stay in the same wall-clock frame as the database session.

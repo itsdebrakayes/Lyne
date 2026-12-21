@@ -1,16 +1,22 @@
 /**
- * auth.js — Supabase Auth verification middleware
+ * auth.js — who is calling, proven, and what they may do.
  *
- * Every protected route sends the Supabase JWT in the Authorization header.
- * This middleware verifies it with the Supabase client and attaches the
- * decoded user to req.supabaseUser.  It also looks up the matching MySQL
- * record (users or staff) and attaches it as req.dbUser / req.dbStaff.
+ * Every protected route sends a credential in the Authorization header:
+ *   Bearer <Supabase token>   a person. The token's signature is checked here,
+ *                             against the project's published keys (cached by the
+ *                             Supabase client), not by a call to Supabase: that
+ *                             call cost 80–250 ms on every request and failed
+ *                             whenever Supabase did. Staff still get the full
+ *                             Supabase user when two-factor needs it (factors).
+ *   Station <token>           a paired kiosk or lobby TV (lib/stations.js).
+ * The matching MySQL record is attached as req.dbUser / req.dbStaff.
  */
 
 const { createClient } = require('@supabase/supabase-js');
 const pool = require('../db/pool');
 const { sessionLimiter } = require('./sessionLimiter');
 const { mfaState, openBeforeCode, refusal } = require('../lib/mfa');
+const { stationByToken, kioskActor } = require('../lib/stations');
 
 // JWT verification must use a publishable/anon key. Service-role keys are
 // intentionally not accepted here because this middleware runs on every
@@ -19,7 +25,63 @@ const supabaseKey = process.env.SUPABASE_PUBLISHABLE_KEY
   || process.env.SUPABASE_ANON_KEY
   || '';
 const supabaseUrl = process.env.SUPABASE_URL || '';
-const supabase = supabaseUrl && supabaseKey ? createClient(supabaseUrl, supabaseKey) : null;
+const supabase = supabaseUrl && supabaseKey
+  ? createClient(supabaseUrl, supabaseKey, { auth: { persistSession: false, autoRefreshToken: false } })
+  : null;
+
+/* The Supabase user as the token itself states it. Everything a route reads
+   from req.supabaseUser is in the token (id, email, metadata), except the
+   two-factor factors, which withFactors() fetches when they matter. */
+const userFromClaims = (c) => ({
+  id: c.sub,
+  email: c.email || null,
+  phone: c.phone || null,
+  user_metadata: c.user_metadata || {},
+  app_metadata: c.app_metadata || {},
+  aal: c.aal || 'aal1',
+  is_anonymous: Boolean(c.is_anonymous),
+});
+
+const CALLER = Symbol('caller');
+
+/**
+ * Who is calling, proven, memoised on the request so the general limiter can
+ * count by it (per person, not per address) and requireAuth reuses it.
+ *   { kind: 'person', id, claims, token }  a Supabase token that verifies
+ *   { kind: 'station', id, station }       a paired device
+ *   { kind: 'invalid', reason }            a credential that proves nothing
+ *   null                                   nobody signed in
+ */
+function identify(req) {
+  if (!req[CALLER]) req[CALLER] = resolveCaller(String(req.headers.authorization || ''));
+  return req[CALLER];
+}
+
+async function resolveCaller(header) {
+  if (header.startsWith('Station ')) {
+    const station = await stationByToken(header.slice(8).trim());
+    return station ? { kind: 'station', id: station.id, station } : { kind: 'invalid', reason: 'station' };
+  }
+  if (!header.startsWith('Bearer ')) return null;
+  if (!supabase) return { kind: 'invalid', reason: 'unconfigured' };
+  const token = header.slice(7).trim();
+  try {
+    const { data, error } = await supabase.auth.getClaims(token);
+    if (error || !data?.claims?.sub) return { kind: 'invalid', reason: 'token' };
+    return { kind: 'person', id: data.claims.sub, claims: data.claims, token };
+  } catch {
+    return { kind: 'invalid', reason: 'token' };
+  }
+}
+
+/** Never throws: a limiter key, and nothing more, is decided from this. */
+async function callerKey(req) {
+  try {
+    const caller = await identify(req);
+    if (caller?.kind === 'person' || caller?.kind === 'station') return `${caller.kind}:${caller.id}`;
+  } catch { /* counted by address */ }
+  return null;
+}
 
 async function lookupActorBySupabaseUid(supabaseUid, db = pool) {
   const [staffRows] = await db.query(
@@ -56,23 +118,36 @@ async function lookupActorBySupabaseUid(supabaseUid, db = pool) {
   return {};
 }
 
+/* Two-factor needs the person's enrolled factors only to say which prompt to
+   show (a code, or set-up) and on the two-factor screens. Those few requests
+   fetch the full Supabase user; every other staff request does without. */
+const NEEDS_FACTORS = /^\/api\/auth\/(me|mfa)(\/|$)/;
+
 async function requireAuth(req, res, next) {
-  if (!supabase) {
-    return res.status(503).json({ error: 'Authentication service is not configured.' });
+  let caller;
+  try {
+    caller = await identify(req);
+  } catch (err) {
+    console.error('[Auth] identify:', err.message);
+    return res.status(503).json({ error: 'Could not check your account. Try again in a moment.' });
   }
-  const authHeader = req.headers.authorization;
-  if (!authHeader || !authHeader.startsWith('Bearer ')) {
-    return res.status(401).json({ error: 'Missing or invalid Authorization header.' });
-  }
-
-  const token = authHeader.split(' ')[1];
-
-  // Verify JWT with Supabase
-  const { data: { user }, error } = await supabase.auth.getUser(token);
-  if (error || !user) {
+  if (!caller) return res.status(401).json({ error: 'Missing or invalid Authorization header.' });
+  if (caller.kind === 'invalid') {
+    if (caller.reason === 'unconfigured') return res.status(503).json({ error: 'Authentication service is not configured.' });
+    if (caller.reason === 'station') {
+      return res.status(401).json({ error: 'This device is no longer paired. A manager can pair it again.', code: 'station_unpaired' });
+    }
     return res.status(401).json({ error: 'Invalid or expired token.' });
   }
 
+  if (caller.kind === 'station') {
+    if (caller.station.kind !== 'kiosk') return res.status(403).json({ error: 'A lobby screen only shows the calls.' });
+    req.station = caller.station;
+    req.dbStaff = kioskActor(caller.station);
+    return next();
+  }
+
+  const user = userFromClaims(caller.claims);
   req.supabaseUser = user;
 
   try {
@@ -81,7 +156,13 @@ async function requireAuth(req, res, next) {
        so a stolen password cannot reach a single staff route: the app's code
        prompt is a convenience on top of this, not the protection. */
     if (req.dbStaff) {
-      req.mfa = await mfaState(req.dbStaff, user, token);
+      req.mfa = await mfaState(req.dbStaff, user, caller.token);
+      if (!req.mfa.satisfied || NEEDS_FACTORS.test(String(req.originalUrl || '').split('?')[0])) {
+        const { data, error } = await supabase.auth.getUser(caller.token);
+        if (error || !data?.user) return res.status(401).json({ error: 'Invalid or expired token.' });
+        req.supabaseUser = { ...user, ...data.user };
+        req.mfa = await mfaState(req.dbStaff, req.supabaseUser, caller.token);
+      }
       if (!req.mfa.satisfied && !openBeforeCode(req)) {
         const { status, body } = refusal(req.mfa);
         return res.status(status).json(body);
@@ -113,20 +194,14 @@ async function requireAuth(req, res, next) {
  */
 async function optionalAuth(req, _res, next) {
   try {
-    const authHeader = req.headers.authorization;
-    if (!supabase || !authHeader?.startsWith('Bearer ')) return next();
-
-    const { data, error } = await supabase.auth.getUser(authHeader.split(' ')[1]);
-    if (error || !data?.user) return next();
-
-    req.supabaseUser = data.user;
-    const actor = await lookupActorBySupabaseUid(data.user.id);
+    const caller = await identify(req);
+    if (caller?.kind !== 'person') return next();
+    const user = userFromClaims(caller.claims);
+    const actor = await lookupActorBySupabaseUid(user.id);
     /* A staff session still waiting for its two-factor code is not a staff
        identity yet: attach nothing rather than a half-proven one. */
-    if (actor.dbStaff && !(await mfaState(actor.dbStaff, data.user, authHeader.split(' ')[1])).satisfied) {
-      delete req.supabaseUser;
-      return next();
-    }
+    if (actor.dbStaff && !(await mfaState(actor.dbStaff, user, caller.token)).satisfied) return next();
+    req.supabaseUser = user;
     Object.assign(req, actor);
   } catch {
     /* Identification is a bonus here, never a gate. */
@@ -150,4 +225,4 @@ function requireRole(...roles) {
   };
 }
 
-module.exports = { requireAuth, optionalAuth, requireRole, lookupActorBySupabaseUid };
+module.exports = { requireAuth, optionalAuth, requireRole, lookupActorBySupabaseUid, identify, callerKey };

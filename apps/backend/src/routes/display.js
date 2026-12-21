@@ -34,7 +34,7 @@ const { createHash, randomBytes, randomUUID } = require('crypto');
 const { z } = require('zod');
 const pool = require('../db/pool');
 const { requireAuth } = require('../middleware/auth');
-const { requireStaffRole, assertBusinessAccess, assertBranchAccess } = require('../middleware/tenantAccess');
+const { requireStaffRole, assertBusinessAccess, assertBranchAccess, branchInReach } = require('../middleware/tenantAccess');
 const { displayPayload, forget, sayTimes, SAY_TIMES_MAX, TOKEN_SHAPE } = require('../lib/lobbyDisplay');
 
 const PAGE = fs.readFileSync(path.join(__dirname, '../display/display.html'));
@@ -167,18 +167,11 @@ async function silence(conn, req, businessId, screens) {
   for (const s of screens) await audit(conn, req, businessId, 'lobby_display_say_times_0', s.id);
 }
 
-async function branchAllowed(req, branchId) {
-  const [rows] = await pool.query('SELECT business_id FROM branches WHERE id = ? AND is_active = TRUE LIMIT 1', [branchId]);
-  if (!rows.length) return null;
-  if (!assertBusinessAccess(req, rows[0].business_id) || !assertBranchAccess(req, branchId)) return null;
-  return rows[0].business_id;
-}
-
 manage.get('/', requireAuth, requireStaffRole('manager', 'executive'), async (req, res) => {
   try {
     const branchId = String(req.query.branch_id || req.dbStaff.branch_id || '');
     if (!branchId) return res.status(400).json({ error: 'branch_id is required.' });
-    if (!await branchAllowed(req, branchId)) return res.status(403).json({ error: 'You do not have access to this branch.' });
+    if (!await branchInReach(req, branchId)) return res.status(403).json({ error: 'You do not have access to this branch.' });
     const [rows] = await pool.query(
       `SELECT d.*, s.name AS service_name, st.full_name AS created_by
          FROM lobby_displays d
@@ -202,7 +195,7 @@ manage.post('/', requireAuth, requireStaffRole('manager', 'executive'), async (r
   const branchId = parsed.data.branch_id || req.dbStaff.branch_id;
   if (!branchId) return res.status(400).json({ error: 'Choose a branch for this screen.' });
   try {
-    const businessId = await branchAllowed(req, branchId);
+    const businessId = await branchInReach(req, branchId);
     if (!businessId) return res.status(403).json({ error: 'You do not have access to this branch.' });
     if (serviceId) {
       const [svc] = await pool.query('SELECT 1 FROM services WHERE id = ? AND business_id = ? LIMIT 1', [serviceId, businessId]);

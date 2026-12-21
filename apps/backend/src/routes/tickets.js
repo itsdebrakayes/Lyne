@@ -1216,7 +1216,7 @@ router.put('/:id/incomplete', requireAuth, requireTicketAccess, async (req, res)
        JOIN queues q ON t.queue_id = q.id
        JOIN branches b ON q.branch_id = b.id
        JOIN services s ON q.service_id = s.id
-       WHERE t.id = ? FOR UPDATE`,
+       WHERE t.id = ? FOR UPDATE OF t`,
       [req.params.id]
     );
     if (!tickets.length || tickets[0].user_id !== req.dbUser.id) {
@@ -1275,7 +1275,7 @@ router.put('/:id/status', requireAuth, requireStaffRole('line_staff', 'manager',
        JOIN queues q ON t.queue_id = q.id
        JOIN branches b ON q.branch_id = b.id
        JOIN services s ON q.service_id = s.id
-       WHERE t.id = ? FOR UPDATE`,
+       WHERE t.id = ? FOR UPDATE OF t`,
       [req.params.id]
     );
     if (!tickets.length) {
@@ -1570,7 +1570,7 @@ router.post('/:id/transfer', requireAuth, requireStaffRole('line_staff', 'manage
          FROM queue_tickets t
          JOIN queues q ON q.id = t.queue_id
          JOIN services s ON s.id = q.service_id
-        WHERE t.id = ? FOR UPDATE`,
+        WHERE t.id = ? FOR UPDATE OF t`,
       [req.params.id]);
     if (!ticket) { await conn.rollback(); return res.status(404).json({ error: 'Ticket not found.' }); }
     if (ticket.status !== 'in_service') {
@@ -1581,7 +1581,7 @@ router.post('/:id/transfer', requireAuth, requireStaffRole('line_staff', 'manage
     const [[target]] = await conn.query(
       `SELECT q.*, s.name AS service_name, s.ticket_prefix, s.base_avg_time_minutes
          FROM queues q JOIN services s ON s.id = q.service_id
-        WHERE q.id = ? AND q.is_active = TRUE FOR UPDATE`,
+        WHERE q.id = ? AND q.is_active = TRUE FOR UPDATE OF q`,
       [targetQueueId]);
     if (!target || target.branch_id !== ticket.branch_id) {
       await conn.rollback();

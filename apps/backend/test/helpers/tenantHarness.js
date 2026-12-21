@@ -14,6 +14,7 @@
  */
 const express = require('express');
 const Module = require('module');
+const { stubSupabase } = require('./fakeSupabase');
 
 // ── Fixture world ─────────────────────────────────────────────
 // Two businesses that must never see each other, and a second branch inside
@@ -129,15 +130,7 @@ function buildApp() {
 
   // A token is the actor id. Verification is Supabase's job, not ours, and it
   // is the only part of the auth path these tests are not exercising.
-  stubModule('@supabase/supabase-js', {
-    createClient: () => ({
-      auth: {
-        getUser: async (token) => (ACTORS[token]
-          ? { data: { user: { id: token } }, error: null }
-          : { data: { user: null }, error: new Error('bad token') }),
-      },
-    }),
-  }, module);
+  stubSupabase(module, { userFor: (token) => (ACTORS[token] ? { id: token } : null) });
 
   stubModule('../../src/db/pool', fakePool, module);
 

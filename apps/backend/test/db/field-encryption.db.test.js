@@ -11,6 +11,7 @@ const crypto = require('node:crypto');
 const express = require('express');
 const Module = require('module');
 const mysql = require('mysql2/promise');
+const { stubSupabase } = require('../helpers/fakeSupabase');
 
 const ENABLED = process.env.LYNE_TEST_DB === '1';
 const host = process.env.MYSQL_HOST || '127.0.0.1';
@@ -32,9 +33,7 @@ test('walk-in and app-user personal details are stored sealed, read back plain, 
   process.env.FIELD_ENCRYPTION_KEY = crypto.randomBytes(32).toString('base64');
   process.env.SUPABASE_URL = process.env.SUPABASE_URL || 'https://field-encryption-test.invalid';
   process.env.SUPABASE_PUBLISHABLE_KEY = process.env.SUPABASE_PUBLISHABLE_KEY || 'test-key';
-  stubModule('@supabase/supabase-js', {
-    createClient: () => ({ auth: { getUser: async (token) => ({ data: { user: { id: token, email: `${token}@Example.test`, user_metadata: { full_name: 'Fet Person' } } }, error: null }) } }),
-  }, module);
+  stubSupabase(module, { userFor: (token) => ({ id: token, email: `${token}@Example.test`, user_metadata: { full_name: 'Fet Person' } }) });
   stubModule('../../src/utils/pushSender', { sendPushToUser: async () => ({ sent: 0 }) }, module);
 
   const pool = require('../../src/db/pool');

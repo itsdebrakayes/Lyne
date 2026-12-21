@@ -7,7 +7,8 @@
  *
  * What it does:
  *   1. Checks token_revocations — rejects any token that has been explicitly revoked.
- *   2. Upserts a row in user_sessions for the current token, updating last_seen_at.
+ *   2. Upserts a row in user_sessions for the current token, updating last_seen_at
+ *      (at most once a minute per token: SESSION_WRITE_MS).
  *   3. After upsert, counts active (non-expired) sessions for this supabase_uid.
  *      If the count exceeds MAX_SESSIONS, the OLDEST sessions are evicted.
  *
@@ -28,6 +29,15 @@ const MAX_SESSIONS_BY_TYPE = {
 };
 // Session TTL matches Supabase default JWT expiry (1 hour), extended by refresh activity
 const SESSION_TTL_HOURS = 1;
+
+/* How often a live session's row is written. The row says the session exists
+   (for the cap below) and when it was last used (staff presence counts
+   "online" as seen in the last 5 minutes). Writing it on every request was the
+   database's largest cost on a court morning: 64% of its time at 400 phones
+   (tools/loadtest, 21 Dec 2026). Once a minute per session, per API worker,
+   says the same. The revocation check still runs on every request. */
+const SESSION_WRITE_MS = 60_000;
+const written = new Map();
 
 /**
  * Extract the JWT ID (jti) claim from a raw Bearer token without full re-verification.
@@ -67,6 +77,7 @@ async function sessionLimiter(req, res, next) {
     if (revoked.length > 0) {
       return res.status(401).json({ error: 'Token has been revoked. Please log in again.' });
     }
+    if (jti && (written.get(jti) || 0) > Date.now() - SESSION_WRITE_MS) return next();
 
     // ── 2. Upsert session record ────────────────────────────────
     const fallbackExpiry = Date.now() + SESSION_TTL_HOURS * 60 * 60 * 1000;
@@ -110,6 +121,10 @@ async function sessionLimiter(req, res, next) {
         `DELETE FROM user_sessions WHERE id IN (${toEvict.map(() => '?').join(',')})`,
         toEvict
       );
+    }
+    if (jti) {
+      if (written.size > 50_000) written.clear();
+      written.set(jti, Date.now());
     }
 
     next();

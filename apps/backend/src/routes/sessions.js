@@ -492,7 +492,7 @@ router.post('/public/:id/register', optionalAuth, async (req, res) => {
     // FOR UPDATE: rule 4. Two people registering for the last place at the same
     // moment must not both be told yes.
     const [rows] = await conn.query(
-      `SELECT ${SESSION_SELECT} ${SESSION_FROM} WHERE ss.id = ? FOR UPDATE`,
+      `SELECT ${SESSION_SELECT} ${SESSION_FROM} WHERE ss.id = ? FOR UPDATE OF ss`,
       [req.params.id]
     );
     if (!rows.length || !PUBLIC_STATUSES.includes(rows[0].status)) {
@@ -1395,7 +1395,7 @@ router.post('/:id/registrations', requireAuth,
     try {
       await conn.beginTransaction();
       const [rows] = await conn.query(
-        `SELECT ${SESSION_SELECT} ${SESSION_FROM} WHERE ss.id = ? FOR UPDATE`, [req.params.id]
+        `SELECT ${SESSION_SELECT} ${SESSION_FROM} WHERE ss.id = ? FOR UPDATE OF ss`, [req.params.id]
       );
       if (!rows.length) { await conn.rollback(); return res.status(404).json({ error: 'Session not found.' }); }
       const session = rows[0];
@@ -1551,7 +1551,7 @@ router.post('/check-in-by-reference', requireAuth,
           WHERE ss.session_date = CURDATE() AND ss.business_id = ?
             AND ss.status IN ('open','closed','in_progress')
             ${branchId ? 'AND ss.branch_id = ?' : ''}
-          ORDER BY ss.starts_at LIMIT 1 FOR UPDATE`,
+          ORDER BY ss.starts_at LIMIT 1 FOR UPDATE OF ss`,
         branchId ? [key, req.dbStaff?.business_id, branchId] : [key, req.dbStaff?.business_id]
       );
       session = found[0];
@@ -1656,7 +1656,7 @@ router.post('/court-date', requireAuth, async (req, res) => {
          JOIN session_cause_list cl ON cl.session_id = ss.id AND cl.reference_key = ?
         WHERE ss.session_date = ? AND ss.session_date >= CURDATE() AND b.sector = 'judiciary'
           AND ss.status IN (${PUBLIC_STATUSES.map(() => '?').join(',')}) ${scope}
-        ORDER BY ss.starts_at LIMIT 1 FOR UPDATE`,
+        ORDER BY ss.starts_at LIMIT 1 FOR UPDATE OF ss`,
       [key, parsed.data.date, ...PUBLIC_STATUSES, ...(parsed.data.business_id ? [parsed.data.business_id] : [])]
     );
     session = found[0];
@@ -1744,7 +1744,7 @@ router.post('/check-in-by-case', requireAuth, async (req, res) => {
       `SELECT ${SESSION_SELECT} ${SESSION_FROM}
          JOIN session_cause_list cl ON cl.session_id = ss.id AND cl.reference_key = ?
         WHERE ss.session_date = CURDATE() AND ss.status IN ('open','closed','in_progress')
-        ORDER BY ss.starts_at LIMIT 1 FOR UPDATE`,
+        ORDER BY ss.starts_at LIMIT 1 FOR UPDATE OF ss`,
       [key]
     );
     session = found[0];

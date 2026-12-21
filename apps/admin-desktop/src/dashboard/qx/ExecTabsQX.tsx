@@ -31,11 +31,12 @@ import { DataExportPanel } from '../../components/dashboard/DataExportPanel';
 import { AuditLogPanel } from '../../components/dashboard/AuditLogPanel';
 import { MicrosoftAccountPanel, OrgTwoFactorPanel } from '../../components/dashboard/TwoFactorPanel';
 import { LobbyScreensPanel } from '../../components/dashboard/LobbyScreensPanel';
+import { StationsPanel } from '../../components/dashboard/StationsPanel';
 import { SettingsMenu } from '../../components/dashboard/SettingsMenu';
 import { TargetHistory } from './TargetHistory';
 import {
   Activity, AlertTriangle, Award, Building2, CalendarOff, Check, CheckCircle2, ChevronDown, ChevronLeft,
-  ChevronRight, Clock, Download, Eye, FileSpreadsheet, FileText, Headphones, KeyRound, Mail, MessageSquare, MonitorPlay,
+  ChevronRight, Clock, Download, Eye, FileSpreadsheet, FileText, Headphones, KeyRound, Mail, MessageSquare, MonitorPlay, MonitorSmartphone,
   ScrollText, ShieldCheck, TrendingUp, Users, Waypoints, Zap, PlayCircle,
 } from 'lucide-react';
 import {
@@ -1420,6 +1421,7 @@ export function ExecSettings() {
         { key: 'general', group: 'The Organisation', label: 'General', icon: Building2, find: 'name report prepared by', body: general },
         { key: 'closures', group: 'The Organisation', label: 'Closures And Outages', icon: CalendarOff, find: 'holiday close outage day off', body: <ClosuresPanel span={12} branches={places} /> },
         { key: 'screens', group: 'The Organisation', label: 'Lobby Screens', icon: MonitorPlay, find: 'tv now serving signage display kiosk', body: <LobbyScreensPanel span={12} branches={places} /> },
+        { key: 'stations', group: 'The Organisation', label: 'Kiosks And Screens', icon: MonitorSmartphone, find: 'kiosk tv pair code lyne station device computer unpair', body: <StationsPanel span={12} branches={places} /> },
         { key: 'public', group: 'The Organisation', label: 'What The Public Sees', icon: Eye, find: 'public insights best times app', body: <PublicInsightsPanel span={12} /> },
         { key: 'twofactor', group: 'Security And Records', label: 'Two-Factor Sign-In', icon: ShieldCheck, find: '2fa authenticator code password', body: <OrgTwoFactorPanel span={12} /> },
         { key: 'microsoft', group: 'Security And Records', label: 'Microsoft Account', icon: KeyRound, find: 'sign in single sign-on sso outlook', body: <MicrosoftAccountPanel span={12} /> },
