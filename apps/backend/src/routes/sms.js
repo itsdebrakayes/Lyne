@@ -74,7 +74,9 @@ router.put('/preference', requireAuth, async (req, res) => {
 router.post('/stop', authLimiter, async (req, res) => {
   try {
     const code = String(req.body?.code || '').trim().toUpperCase();
-    const [[t]] = await pool.query('SELECT user_id, guest_phone FROM queue_tickets WHERE sms_stop_code = ?', [code]);
+    const [[ticket]] = await pool.query('SELECT user_id, guest_phone FROM queue_tickets WHERE sms_stop_code = ?', [code]);
+    const [[booking]] = ticket ? [[]] : await pool.query('SELECT user_id, guest_phone FROM session_registrations WHERE sms_stop_code = ?', [code]);
+    const t = ticket || booking;
     if (!t) return res.status(404).json({ error: 'That link has expired or is not right.' });
     const phone = normalizeJamaican(t.guest_phone);
     if (phone) await pool.query(`INSERT IGNORE INTO sms_opt_outs (phone_hash, source) VALUES (?, 'link')`, [fingerprint(phone)]);

@@ -7,6 +7,7 @@
  * Limits applied ("per person" falls back to the address for nobody signed in):
  *   - General API:         1000 requests per 15 minutes per person or paired device
  *   - Queue join:          20 per 15 minutes per person
+ *   - Booking a place:     20 per 15 minutes per person, 60 per address signed out
  *   - OCR scan/upload:     5 per 15 minutes per person
  *   - Public queue status: 60 per minute per address
  *   - Lobby screens:       40 per minute per screen link
@@ -137,6 +138,17 @@ const queueJoinLimiter = limiter('queue-join', {
   standardHeaders:  true,
   legacyHeaders:    false,
   message: { error: 'Too many queue join requests. Please try again in 15 minutes.' },
+});
+
+/* Each booking sends a text or an email to whatever contact it carries, so an
+   unlimited one is a way to write to strangers. Mounted after optionalAuth. */
+const bookingLimiter = limiter('booking', {
+  keyGenerator:     actorOrIp,
+  windowMs:         15 * 60 * 1000,
+  max:              (req) => (req.dbUser?.id || req.dbStaff?.id ? 20 : 60),
+  standardHeaders:  true,
+  legacyHeaders:    false,
+  message: { error: 'Too many bookings at once. Please try again in 15 minutes.' },
 });
 
 // ── OCR scan / upload ─────────────────────────────────────────
@@ -284,6 +296,7 @@ module.exports = {
   authLimiter,
   profileSyncLimiter,
   queueJoinLimiter,
+  bookingLimiter,
   ocrLimiter,
   publicQueueLimiter,
   displayLimiter,

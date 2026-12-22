@@ -61,12 +61,19 @@ export default function SupervisorDashboard() {
   const terms = useSectorTerms();
   const d = useDashboardData();
   const { logout } = useAdminAuth();
-  const tour = useTour('supervisor', !d.firstLoad.loading);
+  const tour = useTour('supervisor', !d.firstLoad.loading, () => setTab('overview'));
   /* Desks come from counters, which exist whether or not the day has opened —
      a supervisor sets the board up before the doors do. */
   const countersQuery = useQuery({
     queryKey: ['sup-counters', d.businessId, d.branchId],
     queryFn: () => api.get<any[]>(`/analytics/counters?business_id=${d.businessId}${d.branchId ? `&branch_id=${d.branchId}` : ''}`),
+    enabled: !!d.businessId,
+    refetchInterval: 30_000,
+  });
+  const day = today();
+  const staffToday = useQuery({
+    queryKey: ['sup-staff-today', d.businessId, d.branchId, day],
+    queryFn: () => api.get<any[]>(`/analytics/staff?business_id=${d.businessId}${d.branchId ? `&branch_id=${d.branchId}` : ''}&from=${day}&to=${day}`),
     enabled: !!d.businessId,
     refetchInterval: 30_000,
   });
@@ -185,7 +192,7 @@ export default function SupervisorDashboard() {
     branchName, supervisorName: d.admin?.name || '',
     queues: d.queues as any[], counters: countersQuery.data || [], presence: d.presence,
     desksLoaded: !countersQuery.isLoading,
-    staff: shownStaff, productivity: d.productivity,
+    staff: shownStaff, staffToday: staffToday.data ?? [], productivity: d.productivity,
     demandHourly: periodHourly.data ?? [], target: d.effectiveTarget,
     avgWait: liveWait,
     avgService: Math.round(num(last.avg_service_time_minutes)),
@@ -211,7 +218,7 @@ export default function SupervisorDashboard() {
       };
     })(),
   }), [assigned, d.admin, branchName, d.queues, countersQuery.data, countersQuery.isLoading, shownStaff, d.productivity, d.demandHourly,
-       d.effectiveTarget, liveWait, last, supWindow, win, d.presence, terms]);
+       d.effectiveTarget, liveWait, last, supWindow, win, d.presence, terms, staffToday.data]);
 
   const uncovered = liveData.desks.find((x) => !x.staffId && x.waiting > 0) || null;
 

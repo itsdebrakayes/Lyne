@@ -783,10 +783,10 @@ export function MgrReportsTab() {
  * of control, because it is indistinguishable from a working one.
  *
  * Every control now either persists and takes effect, or is visibly disabled
- * with the reason. Two are disabled: there is no SMS provider and no kiosk
- * printer, so those toggles describe features that do not exist. Showing them
- * greyed with an explanation is honest; storing a preference nothing reads
- * would just be a prettier version of the same lie.
+ * with the reason: texts while the server cannot send them, and the kiosk
+ * printer, which does not exist. Showing them greyed with an explanation is
+ * honest; storing a preference nothing reads would just be a prettier version
+ * of the same lie.
  */
 export function MgrSettingsTab() {
   const terms = useSectorTerms();
@@ -861,12 +861,12 @@ export function MgrSettingsTab() {
           only people who said yes are ever texted. */}
       <div className="qx-setrow">
         <div>
-          <b>Text {terms.visitor.many} When Called</b>
+          <b>Text {terms.visitor.many}</b>
           <small>{d.settings?.branch.sms_available
-            ? `Sends one text to ${lower(terms.visitor.many)} who asked for it, from the kiosk or the app. Each text is charged.`
+            ? `Texts ${lower(terms.visitor.many)} who agreed to it${terms.sector === 'judiciary' ? ' when they are called' : ': their check-in code when they book, and when they are called'}. Each text is charged.`
             : 'Texting is not switched on for Lyne yet. Until then everyone is notified in the app.'}</small>
         </div>
-        <Toggle on={Boolean(d.settings?.branch.text_when_called)} label="Text when called"
+        <Toggle on={Boolean(d.settings?.branch.text_when_called)} label={`Text ${lower(terms.visitor.many)}`}
           disabled={saving || !d.onSaveBranchSettings || !d.settings?.branch.sms_available}
           onClick={() => d.onSaveBranchSettings?.({ text_when_called: !d.settings?.branch.text_when_called })} />
       </div>

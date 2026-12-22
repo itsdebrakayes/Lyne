@@ -140,7 +140,7 @@ export default function SessionScreen() {
   const [busy, setBusy] = useState<'register' | 'checkin' | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [checkInError, setCheckInError] = useState<string | null>(null);
-  const [justIssued, setJustIssued] = useState<{ code: string; appointment: string | null } | null>(null);
+  const [justIssued, setJustIssued] = useState<{ code: string; appointment: string | null; sent: 'text' | 'email' | null } | null>(null);
   const [cancelling, setCancelling] = useState(false);
   /* Once a place has just been booked, every way out goes Home: walking Back
      through the organisation and its sessions felt like undoing the booking. */
@@ -187,11 +187,11 @@ export default function SessionScreen() {
       if (needsSurname) body.surname = surname.trim();
       if (name.trim()) body.name = name.trim();
       if (phone.trim()) body.phone = phone.trim();
-      const res = await api.post<{ registration_code: string; appointment_time?: string | null }>(
+      const res = await api.post<{ registration_code: string; appointment_time?: string | null; code_sent?: 'text' | 'email' | null }>(
         `/sessions/public/${sessionId}/register`, body,
       );
       haptics.success();
-      setJustIssued({ code: res.registration_code, appointment: res.appointment_time || null });
+      setJustIssued({ code: res.registration_code, appointment: res.appointment_time || null, sent: res.code_sent ?? null });
       queryClient.invalidateQueries({ queryKey: ['my-sessions'] });
       queryClient.invalidateQueries({ queryKey: ['public-session', sessionId] });
     } catch (caught: unknown) {
@@ -316,6 +316,11 @@ export default function SessionScreen() {
               {holding.code}
             </Text>
             <Text style={{ fontFamily: font.bold, fontSize: 11, letterSpacing: 1, color: colors.faint }}>YOUR CHECK-IN CODE</Text>
+            {justIssued?.sent ? (
+              <Text style={{ fontFamily: font.semibold, fontSize: 13, color: colors.ink, marginTop: 8, textAlign: 'center' }}>
+                {justIssued.sent === 'text' ? 'We texted it to you too.' : 'We emailed it to you too.'}
+              </Text>
+            ) : null}
             <Text style={{ fontFamily: font.medium, fontSize: 13, lineHeight: 19, color: colors.muted, textAlign: 'center', marginTop: 12, maxWidth: 300 }}>
               {holding.status === 'checked_in'
                 ? 'Your ticket is live. Open it to see your place in line.'
@@ -408,7 +413,7 @@ export default function SessionScreen() {
           <View style={[c.card, { gap: 12 }]}>
             <Text style={{ fontFamily: font.extra, fontSize: 15, color: colors.ink }}>Already have a code?</Text>
             <Text style={{ fontFamily: font.medium, fontSize: 12.5, lineHeight: 19, color: colors.muted }}>
-              If you were booked by phone or at the desk, type the code you were given to check yourself in.
+              If you were booked by phone or at the desk, type the code from the text or email we sent you, or the one staff gave you.
             </Text>
             <Field label="Check-in code" value={code} onChange={setCode} placeholder="e.g. PBK-1030" autoCapitalize="characters" />
             {checkInError ? <Problem text={checkInError} /> : null}

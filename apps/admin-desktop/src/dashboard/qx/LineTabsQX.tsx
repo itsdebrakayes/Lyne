@@ -28,7 +28,9 @@ import {
 } from '@/design/ui';
 import { Seg, Bars, EmptyTab } from './ExecTabsQX';
 import { useSectorTerms, lower } from '@/hooks/useSectorTerms';
+import MessageComposer from '../../components/MessageComposer';
 import { replayTour } from '../../hooks/useTour';
+import { spot } from '../../components/tourSpots';
 import { PatientLine, PatientTags } from './PatientLine';
 import { useInterval, useTimeout } from '../../lib/timing';
 
@@ -662,7 +664,7 @@ export function LineOverviewQX() {
             You are assigned here today. Clock in to open the window and start calling.
           </div>
           <div className="ql-acts plain" style={{ marginTop: 22 }}>
-            <button type="button" className="ql-btn primary" disabled={busy}
+            <button type="button" className="ql-btn primary" {...spot('clock-in')} disabled={busy}
               onClick={() => run(() => d.onClockIn?.())}>
               <CheckCircle2 size={18} />{busy ? 'Clocking In…' : 'Clock In'}
             </button>
@@ -704,7 +706,7 @@ export function LineOverviewQX() {
 
         {active ? (
           <>
-            <div className="ql-big">{active.no}</div>
+            <div className="ql-big" {...spot('ticket')}>{active.no}</div>
             <div className="ql-who">{active.name}</div>
 
             {/* The three things a clerk wants to know about the person in front
@@ -743,7 +745,7 @@ export function LineOverviewQX() {
             {/* Dashes rather than a hidden panel: before the doors open there is
                 genuinely nobody, and the station should still read as a working
                 screen that is simply empty — not as something that failed. */}
-            <div className="ql-big" style={next ? undefined : { opacity: .45 }}>{next ? next.no : '— —'}</div>
+            <div className="ql-big" {...spot('ticket')} style={next ? undefined : { opacity: .45 }}>{next ? next.no : '— —'}</div>
             <div className="ql-who">
               {next ? `${next.name} is next` : 'This is where the first person in the line will appear'}
             </div>
@@ -763,7 +765,7 @@ export function LineOverviewQX() {
 
         {/* ── live timers ── */}
         {stage === 'idle' ? (
-          <div className="ql-clocks">
+          <div className="ql-clocks" {...spot('timers')}>
             <div className="ql-clock" style={{ opacity: .55 }}>
               <b>—:—</b><small>Since You Called</small>
             </div>
@@ -775,7 +777,7 @@ export function LineOverviewQX() {
         ) : null}
 
         {stage !== 'idle' ? (
-          <div className="ql-clocks">
+          <div className="ql-clocks" {...spot('timers')}>
             <div className={`ql-clock${stage === 'called' && elapsed >= NO_SHOW_AFTER ? ' warn' : ''}`}>
               <b>{clock(elapsed)}</b>
               <small>{stage === 'called' ? 'Since You Called' : 'This Visit'}</small>
@@ -808,7 +810,7 @@ export function LineOverviewQX() {
 
         {/* ── verification code ── */}
         {stage === 'called' ? (
-          <div className="ql-verify">
+          <div className="ql-verify" {...spot('code')}>
             <b>Check Their Code Before You Start</b>
             <small>
               The customer has a six-character code on their phone, or printed on their kiosk ticket.
@@ -971,7 +973,7 @@ export function LineOverviewQX() {
           </div>
         ) : null}
 
-        <div className="ql-acts">
+        <div className="ql-acts" {...spot('actions')}>
           {stage === 'idle' ? (
             <>
               <button type="button" className="ql-btn primary" onClick={callNext}
@@ -1435,6 +1437,8 @@ export function LineStatsTab() {
 /* ══════════════════════ 4 · HELP & SUPPORT ══════════════════════ */
 export function LineSupportTab() {
   const d = useLine();
+  const terms = useSectorTerms();
+  const [writing, setWriting] = useState(false);
   const [open, setOpen] = useState<string | null>(d.faq[0]?.q ?? null);
   const [q, setQ] = useState('');
   const shown = useMemo(() => {
@@ -1462,7 +1466,7 @@ export function LineSupportTab() {
       <div className="qx-stack s4">
         <Card title="Get Help Now" cap="Your supervisor first — they are on the floor">
           <div style={{ display: 'flex', flexDirection: 'column', gap: 9 }}>
-            <button type="button" className="qx-btn"><MessageSquare size={14} />Call Your Supervisor</button>
+            <button type="button" className="qx-btn" onClick={() => setWriting(true)}><MessageSquare size={14} />Message Your {terms.roles.supervisor}</button>
             {/* A real mailto, where this was a <button> with no onClick — four dead
                 controls sat on this panel. The phone row is gone rather than
                 relabelled: "(876) 555-0142" is a fabricated number (555 is a
@@ -1483,6 +1487,7 @@ export function LineSupportTab() {
           <div className="qx-setrow"><div><b>Branch</b></div><span className="qx-tag">{d.branchName}</span></div>
         </Card>
       </div>
+      {writing ? <MessageComposer target={{ mode: 'role', to: 'supervisor', label: `Your ${terms.roles.supervisor}` }} onClose={() => setWriting(false)} /> : null}
     </div>
   );
 }

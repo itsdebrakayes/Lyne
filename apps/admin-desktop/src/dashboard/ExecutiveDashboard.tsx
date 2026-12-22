@@ -105,7 +105,7 @@ function branchHeatmap(trends: any[]) {
 export default function ExecutiveDashboard() {
   const d = useDashboardData();
   const { logout } = useAdminAuth();
-  const tour = useTour('executive', !d.firstLoad.loading);
+  const tour = useTour('executive', !d.firstLoad.loading, () => setTab('overview'));
   const [tab, setTab] = useState('overview');
   const [period, setPeriod] = useState('7');
   const [theme, setTheme] = useState<'light' | 'dark'>('light');
@@ -300,7 +300,7 @@ export default function ExecutiveDashboard() {
           right={<>
             {/* A session is one fixed DAY — a period pill over it would drive
                 nothing and imply the screen below is a period view. */}
-            {!(tab === 'sessions' || courtView || (court && isOverview)) ? <QxPills value={period} onChange={setPeriod}
+            {!(tab === 'sessions' || courtView || (court && isOverview)) ? <QxPills tour="period" value={period} onChange={setPeriod}
               options={[['today', 'Today'], ['7', '7 Days'], ['14', '14 Days'], ['30', '30 Days'], ['90', '90 Days']]} /> : null}
             {tab === 'sessions' || courtView || (court && isOverview)
               ? <span className="qx-datechip"><CalendarDays size={14} />{new Date().toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'long', year: 'numeric' })}</span>

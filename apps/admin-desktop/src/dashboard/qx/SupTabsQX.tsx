@@ -779,7 +779,7 @@ export function SupOverviewQX({ onNav }: { onNav: (k: string) => void }) {
           A branch with eleven desks left roughly 300px of blank card underneath
           the last lane — which reads as a panel that failed to load, not as
           spare room. This card is now as tall as what is in it. */}
-      <Card span={8} className="qs-fitcontent" title="Desk Assignment"
+      <Card span={8} className="qs-fitcontent" tour="desks" title="Desk Assignment"
         cap={picked ? 'Now tap a desk to put them on it' : 'Tap someone, then tap a desk. Busiest services first.'}
         tools={<button type="button" className="qx-btn ghost" onClick={() => onNav('desks')}>Open Full Board</button>}>
         {/* Scrolls rather than growing without limit — a branch can have 25
@@ -834,7 +834,7 @@ export function SupOverviewQX({ onNav }: { onNav: (k: string) => void }) {
       </Card>
 
       <div className="qx-stack s4">
-        <Card title={<>Unassigned<span className="qx-count">{unassigned.length}</span></>}
+        <Card tour="people" title={<>Unassigned<span className="qx-count">{unassigned.length}</span></>}
           cap="Tap someone, then tap a desk">
           {unassigned.length ? (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>

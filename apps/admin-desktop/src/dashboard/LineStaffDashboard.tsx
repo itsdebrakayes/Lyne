@@ -18,7 +18,7 @@ const LINE_FAQ = [
   { q: 'Can I Take A Break Mid-Queue?', a: 'Finish whoever is in front of you, then set yourself to break. Your window stops taking new calls and your supervisor sees it straight away, so cover can be moved.' },
   { q: 'What Do My Numbers Get Used For?', a: 'They show your supervisor how the section is running so cover can be moved where it is needed. They are not a ranking, and nobody else on the floor sees your individual figures.' },
 ];
-import { BarChart3, CalendarClock, ClipboardCheck, Clock3, Gavel, ListChecks, Monitor, ScrollText } from 'lucide-react';
+import { BarChart3, CalendarClock, ClipboardCheck, Clock3, Gavel, Headphones, ListChecks, Monitor, ScrollText } from 'lucide-react';
 import { SessionsWorkspace } from '../components/dashboard/SessionsWorkspace';
 import { CourtsTab } from '../components/dashboard/CourtsWorkspace';
 import { courtHead, courtViewFor, firstTab, navFor } from '../components/dashboard/courtNav';
@@ -53,6 +53,7 @@ const NAV = [
   { key: 'sessions', label: 'Bookings & Check-In', icon: CalendarClock },
   { key: 'history', label: 'History', icon: Clock3 },
   { key: 'stats', label: 'My stats', icon: BarChart3 },
+  { key: 'support', label: 'Help & Support', icon: Headphones, group: 'utility' },
 ];
 
 
@@ -117,7 +118,6 @@ export default function LineStaffDashboard() {
      succeeded keeps status 'success' through every later failure. */
   const hasError = lsQueries.some((q) => q.failureCount > 0);
   const firstLoad = useFirstLoad(lsQueries);
-  const tour = useTour('line_staff', !firstLoad.loading);
 
   const tickets = ticketsQuery.data || [];
   const waiting = tickets.filter((t) => t.status === 'waiting').sort((a, b) => a.position - b.position);
@@ -236,6 +236,8 @@ export default function LineStaffDashboard() {
        has to show it without a restart. */
     refetchInterval: 15_000,
   });
+  /* A desk's tour opens with the desk: before clocking in there is no line to show. */
+  const tour = useTour('line_staff', !firstLoad.loading && (court || shift.data?.on_shift === true), () => setTab(firstTab('line_staff', terms, 'live')));
   const attendance = useCallback(async (path: string) => {
     await api.post(`/staff/me/${path}`, {});
     await qc.invalidateQueries({ queryKey: ['my-shift'] });

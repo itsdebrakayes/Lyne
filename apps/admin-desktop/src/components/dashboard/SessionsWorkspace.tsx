@@ -467,26 +467,42 @@ function RegistrationPanel({ session, onDone }: { session: AdminSession; onDone:
  * staff may register a person the eligibility gate refused, and why the API
  * records that as unverified rather than laundering it into a clean row.
  */
+const EMPTY_DOOR = { reference: '', surname: '', name: '', phone: '', email: '', texts: false, time: '' };
+
 function DoorRegisterPanel({ session, onDone }: { session: AdminSession; onDone: () => void }) {
   const terms = useSectorTerms();
   const [open, setOpen] = useState(false);
-  const [form, setForm] = useState({ reference: '', surname: '', name: '', phone: '', time: '' });
-  const [issued, setIssued] = useState<{ code: string; overridden: boolean } | null>(null);
+  const [form, setForm] = useState(EMPTY_DOOR);
+  const [issued, setIssued] = useState<{ code: string; overridden: boolean; sent: 'text' | 'email' | null; tried: boolean } | null>(null);
+  /* A court's kiosk asks for the case number, so there the code is not sent. */
+  const sendsCode = terms.sector !== 'judiciary';
+  const texting = useQuery({
+    queryKey: ['sms-status', session.branch_id],
+    queryFn: () => api.get<{ branch?: boolean }>(`/sms/status?branch_id=${session.branch_id}`),
+    enabled: open && Boolean(session.branch_id),
+  });
+  const canText = Boolean(texting.data?.branch);
+  const agreed = canText && form.texts && Boolean(form.phone.trim());
 
   const register = useMutation({
-    mutationFn: () => api.post<{ registration_code: string; eligibility_overridden?: boolean }>(
+    mutationFn: () => api.post<{ registration_code: string; eligibility_overridden?: boolean; code_sent?: 'text' | 'email' | null }>(
       `/sessions/${session.id}/registrations`,
       {
         reference: form.reference.trim(),
         surname: form.surname.trim() || undefined,
         name: form.name.trim() || undefined,
         phone: form.phone.trim() || undefined,
+        email: form.email.trim() || undefined,
+        sms_consent: agreed || undefined,
         appointment_time: form.time || undefined,
       },
     ),
     onSuccess: (data) => {
-      setIssued({ code: data.registration_code, overridden: Boolean(data.eligibility_overridden) });
-      setForm({ reference: '', surname: '', name: '', phone: '', time: '' });
+      setIssued({
+        code: data.registration_code, overridden: Boolean(data.eligibility_overridden),
+        sent: data.code_sent ?? null, tried: sendsCode && (agreed || Boolean(form.email.trim())),
+      });
+      setForm(EMPTY_DOOR);
       onDone();
     },
   });
@@ -524,13 +540,29 @@ function DoorRegisterPanel({ session, onDone }: { session: AdminSession; onDone:
         </label>
         <label>
           <span>Phone <small>Optional</small></span>
-          <input value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} />
+          <input type="tel" value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} />
         </label>
+        {sendsCode ? (
+          <label>
+            <span>Email <small>Optional</small></span>
+            <input type="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} />
+          </label>
+        ) : null}
         <label>
           <span>Appointment Time <small>Optional</small></span>
           <input type="time" value={form.time} onChange={(e) => setForm({ ...form, time: e.target.value })} />
         </label>
       </div>
+
+      {canText && form.phone.trim() ? (
+        <label className="qx-agree">
+          <span className="qx-box"><input type="checkbox" checked={form.texts} onChange={(e) => setForm({ ...form, texts: e.target.checked })} /></span>
+          <span><b>They Agreed To Texts</b><small>{sendsCode ? 'Lyne texts their code now, and again when they are called.' : 'Lyne texts them when they are called.'}</small></span>
+        </label>
+      ) : null}
+      {sendsCode ? (
+        <p className="qx-hint">{canText ? 'The code goes by text if they agree, or by email.' : 'With an email address, Lyne sends them the code.'}</p>
+      ) : null}
 
       <button
         type="button"
@@ -550,12 +582,14 @@ function DoorRegisterPanel({ session, onDone }: { session: AdminSession; onDone:
 
       {issued ? (
         <div className="qx-callout">
-          <small>Access Code · Write It On Their Slip</small>
+          <small>Check-In Code · {issued.sent === 'text' ? 'Texted To Them' : issued.sent === 'email' ? 'Emailed To Them' : 'Write It On Their Slip'}</small>
           <b>{issued.code}</b>
           <p>
             {issued.overridden
               ? 'This person was not on today’s list. They are registered as unverified — check their paperwork.'
-              : 'Give them this code, then check them in with it.'}
+              : issued.sent
+                ? 'They type it at the kiosk when they arrive, or give it to you.'
+                : `${issued.tried ? 'The message could not be sent. ' : ''}Give them this code, then check them in with it.`}
           </p>
         </div>
       ) : null}

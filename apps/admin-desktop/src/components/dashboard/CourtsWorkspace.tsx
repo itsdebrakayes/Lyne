@@ -30,6 +30,7 @@ import { titleCase } from '@/dashboard/insights';
 import { Card, Heatmap, Note, Pills, Select, Stat, Status } from '@/design/ui';
 import { useAdminAuth } from '@/hooks/useAdminAuth';
 import { useSectorTerms } from '@/hooks/useSectorTerms';
+import { spot } from '@/components/tourSpots';
 import { useNow } from '@/lib/timing';
 import { COURT_PERMS, type CourtsRole } from './courtNav';
 import { addDays, clock, dayName, errorText, mins, mondayOf, pad, timeOf, todayISO } from './courtFormat';
@@ -590,7 +591,7 @@ function ClerkDesk({ sitting, matters, terms, me, room }: {
         <div className="ql-eyebrow">
           {stage === 'in_court' ? 'In Court Now' : stage === 'called' ? 'Called — Waiting For Them' : 'Your Courtroom Is Free'}
         </div>
-        <div className="ql-big" style={shown ? undefined : { opacity: 0.45 }}>{shown ? shown.reference : '— —'}</div>
+        <div className="ql-big" {...spot('ticket')} style={shown ? undefined : { opacity: 0.45 }}>{shown ? shown.reference : '— —'}</div>
         {shown ? <StageTitle m={shown} /> : <div className="ql-who">Matters appear here as they check in</div>}
         {shown ? <StageTags m={shown} /> : null}
         <div className="ql-meta">
@@ -600,7 +601,7 @@ function ClerkDesk({ sitting, matters, terms, me, room }: {
           <span><MapPin size={14} />{sharedRoom ? `${sharedRoom} · ${sitting.name} Line` : sitting.name}{sitting.presiding ? ` · ${sitting.presiding}` : ''}</span>
         </div>
 
-        <div className="ql-clocks">
+        <div className="ql-clocks" {...spot('timers')}>
           {stage === 'idle' ? (
             <>
               <div className="ql-clock"><b>{queue.length}</b><small>Here Now</small></div>
@@ -635,7 +636,7 @@ function ClerkDesk({ sitting, matters, terms, me, room }: {
 
         {error ? <div className="ql-verifymsg bad" role="alert">{error}</div> : null}
 
-        <div className="ql-acts">
+        <div className="ql-acts" {...spot('actions')}>
           {stage === 'idle' ? (
             <button type="button" className="ql-btn primary" disabled={!next?.ticket_id || busy} aria-busy={busy}
               onClick={() => next?.ticket_id && call(next.ticket_id)}>

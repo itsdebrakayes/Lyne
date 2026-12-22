@@ -80,5 +80,5 @@ async function canTextAtBranch(branchId) {
 }
 
 module.exports = {
-  textWhenCalled, textNearlyUp, canTextAtBranch, calledMessage, nextMessage, reminderMessage, agreedPhone, stopCode,
+  textWhenCalled, textNearlyUp, canTextAtBranch, calledMessage, nextMessage, reminderMessage, agreedPhone, stopCode, stopTail, fitPlace,
 };

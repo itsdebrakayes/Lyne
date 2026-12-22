@@ -15,6 +15,7 @@ import { titleCase } from '@/dashboard/insights';
 import { lower, useSectorTerms, type SectorTerms } from '@/hooks/useSectorTerms';
 import { HISTORY_ROWS, addDays, mins, todayISO } from './courtFormat';
 import type { HistoryRow } from './CourtMatters';
+import { spot } from '@/components/tourSpots';
 import './ask-lyne.css';
 
 type Room = {
@@ -207,7 +208,7 @@ export function AskLyne({ businessId, branchId, scopeName, theme, onClose }: {
 /** The rail card on a court dashboard: where Ask Lyne lives. */
 export function AskLyneCard({ onAsk }: { onAsk: () => void }) {
   return (
-    <div className="qx-railcard ask-rail">
+    <div className="qx-railcard ask-rail" {...spot('ask')}>
       <small>Your Assistant</small>
       <b>Ask Lyne</b>
       <p>Questions about today's lists, in plain words.</p>

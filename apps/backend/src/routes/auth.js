@@ -549,6 +549,7 @@ router.delete('/account', requireAuth, auditLog('delete_account', 'user', null, 
       for (const sql of [
         'UPDATE queue_tickets SET sms_stop_code = NULL WHERE user_id = ?',
         'UPDATE session_registrations SET sms_consent_at = NULL WHERE user_id = ?',
+        'UPDATE session_registrations SET sms_stop_code = NULL WHERE user_id = ?',
         // sms_log keeps only a hash of the number for throttling; drop the link to the person.
         'UPDATE sms_log SET user_id = NULL WHERE user_id = ?',
       ]) {

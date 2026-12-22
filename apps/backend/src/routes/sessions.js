@@ -46,6 +46,8 @@ const { clock12 } = require('../utils/joinWindow');
 const { activeClosure, closureMessage } = require('../utils/branchClosures');
 const caseAlerts = require('../utils/caseAlerts');
 const { stopCode } = require('../utils/smsAlerts');
+const { sendBookingCode } = require('../utils/bookingCode');
+const { bookingLimiter } = require('../middleware/rateLimiter');
 const crypto = require('crypto');
 const { randomUUID: uuidv4 } = require('crypto');
 const { z } = require('zod');
@@ -318,6 +320,9 @@ const registerSchema = eligibilitySchema.extend({
   name:  z.string().trim().max(120).optional(),
   phone: z.string().trim().max(30).optional(),
   email: z.string().trim().email('Enter a valid email address.').max(160).optional(),
+  /** They said yes to texts: their code now, and when they are called. A phone
+   *  number alone is not agreement. */
+  sms_consent: z.boolean().optional(),
 });
 
 /* The public form. The reference is only REQUIRED where the session checks a
@@ -326,8 +331,6 @@ const registerSchema = eligibilitySchema.extend({
    place on their account alone, and a guest by name. */
 const publicRegisterSchema = registerSchema.extend({
   reference: z.string().trim().max(60).optional(),
-  /** Asked to be texted when called. A phone number alone is not agreement. */
-  sms_consent: z.boolean().optional(),
 });
 
 /* Only staff may set a time. A member of the public choosing their own slot
@@ -479,12 +482,13 @@ router.post('/public/:id/eligibility', async (req, res) => {
 // Optionally authenticated: a mobile user's registration is linked to their
 // account so it shows up under "my registrations", while the same endpoint
 // serves an anonymous browser with no account at all.
-router.post('/public/:id/register', optionalAuth, async (req, res) => {
+router.post('/public/:id/register', optionalAuth, bookingLimiter, async (req, res) => {
   const parsed = publicRegisterSchema.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: validationMessage(parsed.error) });
   const { surname, name, phone, email } = parsed.data;
   const reference = parsed.data.reference || '';
 
+  let booked;
   const conn = await pool.getConnection();
   try {
     await conn.beginTransaction();
@@ -597,7 +601,7 @@ router.post('/public/:id/register', optionalAuth, async (req, res) => {
     );
 
     await conn.commit();
-    res.status(201).json({
+    booked = {
       registration_id: registrationId,
       registration_code: code,
       verified: eligibility.verified,
@@ -606,14 +610,16 @@ router.post('/public/:id/register', optionalAuth, async (req, res) => {
       appointment_time: slotLabel(eligibility.appointment_time),
       places_remaining: Math.max(0, Number(session.capacity) - Number(held.cnt) - 1),
       session: shapeSession(session),
-    });
+    };
   } catch (err) {
     await conn.rollback();
     console.error('sessions register:', err);
-    res.status(500).json({ error: 'Failed to register for this session.' });
+    return res.status(500).json({ error: 'Failed to register for this session.' });
   } finally {
     conn.release();
   }
+  /* After the connection is back in the pool: sending can take seconds. */
+  res.status(201).json({ ...booked, code_sent: await sendBookingCode(booked.registration_id) });
 });
 
 // POST /api/sessions/public/:id/check-in — code in, queue ticket out
@@ -1401,6 +1407,7 @@ router.post('/:id/registrations', requireAuth,
     const parsed = staffRegisterSchema.safeParse(req.body);
     if (!parsed.success) return res.status(400).json({ error: validationMessage(parsed.error) });
 
+    let booked;
     const conn = await pool.getConnection();
     try {
       await conn.beginTransaction();
@@ -1437,29 +1444,31 @@ router.post('/:id/registrations', requireAuth,
       const code = createRegistrationCode();
       await conn.query(
         `INSERT INTO session_registrations
-           (id, session_id, guest_name, guest_phone, guest_email, reference, appointment_time, verified, registration_code)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+           (id, session_id, guest_name, guest_phone, guest_email, reference, appointment_time, verified, registration_code, sms_consent_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [
           registrationId, session.id,
           seal(parsed.data.name || null), seal(parsed.data.phone || null), seal(parsed.data.email || null),
           parsed.data.reference, appointmentTime, eligibility.verified && !overridden ? 1 : 0, code,
+          parsed.data.sms_consent && parsed.data.phone ? new Date() : null,
         ]
       );
       await conn.commit();
-      res.status(201).json({
+      booked = {
         registration_id: registrationId,
         registration_code: code,
         appointment_time: slotLabel(appointmentTime),
         verified: eligibility.verified && !overridden,
         eligibility_overridden: overridden,
-      });
+      };
     } catch (err) {
       await conn.rollback();
       console.error('sessions staff register:', err);
-      res.status(500).json({ error: 'Failed to register this person.' });
+      return res.status(500).json({ error: 'Failed to register this person.' });
     } finally {
       conn.release();
     }
+    res.status(201).json({ ...booked, code_sent: await sendBookingCode(booked.registration_id) });
   });
 
 // POST /api/sessions/:id/registration — open or close registration

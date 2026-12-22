@@ -179,8 +179,8 @@ fixed on 11 November 2026 (`apps/backend/src/utils/ticketSlot.js`). *(Built, not
 |---|---|---|---|
 | DigitalOcean | Everything Lyne holds: the API server and the database | United States | In place |
 | Supabase | Sign-in email and password (hashed by Supabase); staff and customer authentication | United States (East) | In place |
-| Resend | Email address and the content of sign-in and reset emails, sent through Supabase | United States | In place |
-| Twilio | Phone number and the text of a queue update, when SMS is on and the person agreed | United States | **Off** (`SMS_ENABLED=false`) |
+| Resend | Email address and the content of sign-in and reset emails, sent through Supabase. From the API, check-in codes: the code, place, day and time of a booking, never what it is for | United States | Sign-in emails in place. Check-in codes **off** until `RESEND_API_KEY` is set |
+| Twilio | Phone number and the text of a queue update or a check-in code, when SMS is on and the person agreed | United States | **Off** (`SMS_ENABLED=false`) |
 | Sentry | Error reports with bodies dropped and identifiers, tokens and keys stripped | United States | Only when a reporting key is set |
 | Expo, Apple, Google | Push notification delivery: a device token and a notification that says only "Your queue update" | United States | When notifications are allowed |
 | GoDaddy | The marketing website; the contact form's message | United States | In place |

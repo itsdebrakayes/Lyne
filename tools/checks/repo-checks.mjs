@@ -199,6 +199,17 @@ for (const f of tracked.filter((p) => /^apps\/admin-desktop\/src\/.*\.css$/.test
   });
 }
 
+/* 12. Every step of the admin tour has a place on a real screen (22 Dec 2026: steps that looked for a
+       styling class ringed one tile of a board, or a different card that shared the class). */
+{
+  const SPOTLIGHT = 'apps/admin-desktop/src/components/Spotlight.tsx';
+  const screens = tracked.filter((p) => /^apps\/admin-desktop\/src\/.*\.tsx$/.test(p) && p !== SPOTLIGHT && !/Preview\.tsx$/.test(p)).map(read).join('\n');
+  for (const [, name] of read(SPOTLIGHT).matchAll(/\bat: '([\w-]+)'/g)) {
+    const placed = name.startsWith('tab-') ? screens.includes('spot(`tab-${') : screens.includes(`spot('${name}')`) || screens.includes(`tour="${name}"`);
+    if (!placed) fail('tour-has-a-place', `${SPOTLIGHT}: ${name}`, `No screen marks this place, so the step is silently left out. Put {...spot('${name}')} (or tour="${name}" on a Card or Pills) on what the step describes, or remove the step.`);
+  }
+}
+
 if (failures.length) {
   for (const x of failures) console.error(`\n✗ ${x.check}\n    ${x.where}\n    → ${x.fix}`);
   console.error(`\n${failures.length} repo check(s) failed.`);

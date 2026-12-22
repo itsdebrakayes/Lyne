@@ -13,6 +13,7 @@ import { useEffect, useMemo, useRef, useState, useTransition } from 'react';
 import type { CSSProperties, ElementType, ReactNode } from 'react';
 import { ArrowDownRight, ArrowUpRight, ChevronDown, Minus, Presentation, RefreshCw, Search } from 'lucide-react';
 import { usePresentationMode } from '@/lib/presentation';
+import { spot, type TourSpot } from '@/components/tourSpots';
 import { useNow, useTimeout } from '../lib/timing';
 import './qx.css';
 
@@ -127,23 +128,25 @@ export function Shell({
           <img src="/lyne-symbol-white.svg" alt="" aria-hidden="true" className="qx-mark" />
           <div><b className="lyne-mark">{brand}</b>{brandSub ? <small>{brandSub}</small> : null}</div>
         </div>
-        {groups.map((g, gi) => (
-          <div key={g.label || gi}>
-            {g.label ? <div className="qx-navlabel">{g.label}</div> : null}
-            <nav className="qx-nav">
-              {g.items.map((it) => {
-                const Icon = it.icon;
-                return (
-                  <button key={it.key} type="button" className={shown === it.key ? 'on' : ''}
-                    aria-current={shown === it.key ? 'page' : undefined} onClick={() => go(it.key)}>
-                    <Icon /><span>{it.label}</span>
-                    {it.badge ? <span className="badge">{it.badge}</span> : null}
-                  </button>
-                );
-              })}
-            </nav>
-          </div>
-        ))}
+        <div {...spot('nav')}>
+          {groups.map((g, gi) => (
+            <div key={g.label || gi}>
+              {g.label ? <div className="qx-navlabel">{g.label}</div> : null}
+              <nav className="qx-nav">
+                {g.items.map((it) => {
+                  const Icon = it.icon;
+                  return (
+                    <button key={it.key} type="button" className={shown === it.key ? 'on' : ''} {...spot(`tab-${it.key}`)}
+                      aria-current={shown === it.key ? 'page' : undefined} onClick={() => go(it.key)}>
+                      <Icon /><span>{it.label}</span>
+                      {it.badge ? <span className="badge">{it.badge}</span> : null}
+                    </button>
+                  );
+                })}
+              </nav>
+            </div>
+          ))}
+        </div>
         <div className="qx-railspacer" />
         {railCard}
         {/* Both account controls sign out. This one used to be an inert div,
@@ -189,7 +192,7 @@ export function Shell({
               </button>
             ) : null}
             <NotifyBell count={notifications ?? notify?.items.filter((n) => !n.read).length ?? 0} notify={notify} />
-            <button type="button" className="qx-acct" onClick={account.onSignOut}
+            <button type="button" className="qx-acct" {...spot('account')} onClick={account.onSignOut}
               aria-label={account.onSignOut ? `Sign out of ${account.name}'s account` : `Signed in as ${account.name}`}
               disabled={!account.onSignOut}>
               <span className="qx-av" style={avatarStyle(account.name)}>{initials(account.name)}</span>
@@ -379,11 +382,11 @@ export function Head({ title, sub, live, right }: { title: ReactNode; sub?: stri
   );
 }
 
-export function Pills({ options, value, onChange, label = 'Period' }: {
-  options: Array<[string, string]>; value: string; onChange: (v: string) => void; label?: string;
+export function Pills({ options, value, onChange, label = 'Period', tour }: {
+  options: Array<[string, string]>; value: string; onChange: (v: string) => void; label?: string; tour?: TourSpot;
 }) {
   return (
-    <div className="qx-pills" role="group" aria-label={label}>
+    <div className="qx-pills" role="group" aria-label={label} {...(tour ? spot(tour) : {})}>
       {options.map(([k, l]) => (
         <button key={k} type="button" className={value === k ? 'on' : ''} aria-pressed={value === k} onClick={() => onChange(k)}>{l}</button>
       ))}
@@ -405,11 +408,11 @@ export function Select({ value, onChange, options, label }: {
 }
 
 /* ─────────────────────── card ─────────────────────── */
-export function Card({ title, cap, tools, span, className = '', children }: {
-  title?: ReactNode; cap?: string; tools?: ReactNode; span?: number; className?: string; children: ReactNode;
+export function Card({ title, cap, tools, span, className = '', tour, children }: {
+  title?: ReactNode; cap?: string; tools?: ReactNode; span?: number; className?: string; tour?: TourSpot; children: ReactNode;
 }) {
   return (
-    <div className={`qx-card${span ? ` s${span}` : ''} ${className}`}>
+    <div className={`qx-card${span ? ` s${span}` : ''} ${className}`} {...(tour ? spot(tour) : {})}>
       {(title || tools) ? (
         <div className="qx-chead">
           <div style={{ minWidth: 0 }}>
@@ -909,7 +912,7 @@ export function Focus({ eyebrow, title, body, stats, action, tone, span }: {
   tone?: 'bad' | 'warn'; span?: number;
 }) {
   return (
-    <div className={`qx-focus${tone ? ` t-${tone}` : ''}${span ? ` s${span}` : ''}`}>
+    <div className={`qx-focus${tone ? ` t-${tone}` : ''}${span ? ` s${span}` : ''}`} {...(eyebrow === 'Do This Next' ? spot('next') : {})}>
       {eyebrow ? <div className="eb">{eyebrow}</div> : null}
       <h3>{title}</h3>
       {body ? <p>{body}</p> : null}

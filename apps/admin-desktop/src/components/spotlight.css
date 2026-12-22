@@ -22,8 +22,6 @@
   box-shadow: 0 0 0 9999px rgba(9, 16, 28, .62);
   border: 2px solid #7DAEF2;
   pointer-events: none;
-  transition: top .22s cubic-bezier(.4, 0, .2, 1), left .22s cubic-bezier(.4, 0, .2, 1),
-              width .22s cubic-bezier(.4, 0, .2, 1), height .22s cubic-bezier(.4, 0, .2, 1);
 }
 
 .sl-card {
@@ -70,4 +68,3 @@
 .sl-card.right::before { left: -7px; border-right: 0; border-top: 0; }
 .sl-card.left::before { right: -7px; border-left: 0; border-bottom: 0; }
 
-@media (prefers-reduced-motion: reduce) { .sl-ring { transition: none; } }

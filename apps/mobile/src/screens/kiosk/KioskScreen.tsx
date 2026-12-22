@@ -91,7 +91,7 @@ function asking(step: Step, court: boolean): { ask: string; hint: string } {
   switch (step) {
     case 'num': return court
       ? { ask: 'What Is Your Case\nOr Ticket Number?', hint: 'It is at the top of your court papers or your ticket.' }
-      : { ask: 'What Is Your Check-In Code?', hint: 'It is on your booking message or in the Lyne app.' };
+      : { ask: 'What Is Your Check-In Code?', hint: 'It is in the text or email we sent you.' };
     case 'sur': return { ask: 'What Is Your Last Name?', hint: 'The name on your papers. It keeps your matter private.' };
     case 'name': return { ask: 'What Name Should We Call?', hint: 'Your first name is enough.' };
     case 'dob': return { ask: 'What Is Your Date Of Birth?', hint: 'The month, the day, then the year. You can skip this.' };

@@ -35,8 +35,10 @@ export type SupLiveInput = {
   /** /analytics/counters — the desks themselves, which exist independently of
       whether a queue has been opened or anyone has joined it */
   counters: any[];
-  /** /analytics/staff — full_name, tickets_handled, avg_handle_minutes */
+  /** /analytics/staff with no dates: everyone who has ever worked here. The roster, never a count. */
   staff: any[];
+  /** /analytics/staff for today: tickets_handled, avg_handle_minutes */
+  staffToday: any[];
   /** productivity insight: { slowdowns: [], idle: [] } */
   productivity: any;
   demandHourly: any[];
@@ -77,9 +79,11 @@ export function buildSupData(i: SupLiveInput): SupTabData {
 
   const onBreak = new Set((i.presence ?? []).filter((p) => p.on_break).map((p) => String(p.staff_id)));
 
+  const didToday = new Map(i.staffToday.map((s) => [String(s.staff_id), s]));
   const staff: SupStaff[] = i.staff.map((s) => {
     const name = nameCase(s.full_name) || '—';
-    const seen = Math.round(num(s.tickets_handled));
+    const did = didToday.get(String(s.staff_id));
+    const seen = Math.round(num(did?.tickets_handled));
     const desk = onDesk.get(String(s.staff_id)) || onDesk.get(String(s.full_name)) || '';
     const counter = desk || atCounter.get(s.full_name) || '—';
     /* Serving means AT A DESK serving people — not "has handled a ticket at
@@ -98,7 +102,7 @@ export function buildSupData(i: SupLiveInput): SupTabData {
       deskId: desk || null,
       desk: counter,
       seen,
-      avg: Math.round(num(s.avg_handle_minutes)),
+      avg: Math.round(num(did?.avg_handle_minutes)),
       // The shift's clock-in first, then today's sign-in, then today's first call.
       onSince: onSinceLabel(s.clocked_in_at || s.signed_in_at, s.first_activity_at),
       state,

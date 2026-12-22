@@ -24,7 +24,7 @@ When you add a feature, add its row. When a fix touches a row, re-walk it.
 | Time to leave | Join a line with location allowed | "Time to head out" arrives at wait minus drive time minus 10 min; `POST /api/travel/drive-time` answers `source: "traffic"` when `MAPBOX_TOKEN` is set (`estimate` otherwise); directions open in Apple/Google Maps/Waze |
 | Leave the line | Ticket → Leave | Ticket disappears here and from the admin Live line; reason recorded |
 | Plan your visit / busy times | Branch → Busy times, Plan your visit (premium) | Hour-by-hour bars for the chosen day; free and premium are visibly different |
-| Sessions and bookings | Organisation with a session → Register / Check in | Access code issued; check-in turns it into a ticket in the right line |
+| Sessions and bookings | Organisation with a session → Register / Check in | Access code issued and sent by text or email, with "We texted it to you too" or "We emailed it to you too" under it only when it went; check-in turns it into a ticket in the right line |
 | Court check-in | Pearson Specter → At the courthouse? → case number + surname | Ticket shows "Court No. 9", "2nd Floor, East Wing", matters ahead and who presides; a wrong surname says the number is not on today's list with those details |
 | Court page | Search → Pearson Specter → Justice Row Courthouse | Title "At the court" in the large display size; "At the courthouse?" and "Court date coming up?" are two big stacked cards, each with its three steps and its button, filling the screen down to the home bar (and above Android's buttons); no Now, Later or Book; with a registry line, the Registry is listed under them and the cards keep their natural height |
 | Court date | Court page → Court date coming up? → Tomorrow + SU2025CV03233 + Smith | "The court has set your date" is in the display size and sits down the card, with the day, the two fields and Find my hearing at its foot, the card reaching the privacy line above the home bar; the hearing day is the same size. The day is chosen from the published sittings only; the result shows the courtroom and where it is, the listed time, the number of matters on the list and the typical wait (or "Not enough past sittings yet"); Done goes Home, where the card reads "Court date · Pearson Specter · Court No. 9"; View shows "You are following this matter", "Listed for 10:00 AM" and no mention of walk-ins; reminders at 6 PM the evening before and 7 AM on the day |
@@ -81,7 +81,7 @@ Common to every role:
 | Move the window | Drag the top bar | Window moves on Mac and Windows; buttons in the bar still click |
 | One copy | Open the app twice | The second launch focuses the first window |
 | Idle sign-out | Leave it untouched | Warning with countdown, then signed out |
-| Tour | First sign-in for a role, or Help & Support → replay | Spotlight points at real parts of the loaded screen, never at a skeleton; the highlight sits exactly on what the step names and its card is wholly in the window, at 1024×700 and up, for every role; a court's words ("Your Court", Ask Lyne) in a court |
+| Tour | First sign-in for a role (line staff: once clocked in), or Help & Support → Replay | Three to five steps, each on the thing it names, in the light and dark themes; the highlight stays inside the window and does not trail behind a page that is settling; its card is wholly in the window, at 1024×700 and up, for every role; replay goes back to the first screen and shows the same steps; a court's words ("Your Court", Ask Lyne) in a court |
 
 ### Line staff (officer at a counter)
 
@@ -91,14 +91,14 @@ Common to every role:
 | Confirm the ticket | Live line → type the 4-character code | Correct code starts service; wrong code says so |
 | Finish a visit | Served / No-show / Couldn't finish + reason | Ticket leaves the line; reason appears in History and in manager reports |
 | Transfer | Live line → Transfer | Ticket appears in the other service's line at its arrival-time place; confirmation clears after 8 s |
-| Bookings & check-in | Bookings & Check-In tab | Today's appointments; check-in puts the person into the line |
+| Bookings & check-in | Bookings & Check-In tab | Today's appointments; check-in puts the person into the line. Registering someone at the desk with an email, or a phone and They Agreed To Texts, sends their code and says which way it went; with neither, it says to write it on their slip. A court shows no email field |
 | Load the day's list | Sessions → Load Today's List → paste, or Choose A File (.csv/.tsv/.txt) | "Read N entries" matches the file's rows (a heading row is not counted) before Load |
 
 ### Supervisor
 
 | Feature | How | Proof |
 |---|---|---|
-| Section board | Section Board tab | Each counter, who is at it, and its line, live |
+| Section board | Section Board tab | Each counter, who is at it, and its line, live; Served Today, and Seen Today on Staff, count today only (0 before the first visit) |
 | Desk assignment | Desk Assignment tab (Clerk Assignment in a court) | Dragging or tapping a tile onto a desk saves it and clears that desk's warning at once; the officer then calls from that counter and the wait estimate follows |
 | Customer cases | Customer Cases tab, 7 or 30 days | People with repeated unresolved visits, flags visible (Lignum: Beverley Walters flagged) |
 

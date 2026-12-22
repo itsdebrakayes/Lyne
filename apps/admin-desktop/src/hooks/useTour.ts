@@ -60,8 +60,10 @@ export function replayTour() {
 }
 
 /** `ready` is the dashboard's first load having finished: the tour points at
- *  parts of the screen that only exist once the figures are in. */
-export function useTour(role: string | undefined, ready: boolean) {
+ *  parts of the screen that only exist once the figures are in. `goHome` opens the
+ *  dashboard's first screen: a replay is asked for from Help & Support, and nothing
+ *  the tour names is on that page. */
+export function useTour(role: string | undefined, ready: boolean, goHome: () => void) {
   const [running, setRunning] = useState(false);
 
   useEffect(() => {
@@ -73,10 +75,10 @@ export function useTour(role: string | undefined, ready: boolean) {
 
   // Replay, asked for from Help & Support.
   useEffect(() => {
-    const on = () => setRunning(true);
+    const on = () => { goHome(); setRunning(true); };
     window.addEventListener(REPLAY_EVENT, on);
     return () => window.removeEventListener(REPLAY_EVENT, on);
-  }, []);
+  }, [goHome]);
 
   /* Called when the tour ends — finished, skipped, or dismissed with Escape.
      All three mean "do not show me this again", which is why one handler
@@ -86,7 +88,5 @@ export function useTour(role: string | undefined, ready: boolean) {
     if (role) void markSeen(role);
   }, [role]);
 
-  const replay = useCallback(() => setRunning(true), []);
-
-  return { running, finish, replay };
+  return { running, finish };
 }

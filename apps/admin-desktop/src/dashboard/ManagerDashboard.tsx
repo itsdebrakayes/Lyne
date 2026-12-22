@@ -17,6 +17,7 @@ import { useAdminAuth } from '../hooks/useAdminAuth';
 import { useSectorTerms, lower } from '../hooks/useSectorTerms';
 import Spotlight from '../components/Spotlight';
 import { useTour } from '../hooks/useTour';
+import { spot } from '../components/tourSpots';
 import { useDashboardData, type ChannelMix, type ProductivitySignals } from '../hooks/useDashboardData';
 import { Sparkline, Area, Card, Rec, Empty, type NavItem } from './kit';
 import { num, fmtN, pct, titleCase, insightData, demandBranches, dailyRollup, clockLabel, timeLabel, deriveOpsAlerts } from './insights';
@@ -87,7 +88,7 @@ export default function ManagerDashboard() {
   const terms = useSectorTerms();
   const d = useDashboardData();
   const { logout } = useAdminAuth();
-  const tour = useTour('manager', !d.firstLoad.loading);
+  const tour = useTour('manager', !d.firstLoad.loading, () => setTab('overview'));
   const [tab, setTab] = useState('overview');
   const branchName = d.admin?.staffRecord.branch_name || 'Your Branch';
   const preds = d.predictions as any[];
@@ -355,7 +356,7 @@ export default function ManagerDashboard() {
       search={SEARCHABLE[tab] ? { value: q, onChange: setQ, placeholder: SEARCHABLE[tab] } : undefined}
       context={<><MapPin size={13} /><span>{branchName}</span><b>· {court ? `${floor.data?.totals.courtrooms ?? '–'} ${terms.counter.many}` : `${liveData.services.length} ${terms.service.many}`}</b></>}
       railCard={court ? <AskLyneCard onAsk={() => setAsking(true)} /> : (
-        <div className="qx-railcard">
+        <div className="qx-railcard" {...spot('line-now')}>
           <small>Right Now</small>
           <b>{fmtN(waitingNow)} People Are In Line</b>
           <p>{worstLine ? `${worstLine.name} needs a window opened.` : 'Every line is inside target.'}</p>
