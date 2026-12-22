@@ -25,6 +25,7 @@ const TYPE_ICON: Record<string, keyof typeof Ionicons.glyphMap> = {
   no_show: 'alert-circle-outline',
   queue_update: 'swap-vertical-outline',
   court_reminder: 'calendar-outline',
+  court_date: 'calendar-outline',
   court_next: 'walk-outline',
   court_soon: 'hourglass-outline',
 };

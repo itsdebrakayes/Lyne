@@ -44,7 +44,8 @@ const MGR_FAQ = [
   { q: 'How Do I Move Someone To A Busier Window?', a: 'Open Staff & Counters, choose the person, and pick the counter you want them on. The change takes effect on their next call — anyone already at their window is not interrupted.' },
   { q: 'What Does The Idle Flag Actually Mean?', a: 'A counter has called nobody for a sustained stretch while people are waiting for that service. It is not a judgement — a clerk can be legitimately tied up — but it is the first thing to check when a line is not moving.' },
   { q: 'Why Is My Branch Target Different From The Company One?', a: 'An executive can hold a branch to a stricter or looser number than the company target. Where an override is in force, Targets shows both so you know which one you are measured against.' },
-  { q: 'Can I Change My Branch Opening Hours?', a: 'Hours are shown here but set centrally, because they also drive what customers see in the Lyne app and when remote joining opens. Contact your executive or Lyne support.' },
+  { q: 'How Do I Add Someone, Or Take Someone Off?', a: 'Open Settings, then People. Ask for the account with their name and work email: DKS Technologies approves it, then they get a link and choose their own password. Switch Off signs someone out at once and keeps their records.' },
+  { q: 'Can I Change My Branch Opening Hours?', a: 'Your executive changes them under Settings, because they also drive what customers see in the Lyne app and when remote joining opens.' },
   { q: 'Someone Took A Ticket And Left. What Happens?', a: 'If they do not answer when called they are recorded as a no-show and the queue moves on. If they left before being called at all, they are counted as having given up waiting — that figure is on your Overview.' },
 ];
 
@@ -354,7 +355,7 @@ export default function ManagerDashboard() {
       notify={notify}
       account={{ name: d.admin?.name || terms.roles.manager, role: terms.roles.manager, email: d.admin?.staffRecord.email, onSignOut: logout }}
       search={SEARCHABLE[tab] ? { value: q, onChange: setQ, placeholder: SEARCHABLE[tab] } : undefined}
-      context={<><MapPin size={13} /><span>{branchName}</span><b>· {court ? `${floor.data?.totals.courtrooms ?? '–'} ${terms.counter.many}` : `${liveData.services.length} ${terms.service.many}`}</b></>}
+      context={<><MapPin size={13} /><span>{branchName}</span><b>· {court ? `${floor.data?.totals.courtrooms ?? '–'} ${terms.counter.many} Sitting Today` : `${liveData.services.length} ${terms.service.many}`}</b></>}
       railCard={court ? <AskLyneCard onAsk={() => setAsking(true)} /> : (
         <div className="qx-railcard" {...spot('line-now')}>
           <small>Right Now</small>

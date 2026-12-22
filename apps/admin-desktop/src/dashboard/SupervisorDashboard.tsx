@@ -245,7 +245,7 @@ export default function SupervisorDashboard() {
       notify={notify}
       account={{ name: d.admin?.name || terms.roles.supervisor, role: terms.roles.supervisor, email: d.admin?.staffRecord.email, onSignOut: logout }}
       search={tab === 'staff' ? { value: q, onChange: setQ, placeholder: 'Search staff by name or code…' } : undefined}
-      context={<><MapPin size={13} /><span>{scopeName}</span><b>· {court ? `${floor.data?.totals.courtrooms ?? '–'} ${terms.counter.many}` : `${liveData.desks.length} Desks`}</b></>}
+      context={<><MapPin size={13} /><span>{scopeName}</span><b>· {court ? `${floor.data?.totals.courtrooms ?? '–'} ${terms.counter.many} Sitting Today` : `${liveData.desks.length} Desks`}</b></>}
       railCard={court ? <AskLyneCard onAsk={() => setAsking(true)} /> : (
         <div className="qx-railcard">
           <small>Right Now</small>

@@ -1,0 +1,43 @@
+{
+  "organisation": {
+    "name": "Pearson Specter Judiciary",
+    "short_name": "Pearson",
+    "slug": "pearson-example",
+    "sector": "judiciary",
+    "description": "A fictional court service, showing the shape of this file."
+  },
+  "locations": [
+    {
+      "name": "Justice Row Supreme Court",
+      "address": "1 Justice Row",
+      "parish": "Kingston",
+      "opens": "08:30",
+      "closes": "16:00",
+      "lines": [
+        { "name": "Court No. 1", "minutes": 20 },
+        { "name": "Court No. 2", "minutes": 20 },
+        { "name": "Chambers 1", "minutes": 15 },
+        { "name": "Registry", "desks": 2, "minutes": 10 }
+      ]
+    },
+    {
+      "name": "Justice Row Traffic Court",
+      "address": "9 Justice Row",
+      "parish": "St. Andrew",
+      "opens": "08:00",
+      "closes": "16:00",
+      "days": ["monday", "tuesday", "wednesday", "thursday", "friday"],
+      "lines": [
+        { "name": "Traffic Court", "rooms": ["Court No. 1", "Court No. 2", "Court No. 3"], "minutes": 6 },
+        { "name": "Pay Office", "desks": 3, "minutes": 5 }
+      ]
+    }
+  ],
+  "people": [
+    { "name": "Director Example", "email": "director@court.example", "role": "executive" },
+    { "name": "Administrator One", "email": "administrator.one@court.example", "role": "manager", "location": "Justice Row Supreme Court" },
+    { "name": "Administrator Two", "email": "administrator.two@court.example", "role": "manager", "location": "Justice Row Traffic Court" },
+    { "name": "Supervisor Example", "email": "supervisor@court.example", "role": "supervisor", "location": "Justice Row Supreme Court" },
+    { "name": "Clerk Example", "email": "clerk@court.example", "role": "line_staff", "location": "Justice Row Supreme Court", "line": "Court No. 1" }
+  ]
+}

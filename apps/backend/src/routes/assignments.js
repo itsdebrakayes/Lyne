@@ -66,7 +66,7 @@ router.post('/', requireAuth, requireStaffRole('supervisor', 'manager', 'executi
     const date = assignment_date || new Date().toISOString().slice(0, 10);
     const [accessRows] = await pool.query(
       `SELECT s.business_id AS staff_business_id, s.branch_id AS staff_branch_id,
-              b.business_id AS counter_business_id, c.branch_id AS counter_branch_id
+              b.business_id AS counter_business_id, c.branch_id AS counter_branch_id, c.is_active AS counter_open, c.label AS counter_label
        FROM staff s
        JOIN counters c ON c.id = ?
        JOIN branches b ON c.branch_id = b.id
@@ -81,6 +81,9 @@ router.post('/', requireAuth, requireStaffRole('supervisor', 'manager', 'executi
     }
     if (!assertBusinessAccess(req, access.staff_business_id) || !assertBranchAccess(req, access.counter_branch_id)) {
       return res.status(403).json({ error: 'You do not have access to this assignment.' });
+    }
+    if (!access.counter_open) {
+      return res.status(409).json({ error: `${access.counter_label} is closed. Open it again in Settings first.` });
     }
     const id = uuidv4();
 

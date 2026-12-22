@@ -172,9 +172,24 @@ test('two judges in Chambers on one day are two sittings', () => {
   const { sittings, problems } = groupSittings([
     { ...base, row: 1, reference: 'SU2025CV00001', presiding: 'Master P. Lindhurst (Ag.)' },
     { ...base, row: 2, reference: 'SU2025CV00002', presiding: 'Mrs. Justice S. Thistlewood' },
-  ], { branches, services, counters: [] });
-  assert.deepEqual(problems, []);
+  ], { branches, services, counters: [{ branch_id: 'b1', service_id: 's-ch', label: 'Chambers' }] });
   assert.equal(sittings.length, 2);
+  assert.equal(problems.length, 1, 'they share one line, and the registry is told how to part them');
+  assert.match(problems[0].reason, /2 judges sit in Chambers on 2026-12-07.*"Chambers, Lindhurst"/);
+});
+
+test('a judge with their own Chambers line gets their own people', () => {
+  const branches = [{ id: 'b1', name: 'Supreme Court, King Street' }];
+  const lines = ['Chambers', 'Chambers, Lindhurst', 'Chambers - Thistlewood'].map((name, i) => ({ id: `s${i}`, name }));
+  const counters = lines.map((l) => ({ branch_id: 'b1', service_id: l.id, label: l.name }));
+  const base = { court: 'Supreme Court', room: 'Chambers', date: '2026-12-07', time: '10:00' };
+  const { sittings, problems } = groupSittings([
+    { ...base, row: 1, reference: 'SU2025CV00001', presiding: 'Master P. Lindhurst (Ag.)' },
+    { ...base, row: 2, reference: 'SU2025CV00002', presiding: 'Mrs. Justice S. Thistlewood' },
+    { ...base, row: 3, reference: 'SU2025CV00003', presiding: 'Mr. Justice A. Nobody' },
+  ], { branches, services: lines, counters });
+  assert.deepEqual(problems, []);
+  assert.deepEqual(sittings.map((s) => [s.presiding.split(' ').at(-1).replace(/[^A-Za-z]/g, '') || 'Ag', s.service_id]).sort(), [['Ag', 's1'], ['Nobody', 's0'], ['Thistlewood', 's2']]);
 });
 
 /* ── What the phone is told ── */

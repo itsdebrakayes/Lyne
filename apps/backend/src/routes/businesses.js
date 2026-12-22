@@ -18,6 +18,7 @@ const { listedSectorClause } = require('../utils/listing');
 const { randomUUID: uuidv4 } = require('crypto');
 const pool = require('../db/pool');
 const { requireAuth } = require('../middleware/auth');
+const { auditLog } = require('../middleware/auditLog');
 const { validate, schemas } = require('../middleware/validate');
 const { requireStaffRole, assertBusinessAccess } = require('../middleware/tenantAccess');
 const { SECTOR_JOIN, SECTOR_COLUMNS, withTerms } = require('../utils/sectorTerms');
@@ -68,7 +69,7 @@ router.get('/:slug', async (req, res) => {
 });
 
 // Create business — executive only
-router.post('/', requireAuth, requireStaffRole('platform_admin'), validate(schemas.createBusiness), async (req, res) => {
+router.post('/', requireAuth, requireStaffRole('platform_admin'), auditLog('add_organisation', 'business'), validate(schemas.createBusiness), async (req, res) => {
   try {
     const { name, slug, short_name, description, help_guide, logo_url, website_url, phone, email, subscription_tier_id } = req.body;
     if (!name || !slug || !subscription_tier_id) {
@@ -90,7 +91,7 @@ router.post('/', requireAuth, requireStaffRole('platform_admin'), validate(schem
 });
 
 // Update business — executive only
-router.put('/:id', requireAuth, requireStaffRole('executive', 'platform_admin'), validate(schemas.updateBusiness), async (req, res) => {
+router.put('/:id', requireAuth, requireStaffRole('executive', 'platform_admin'), auditLog('change_organisation', 'business'), validate(schemas.updateBusiness), async (req, res) => {
   try {
     const { name, short_name, description, help_guide, logo_url, website_url, phone, email, subscription_tier_id, is_active } = req.body;
     if (!assertBusinessAccess(req, req.params.id)) {

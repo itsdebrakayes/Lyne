@@ -250,6 +250,17 @@ const sessionLookupLimiter = limiter('session-lookup', {
   message: { error: 'Too many lookup attempts. Please wait 15 minutes, or contact the office directly.' },
 });
 
+/* Opening an invite link and setting a password. A whole registry may do it on one
+   morning from one office address, so this is roomy; the code itself is 192 random
+   bits, which no number of guesses reaches. */
+const inviteLookupLimiter = limiter('invite-lookup', {
+  windowMs:         15 * 60 * 1000,
+  max:              150,
+  standardHeaders:  true,
+  legacyHeaders:    false,
+  message: { error: 'Too many attempts from this network. Wait a few minutes and try again.' },
+});
+
 /* The court's list connector (migration 056). A registry sends a few files a
    day at most; anything more is somebody guessing at keys. */
 const listFeedLimiter = limiter('list-feed', {
@@ -302,6 +313,7 @@ module.exports = {
   displayLimiter,
   displayProbeLimiter,
   sessionLookupLimiter,
+  inviteLookupLimiter,
   listFeedLimiter,
   paymentLimiter,
   generalLimiter,

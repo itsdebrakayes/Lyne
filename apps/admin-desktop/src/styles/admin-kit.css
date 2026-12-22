@@ -530,6 +530,10 @@
 .qa-login-ms:hover{background:#f6f6f6}
 .qa-login-ms:disabled{opacity:.7;cursor:default}
 .qa-login-help{color:var(--qa-faint);font-size:12px;text-align:center;margin-top:16px}
+.qa-login-help button,.qa-login-help a{border:0;background:none;padding:0;font:inherit;font-weight:700;color:var(--qa-accent);cursor:pointer;text-decoration:none}
+.qa-login-help button:hover,.qa-login-help a:hover{text-decoration:underline}
+.qa-login-say{color:var(--qa-dim);font-size:13px;line-height:1.55;margin:0 0 16px}
+.qa-login-say b{color:var(--qa-text);font-size:15px}
 .qa-login-error{display:flex;align-items:center;gap:8px;background:var(--qa-neg-soft);color:var(--qa-neg);border-radius:10px;padding:10px 12px;font-size:12.5px;font-weight:600;margin-bottom:16px}
 .qa-spin{animation:qa-rot 1s linear infinite}
 @keyframes qa-rot{to{transform:rotate(360deg)}}

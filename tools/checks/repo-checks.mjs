@@ -210,6 +210,20 @@ for (const f of tracked.filter((p) => /^apps\/admin-desktop\/src\/.*\.css$/.test
   }
 }
 
+/* 13. What an organisation's leaders change is in their Activity Log (22 Dec 2026: adding a court, and
+       changing its hours, left no trace on a screen that says every change is there). */
+for (const f of tracked.filter((p) => /^apps\/backend\/src\/routes\/[\w-]+\.js$/.test(p))) {
+  for (const route of read(f).split(/^(?=router\.)/m)) {
+    const m = /^router\.(post|put|patch|delete)\(\s*'([^']+)'/.exec(route);
+    const allowed = m && /require(?:Staff)?Role\(([^)]*)\)/.exec(route);
+    if (!allowed || !/'(manager|executive|platform_admin)'/.test(allowed[1]) || /'(line_staff|kiosk_clerk)'/.test(allowed[1])) continue;
+    if (!/auditLog\(|\baudit_logs\b|\bawait audit\(/.test(route)) {
+      fail('changes-are-logged', `${f}: ${m[1].toUpperCase()} ${m[2]}`,
+        "Add auditLog('what_happened', 'thing') after requireStaffRole. The Activity Log promises an executive every change made in Admin.");
+    }
+  }
+}
+
 if (failures.length) {
   for (const x of failures) console.error(`\n✗ ${x.check}\n    ${x.where}\n    → ${x.fix}`);
   console.error(`\n${failures.length} repo check(s) failed.`);

@@ -383,6 +383,7 @@ const schemas = {
   updateStaff: z.object({
     branch_id:           idSchema.optional(),
     role_id:             idSchema.optional(),
+    role:                z.enum(['line_staff', 'supervisor', 'manager']).optional(),
     full_name:           z.string().min(1).max(255).optional(),
     email:               z.string().email().optional(),
     phone:               z.string().max(50).optional(),

@@ -1,6 +1,7 @@
 import { Routes, Route, Navigate } from 'react-router-dom';
 import { useAdminAuth } from './hooks/useAdminAuth';
 import LoginPage from './pages/Login';
+import AcceptInvite from './pages/AcceptInvite';
 import StaffDashboard from './pages/StaffDashboard';
 import SupervisorDashboard from './pages/SupervisorDashboard';
 import ManagerDashboard from './pages/ManagerDashboard';
@@ -88,6 +89,7 @@ export default function App() {
   return (
     <Routes>
       <Route path="/login" element={<LoginPage />} />
+      <Route path="/invite/:code" element={<AcceptInvite />} />
       <Route path="/" element={<RoleRouter />} />
       <Route
         path="/setup"

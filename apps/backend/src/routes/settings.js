@@ -174,7 +174,7 @@ router.put('/branch', requireAuth, requireStaffRole('manager', 'executive'), req
 // ── PUT /api/settings/alerts ─────────────────────────────────
 // "Alerts To Me" is per person by design: two managers at one branch may want
 // different thresholds. No branch scoping — you may only ever set your own.
-router.put('/alerts', requireAuth, requireStaffRole('supervisor', 'manager', 'executive'), validate(schemas.alertPrefs), async (req, res) => {
+router.put('/alerts', requireAuth, requireStaffRole('supervisor', 'manager', 'executive'), auditLog('change_own_alerts', 'staff'), validate(schemas.alertPrefs), async (req, res) => {
   try {
     const staffId = req.dbStaff?.id;
     if (!staffId) return res.status(403).json({ error: 'Staff account required.' });

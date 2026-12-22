@@ -91,6 +91,7 @@ router.get('/', requireAuth, requireStaffRole('manager', 'executive', 'platform_
       params
     );
     await nameStations(rows);
+    for (const r of rows) if (r.actor_type === 'system' && r.resource_type === 'staff_invite') r.actor_name = 'DKS Technologies';
 
     res.json({
       data:       rows,

@@ -11,6 +11,7 @@ import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { ScrollText } from 'lucide-react';
 import api from '@/lib/apiClient';
 import { Card, Note } from '@/design/ui';
+import { useSectorTerms } from '@/hooks/useSectorTerms';
 
 type Row = { id: string; actor_type: string; actor_name: string | null; action: string; resource_type: string | null; created_at: string };
 type Page = { data: Row[]; pagination: { page: number; total: number; total_pages: number } };
@@ -22,6 +23,8 @@ const words = (v: string | null) => (v || '').split('_').filter(Boolean).map((w)
 
 export function AuditLogPanel({ span = 12 }: { span?: number }) {
   const [page, setPage] = useState(1);
+  const t = useSectorTerms();
+  const on: Record<string, string> = { branch: t.location.one, service: t.service.one, counter: t.counter.one };
   const log = useQuery({
     queryKey: ['audit-log', page],
     queryFn: () => api.get<Page>(`/audit?page=${page}&limit=${LIMIT}`),
@@ -51,7 +54,7 @@ export function AuditLogPanel({ span = 12 }: { span?: number }) {
                     <td style={{ ...cell, whiteSpace: 'nowrap', color: 'var(--c-dim)' }}>{when(r.created_at)}</td>
                     <td style={cell}><b>{r.actor_name || (r.actor_type === 'staff' ? 'Former Staff Member' : words(r.actor_type) || 'System')}</b></td>
                     <td style={cell}>{words(r.action)}</td>
-                    <td style={{ ...cell, color: 'var(--c-dim)' }}>{words(r.resource_type)}</td>
+                    <td style={{ ...cell, color: 'var(--c-dim)' }}>{on[r.resource_type || ''] || words(r.resource_type)}</td>
                   </tr>
                 ))}
               </tbody>

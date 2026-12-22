@@ -12,6 +12,7 @@ const { randomUUID: uuidv4 } = require('crypto');
 const pool = require('../db/pool');
 const { projectedWaitMinutes, serviceMinutesTodaySql } = require('../utils/etaMath');
 const { requireAuth } = require('../middleware/auth');
+const { auditLog } = require('../middleware/auditLog');
 const { validate, schemas } = require('../middleware/validate');
 const {
   requireStaffRole,
@@ -350,7 +351,7 @@ router.post('/', requireAuth, requireStaffRole('line_staff', 'manager', 'executi
 });
 
 // Close a queue
-router.put('/:id/close', requireAuth, requireStaffRole('manager', 'executive'), requireQueueAccess, async (req, res) => {
+router.put('/:id/close', requireAuth, requireStaffRole('manager', 'executive'), requireQueueAccess, auditLog('close_line_today', 'queue'), async (req, res) => {
   try {
     await pool.query('UPDATE queues SET is_active = FALSE WHERE id = ?', [req.params.id]);
     res.json({ message: 'Queue closed.' });

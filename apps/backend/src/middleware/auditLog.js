@@ -29,9 +29,10 @@ const pool = require('../db/pool');
  * @returns {Function} Express middleware
  */
 function auditLog(action, resourceType, getResourceId, { anonymous = false } = {}) {
-  return async (req, _res, next) => {
-    // Fire-and-forget — do not block the request
-    setImmediate(async () => {
+  return async (req, res, next) => {
+    /* Written once the answer is known, so a change the server refused is never
+       shown as made. 'close' also fires when the person's connection drops first. */
+    res.once('close', async () => {
       try {
         const actorId   = anonymous ? null : (req.station?.id || req.dbStaff?.id || req.dbUser?.id || null);
         const actorType = req.station ? 'station' : req.dbStaff ? 'staff' : (req.dbUser ? 'user' : 'anonymous');
@@ -44,7 +45,7 @@ function auditLog(action, resourceType, getResourceId, { anonymous = false } = {
           `INSERT INTO audit_logs
              (id, actor_id, actor_type, business_id, action, resource_type, resource_id, ip_address, user_agent)
            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-          [uuidv4(), actorId, actorType, businessId, action, resourceType, resourceId, ipAddress, userAgent]
+          [uuidv4(), actorId, actorType, businessId, res.statusCode >= 400 ? `${action}_refused` : action, resourceType, resourceId, ipAddress, userAgent]
         );
       } catch (err) {
         // Never let audit logging break the main request

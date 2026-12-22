@@ -21,7 +21,7 @@ import { stateColour, targetFill, targetState, targetWords } from '../targetStat
 import { createContext, useContext, useMemo, useState } from 'react';
 import { useQueries } from '@tanstack/react-query';
 import api from '@/lib/apiClient';
-import { deskIsLine, lower, useSectorTerms, type SectorTerms } from '@/hooks/useSectorTerms';
+import { deskIsLine, linesHeading, lower, useSectorTerms, type SectorTerms } from '@/hooks/useSectorTerms';
 import { replayTour } from '../../hooks/useTour';
 import SupportAsk from '../../components/SupportAsk';
 import { buildCompanyReport } from '../reportDoc';
@@ -33,12 +33,18 @@ import { AuditLogPanel } from '../../components/dashboard/AuditLogPanel';
 import { MicrosoftAccountPanel, OrgTwoFactorPanel } from '../../components/dashboard/TwoFactorPanel';
 import { LobbyScreensPanel } from '../../components/dashboard/LobbyScreensPanel';
 import { StationsPanel } from '../../components/dashboard/StationsPanel';
+import { PeoplePanel } from '../../components/dashboard/PeoplePanel';
+import { LinesPanel } from '../../components/dashboard/LinesPanel';
+import { LocationsPanel } from '../../components/dashboard/LocationsPanel';
+import { usePlaces } from '../../components/dashboard/settingsParts';
+import { useAdminAuth } from '@/hooks/useAdminAuth';
 import { SettingsMenu } from '../../components/dashboard/SettingsMenu';
 import { TargetHistory } from './TargetHistory';
 import {
   Activity, AlertTriangle, Award, Building2, CalendarOff, Check, CheckCircle2, ChevronDown, ChevronLeft,
   ChevronRight, Clock, Download, Eye, FileSpreadsheet, FileText, Headphones, KeyRound, Mail, MessageSquare, MonitorPlay, MonitorSmartphone,
   ScrollText, ShieldCheck, TrendingUp, Users, Waypoints, Zap, PlayCircle,
+  LayoutList, MapPin, UserPlus,
 } from 'lucide-react';
 import {
   Card, Stat, Chart, LegendToggle, Ring, Table, Row, InlineSearch, IconBtn, Status,
@@ -1379,7 +1385,16 @@ export function ExecSettings() {
      organisation's executive saw that, whoever they were. When notification
      preferences, retention choices and billing have endpoints, they come back
      as working controls. */
-  const places = d.branches.map((b) => ({ id: b.id, name: b.name }));
+  const { admin } = useAdminAuth();
+  const businessId = admin?.staffRecord.business_id;
+  const all = usePlaces(businessId).data;
+  const places = (all ?? d.branches).map((b) => ({ id: b.id, name: b.name }));
+  /* Counted from what is set up, not from visits: a new organisation has had none. */
+  const court = deskIsLine(w);
+  const [managers, lines] = useQueries({ queries: [
+    { queryKey: ['people', businessId], enabled: Boolean(businessId), queryFn: () => api.get<Array<{ role_name: string; is_active: number }>>(`/staff?business_id=${businessId}&include_inactive=1`) },
+    { queryKey: ['settings-lines', businessId, court], enabled: Boolean(businessId), queryFn: () => api.get<unknown[]>(court ? `/analytics/counters?business_id=${businessId}` : `/services?business_id=${businessId}`) },
+  ] });
   const general = (
     <>
       {/* Read-only until there is an endpoint to save them. */}
@@ -1399,13 +1414,13 @@ export function ExecSettings() {
 
       <Card span={5} title="At A Glance" cap="What this organisation is made of">
         <div className="qx-kv">
-          <div><b>{d.branches.length}</b><small>{`${w.location.many}`}</small></div>
-          <div><b>{d.managers.length}</b><small>{w.manager.many}</small></div>
-          <div><b>{d.lines.length}</b><small>{`${w.service.many}`}</small></div>
+          <div><b>{places.length}</b><small>{`${places.length === 1 ? w.location.one : w.location.many}`}</small></div>
+          <div><b>{managers.data?.filter((p) => p.role_name === 'manager' && p.is_active).length ?? '–'}</b><small>{w.manager.many}</small></div>
+          <div><b>{lines.data?.length ?? '–'}</b><small>{linesHeading(w)}</small></div>
         </div>
         <div style={{ marginTop: 13 }}>
-          <Note icon={Building2} title={`Adding A ${w.location.one} Needs A ${w.roles.manager} First`}
-            body={`Create the ${lower(w.roles.manager)}'s account under Users, then attach the ${lower(w.location.one)} to them.`} />
+          <Note icon={Building2} title={`Adding A ${w.location.one}`}
+            body={`Add it under ${w.location.many}, give it its ${lower(w.service.many)} under ${linesHeading(w)}, then ask for its ${lower(w.roles.manager)}'s account under People.`} />
         </div>
       </Card>
     </>
@@ -1413,9 +1428,14 @@ export function ExecSettings() {
 
   return (
     <SettingsMenu
-      scope={{ name: d.org || 'Your Organisation', sub: `${d.branches.length} ${d.branches.length === 1 ? w.location.one : w.location.many}` }}
+      scope={{ name: d.org || 'Your Organisation', sub: `${places.length} ${places.length === 1 ? w.location.one : w.location.many}` }}
       sections={[
         { key: 'general', group: 'The Organisation', label: 'General', icon: Building2, find: 'name report prepared by', body: general },
+        ...(businessId && all ? [
+          { key: 'places', group: 'The Organisation', label: w.location.many, icon: MapPin, find: 'location branch court add new address opening hours days', body: <LocationsPanel span={12} businessId={businessId} /> },
+          { key: 'lines', group: 'The Organisation', label: linesHeading(w), icon: LayoutList, find: 'line desk window counter courtroom service add rename close', body: <LinesPanel span={12} branches={places} /> },
+          { key: 'people', group: 'The Organisation', label: 'People', icon: UserPlus, find: 'staff add invite account remove switch off role move manager clerk supervisor', body: <PeoplePanel span={12} branches={places} /> },
+        ] : []),
         { key: 'closures', group: 'The Organisation', label: 'Closures And Outages', icon: CalendarOff, find: 'holiday close outage day off', body: <ClosuresPanel span={12} branches={places} /> },
         { key: 'screens', group: 'The Organisation', label: 'Lobby Screens', icon: MonitorPlay, find: 'tv now serving signage display kiosk', body: <LobbyScreensPanel span={12} branches={places} /> },
         { key: 'stations', group: 'The Organisation', label: 'Kiosks And Screens', icon: MonitorSmartphone, find: 'kiosk tv pair code lyne station device computer unpair', body: <StationsPanel span={12} branches={places} /> },
@@ -1435,7 +1455,7 @@ const FX_FAQ: Array<{ q: string; a: string }> = [
   { q: 'What Is The Health Score Out Of 100?', a: 'Four measures, equally weighted: wait time control, completed visits, no-show control, and staffing discipline. Open any manager under the Managers tab to see the four component scores that produced their number.' },
   { q: 'Why Does A Branch Show Fewer People Than I Counted?', a: 'The system only knows about people who joined a line — through the Lyne app or a branch kiosk. Someone who walked up to a counter without taking a ticket was never in the queue, so they are not in the count.' },
   { q: 'Can I Change The Targets?', a: 'Yes. Targets are yours to set under the Targets tab, and every branch, manager score and report in the system is judged against whatever you set there. You can also hold an individual branch to a stricter or looser number using a branch override.' },
-  { q: 'How Do I Add A New Branch?', a: 'Create the manager account first under Settings, then attach the branch to that manager. A branch cannot exist without someone accountable for it.' },
+  { q: 'How Do I Add A New Branch?', a: 'Open Settings, then Branches. Add its services beside it, then ask for its manager under People.' },
   { q: 'Who Can See This Dashboard?', a: 'Only executive accounts see island-wide figures. A branch manager sees their own branch, a supervisor sees their section, and line staff see only their own window and queue.' },
 ];
 

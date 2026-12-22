@@ -31,7 +31,7 @@ Legend: **[R]** required to go live · [O] optional/nice-to-have · ⚠️ = sys
 - [O] Branch phone
 - **[R] GPS coordinates (latitude, longitude)** — for "nearby" and maps; we can geocode the address if not provided
 - **[R] Which is the main/head-office branch** (one per company)
-- **[R] Opening hours per day** ⚠️ — open/close time for each weekday, plus which days closed and any public-holiday rule. **The schema does not yet store per-branch hours** — see Part 6. Collect it now regardless.
+- **[R] Opening hours per day** ⚠️ — open/close time for each weekday, plus which days closed and any public-holiday rule.
 
 ### C. Services (→ `services`) — one row per service offered
 - **[R] Service name** (e.g. "TRN Registration", "Passport Renewal")
@@ -120,17 +120,15 @@ TARGETS (optional, exec goals)
 
 ## PART 3 — Provisioning process (Lyne-side, once intake is complete)
 
-1. **Create the subscription tier** (if new) or pick an existing one.
-2. **Create the business** record (name, slug, logo_url, contacts, tier).
-3. **Upload brand assets** ⚠️ — host the logo (Supabase storage / CDN) and set `logo_url`.
-4. **Create branches** — one per location (address, city, parish, GPS, main flag, hours ⚠️).
-5. **Create services** — with ticket prefix + avg time.
-6. **Create counters** per branch and map services to them.
-7. **Provision staff logins** — for each staff member: create a Supabase Auth user (their email), then create the `staff` row linked by `supabase_uid`, role, branch, assigned service. (See the `setup-test-users` Supabase function pattern.)
-8. **Set targets** — either you seed defaults or the client's executive sets them in the dashboard.
-9. **Add the agency to the Help centre** — hours, per-service documents, JP rules, as `help_guide` on the business (`PUT /api/businesses/:id`; shape in migration 040). No app release needed.
-10. **Smoke-test** the whole flow (Part 4) before handing over credentials.
-11. **Hand over** — send the executive/manager their desktop app + credentials; brief them.
+1. **Fill in one sheet.** Copy `docs/setup/organisation-example.json` to a file outside git (it holds people's names and emails). It takes the organisation, its locations with hours, its lines and desks, and its people.
+2. **Practise.** `bash deploy/setup-organisation.sh <file>` says what it would make, and every mistake in the sheet. It saves nothing.
+3. **Apply.** Add `--apply`. All of it is saved, or none. Each person gets an invite; add `--show-links` while email is not set up, and give each person their own link privately.
+4. **People choose their own passwords** from the link. Nobody at DKS ever has one.
+5. **Logo, short name and Help-centre guide** through `PUT /api/businesses/:id` (shape in migration 040). No app release needed.
+6. **Smoke-test** the whole flow (Part 4). The organisation is still hidden from the public.
+7. **Open it:** run the script with `--open`.
+
+From then on the organisation looks after itself in Settings: People, Services (Courtrooms And Desks) and Branches (Courts). DKS approves each new account with `bash deploy/staff-requests.sh`.
 
 ---
 
@@ -180,8 +178,8 @@ TARGETS (optional, exec goals)
 
 ## PART 6 — System gaps this onboarding surfaces (build before/for real clients)
 
-1. **Per-branch opening hours storage** ⚠️ — schema has no hours columns; mobile `branchOpenInfo()` currently uses shared default agency hours. Add `opening_time`/`closing_time`/open-days to `branches` (+ backend + admin UI) so each client's real hours drive open/closed.
+1. ~~**Per-branch opening hours storage**~~ — done: set per location in Settings → Branches (Courts).
 2. **Logo/asset upload** ⚠️ — `logo_url` exists but there's no upload flow; wire Supabase storage + an admin upload.
-3. **Self-serve org onboarding** — provisioning is manual (SQL/scripts). A "platform_admin" onboarding screen in the desktop app would make this repeatable and less error-prone.
+3. ~~**Self-serve org onboarding**~~ — done as one sheet and one command (Part 3), then Settings.
 4. **White-label branding** — the app uses fixed Lyne blue; no per-business color/theme stored. Decide if clients get their own themed app or just their logo inside Lyne's app.
 5. ~~**Help-centre content per client**~~ — done: `businesses.help_guide` and `businesses.short_name` (migration 040). Nothing about a client is built into the app any more.

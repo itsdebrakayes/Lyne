@@ -43,6 +43,15 @@ test('an account on tomorrow\'s list is reminded once, in the app, with a push t
   assert.doesNotMatch(`${pushes[0].p.title} ${pushes[0].p.body}`, /TT-|Justice Row/);
 });
 
+test('a matter with a listed time is told that time and its courtroom, in the app and by text', () => {
+  const note = reminderNote({ ...member, time: '11:30', room: 'Court No. 9' });
+  assert.match(note, /listed for 11:30 a\.m\., Court No\. 9\. Come early/);
+  assert.doesNotMatch(note, /no set time|opens at/);
+  const text = reminderMessage({ day: 'Mon 7 Dec', branch: 'A'.repeat(200), opens: '8:30 a.m.', time: '11:30 a.m.', stop: 'AB23CD45' });
+  assert.equal(fitsOneSegment(text), true, text);
+  assert.match(text, /listed for 11:30 a\.m\. Check in/);
+});
+
 test('the reminder text fits one segment, names Lyne, says how to stop and carries no case number', () => {
   for (const branch of ['Justice Row Traffic Court', 'A'.repeat(200)]) {
     const text = reminderMessage({ day: 'Mon 7 Dec', branch, opens: '8:30 a.m.', stop: 'AB23CD45' });

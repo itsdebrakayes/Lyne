@@ -1,9 +1,28 @@
 # Remaining work
 
 The single list of what is still open. Rewritten on 13 October 2026 after the
-version 1 launch, replacing the July list (that version is in git history at
+version 1 launch; the Judiciary pilot section added 22 December 2026, replacing the July list (that version is in git history at
 tag `archive/pre-cleanup-2026-10-13`). When something ships, delete its line
 here and add a short entry to [COMPLETED_WORK.md](COMPLETED_WORK.md).
+
+## The Judiciary pilot (22 December 2026)
+
+Two courts: the Supreme Court and the Kingston & St Andrew Parish (Traffic) Court.
+**No App Store or Google Play build until the owner says the pilot is ready**, then one build of each.
+In order:
+
+| # | What | Who | Notes |
+|---|---|---|---|
+| 1 | Put `staging` on the server | Owner says yes; DKS runs it | Backup first, then migrations 053, 064, 065, 066, 067 as `doadmin` (037 stays unapplied), deploy, verify. Set `REVIEW_SIMULATOR=false` in the same deploy |
+| 2 | Resend key on the server | Owner | `RESEND_API_KEY`, `EMAIL_FROM` in `/srv/lyne/.env`. Until then invite links are copied by hand. The free plan allows 100 a day, shared with sign-in emails: enough for staff, not for a court's public |
+| 3 | From each court: its people, courtrooms and hours | Owner asks | One sheet each (`docs/CLIENT_ONBOARDING.md` Part 3) |
+| 4 | From each court: one real list export | Owner asks | The connector has only read made-up files (README, "The list arrives by itself"). Also which computer in the registry will run it; it needs Node 20 |
+| 5 | Texting | Owner | Sender registration has a lead time; then `SMS_ENABLED=true` and the switch at each court |
+| 6 | One Windows PC with an upright touch screen, and one TV | Owner | Lyne Station has not run on real Windows, a real kiosk or a TV. A half day with the device settles it. Unsigned, Windows warns at install: click through for the pilot, or buy the certificate |
+| 7 | Bigger server and a capacity test | Owner says yes | `docs/HOSTING.md`, "Court traffic": about US$175 a month, and one rented hour to prove it |
+| 8 | Paperwork | Owner | Information Commissioner registration, Data Protection Officer, data processing agreement, incident procedure and breach register, retention policy (name the next-date fingerprint, migration 067), Resend and Twilio in the privacy policy |
+| 9 | One practice morning in each court | Owner and DKS | A made-up list, real staff, the kiosk and the TV |
+| 10 | One phone build for both stores | DKS, on the owner's word | 1.0.2: the court screens and Android's bottom space. Allow about a week for review before the first court day. An iPad kiosk needs it too; a Windows kiosk does not |
 
 ## Shipped (for context)
 
@@ -56,8 +75,6 @@ See `docs/security/DATA_SECURITY_OVERVIEW.md` §8 for detail.
 
 | Item | Notes |
 |---|---|
-| Platform-admin console | Organisations are created through the API today |
-| First-run setup wizard for the desktop admin | |
 | Onboarding tutorials (mobile and desktop) | |
 | Windows code-signing certificate | Organisation validation is slow; start early (`docs/launch/desktop-signing.md`) |
 | SMS sender registration | Approval lead time (`docs/LAUNCH_PROCUREMENT.md`) |

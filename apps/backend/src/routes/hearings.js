@@ -18,11 +18,11 @@
  */
 const router = require('express').Router();
 const { randomUUID: uuidv4 } = require('crypto');
-const crypto = require('crypto');
 const { z } = require('zod');
 const pool = require('../db/pool');
 const { courtroomsOf, recordedAtCounter } = require('../utils/courtFloor');
 const { seal } = require('../lib/fieldCrypto');
+const { matterMatch, putOnSitting } = require('../utils/nextDates');
 const { requireAuth } = require('../middleware/auth');
 const {
   requireStaffRole, requireTicketAccess, assertBusinessAccess, scopedBusinessId, scopedBranchId,
@@ -63,13 +63,6 @@ function clock(hhmm) {
 /* Flags are stored as a short comma list; only these words are ever written. */
 const PRIORITY_FLAGS = ['aged_70_plus', 'minor', 'custody_plea'];
 const splitFlags = (v) => String(v || '').split(',').map((f) => f.trim()).filter(Boolean);
-
-const CODE_ALPHABET = 'ACDEFGHJKMNPQRTWXY34679';
-function registrationCode() {
-  let out = '';
-  for (let i = 0; i < 8; i += 1) out += CODE_ALPHABET[crypto.randomInt(0, CODE_ALPHABET.length)];
-  return `${out.slice(0, 4)}-${out.slice(4)}`;
-}
 
 // GET /api/hearings/terms
 /* `used` counts what this court recorded in the last 90 days, by outcome and
@@ -138,27 +131,10 @@ async function enrolInNextSitting(conn, { ticket, registration, nextDate, nextTi
     ]
   );
 
-  const [existing] = await conn.query(
-    `SELECT id, registration_code FROM session_registrations
-      WHERE session_id = ? AND reference_key = ? AND status IN ('registered','checked_in') LIMIT 1`,
-    [next.id, key]
-  );
-  if (existing.length) return { session_id: next.id, session_name: next.name, registration_id: existing[0].id, code: existing[0].registration_code };
-
-  const id = uuidv4();
-  const code = registrationCode();
-  await conn.query(
-    `INSERT INTO session_registrations
-       (id, session_id, user_id, guest_name, guest_phone, guest_email, reference, appointment_time,
-        verified, registration_code, adjourned_from_ticket_id)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)`,
-    [
-      id, next.id, registration.user_id || null,
-      seal(registration.guest_name || null), seal(registration.guest_phone || null), seal(registration.guest_email || null),
-      registration.reference, nextTime || null, code, ticket.id,
-    ]
-  );
-  return { session_id: next.id, session_name: next.name, registration_id: id, code };
+  const { registration_id, code } = await putOnSitting(conn, {
+    registration, reference: registration.reference, referenceKey: key, sessionId: next.id, time: nextTime || null, ticketId: ticket.id,
+  });
+  return { session_id: next.id, session_name: next.name, registration_id, code };
 }
 
 // POST /api/hearings/tickets/:id/outcome
@@ -253,12 +229,13 @@ router.post('/tickets/:id/outcome', requireAuth, requireStaffRole(...COURTROOM_C
       await conn.query(
         `INSERT INTO hearing_outcomes
            (id, business_id, ticket_id, registration_id, session_id, reference, reference_key, outcome, reason,
-            next_date, next_time, next_session_id, next_registration_id, note, recorded_by)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            next_date, next_time, next_session_id, next_registration_id, next_match, note, recorded_by)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [
           outcomeId, ticket.business_id, ticket.id, registration?.id || null, registration?.session_id || null,
           reference, reference ? referenceKey(reference) : null, outcome, reason || null,
-          nextDate, nextTime, next?.session_id || null, next?.registration_id || null, note || null, req.dbStaff?.id || null,
+          nextDate, nextTime, next?.session_id || null, next?.registration_id || null,
+          setsDate && registration && !next ? matterMatch(ticket.branch_id, referenceKey(reference)) : null, note || null, req.dbStaff?.id || null,
         ]
       );
       await conn.commit();
@@ -345,9 +322,10 @@ router.post('/sittings/:id/not-appeared', requireAuth, requireStaffRole(...COURT
       const id = uuidv4();
       await conn.query(
         `INSERT INTO hearing_outcomes
-           (id, business_id, ticket_id, registration_id, session_id, reference, reference_key, outcome, reason, next_date, note, recorded_by)
-         VALUES (?, ?, NULL, ?, ?, ?, ?, 'adjourned', ?, ?, ?, ?)`,
-        [id, sitting.business_id, registration?.id || null, sitting.id, listed.reference, key, reason, nextDate, note || null, req.dbStaff?.id || null]
+           (id, business_id, ticket_id, registration_id, session_id, reference, reference_key, outcome, reason, next_date, next_match, note, recorded_by)
+         VALUES (?, ?, NULL, ?, ?, ?, ?, 'adjourned', ?, ?, ?, ?, ?)`,
+        [id, sitting.business_id, registration?.id || null, sitting.id, listed.reference, key, reason, nextDate,
+          registration ? matterMatch(sitting.branch_id, key) : null, note || null, req.dbStaff?.id || null]
       );
       await conn.commit();
 

@@ -21,4 +21,16 @@ async function closeSitting(db, staffId, reason) {
     [reason, staffId]);
 }
 
-module.exports = { openSitting, closeSitting };
+/**
+ * Takes people off a desk from today on: one person (they moved or left), or
+ * everyone at one desk (it closed). Their shift stays open: they are still at work.
+ */
+async function unseat(db, { staffId = null, counterId = null }) {
+  const [column, value] = staffId ? ['staff_id', staffId] : ['counter_id', counterId];
+  await db.query(
+    `UPDATE counter_sittings SET closed_at = NOW(), end_reason = 'unseated' WHERE ${column} = ? AND closed_at IS NULL`, [value]);
+  await db.query(`UPDATE staff_shifts SET counter_id = NULL WHERE ${column} = ? AND clocked_out_at IS NULL`, [value]);
+  await db.query(`DELETE FROM staff_assignments WHERE ${column} = ? AND assignment_date >= CURDATE()`, [value]);
+}
+
+module.exports = { openSitting, closeSitting, unseat };

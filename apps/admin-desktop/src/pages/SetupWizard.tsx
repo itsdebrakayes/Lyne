@@ -27,6 +27,7 @@ import api from '@/lib/apiClient';
 import { useAdminAuth } from '@/hooks/useAdminAuth';
 import { deskIsLine, linesHeading, lower, servingDesk, useSectorTerms, type SectorTerms } from '@/hooks/useSectorTerms';
 import { linePrefix, suggestedLines, type SuggestedLine } from '@/hooks/sectorExamples';
+import { PARISHES } from '@/lib/parishes';
 import { Card, Note, avatarStyle } from '@/design/ui';
 import '@/design/qx.css';
 import './setup-wizard.css';
@@ -58,12 +59,6 @@ export const SETUP_LATER_KEY = 'lyne.setup.later';
 function readDraft(businessId?: string) {
   try { return JSON.parse(localStorage.getItem(DRAFT_KEY(businessId)) || 'null'); } catch { return null; }
 }
-
-const PARISHES = [
-  'Kingston', 'St. Andrew', 'St. Catherine', 'Clarendon', 'Manchester',
-  'St. Elizabeth', 'Westmoreland', 'Hanover', 'St. James', 'Trelawny',
-  'St. Ann', 'St. Mary', 'Portland', 'St. Thomas',
-];
 
 export default function SetupWizard({ onDone }: { onDone?: () => void }) {
   const { admin } = useAdminAuth();

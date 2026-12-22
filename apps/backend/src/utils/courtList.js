@@ -252,23 +252,37 @@ function roomKey(s) {
   return words.map((w, k) => (k > 0 && ROMAN[w] && /court/.test(words[k - 1]) ? String(ROMAN[w]) : w)).join('');
 }
 
+/* Chambers and video hearings print no room: each judge's list is its own sitting. */
+const SHARED_ROOMS = new Set(['chambers', 'chamber', 'videoconference', 'video', 'virtual', 'online']);
+
+/** "Mrs. Justice S. Thistlewood" and "Master P. Lindhurst (Ag.)" → the surname. */
+const judgeSurname = (s) => nameKey(String(s || '').replace(/\([^)]*\)/g, ' ').trim().split(/\s+/).pop());
+
 /**
- * Which line a courtroom's matters wait in: a service named for the room, else
- * a counter at that court labelled with it. Nothing is invented: an unknown
- * courtroom is reported, because guessing would put people in the wrong room.
+ * Which line a courtroom's matters wait in: a counter at that court labelled
+ * with it, else a service that court runs, named for the room. Nothing is
+ * invented: an unknown courtroom is reported, because guessing would put people
+ * in the wrong room.
+ *
+ * Several judges sit in Chambers at once, and one line between them would have
+ * each clerk calling the other's people. So a line named for the judge as well
+ * ("Chambers, Lindhurst") is that judge's.
  */
-function matchLine(roomText, branchId, services, counters) {
+function matchLine(roomText, branchId, services, counters, presiding = null) {
   const k = roomKey(roomText);
   if (!k) return null;
+  const judge = SHARED_ROOMS.has(k) ? judgeSurname(presiding) : '';
+  if (judge) {
+    const own = counters.find((c) => c.branch_id === branchId && c.service_id && nameKey(c.label).startsWith(k) && nameKey(c.label).endsWith(judge));
+    if (own) return { service_id: own.service_id, label: own.label };
+  }
   const ctr = counters.find((c) => c.branch_id === branchId && roomKey(c.label) === k && c.service_id);
   if (ctr) return { service_id: ctr.service_id, label: ctr.label };
-  const svc = services.find((s) => roomKey(s.name) === k);
+  /* Only a line this court runs: another court's "Court No. 1" is a different room. */
+  const svc = services.find((s) => roomKey(s.name) === k && counters.some((c) => c.branch_id === branchId && c.service_id === s.id));
   if (svc) return { service_id: svc.id, label: svc.name };
   return null;
 }
-
-/* Chambers and video hearings print no room: each judge's list is its own sitting. */
-const SHARED_ROOMS = new Set(['chambers', 'chamber', 'videoconference', 'video', 'virtual', 'online']);
 
 /**
  * Group rows into sittings: one per court, date and courtroom. A row that
@@ -278,13 +292,14 @@ const SHARED_ROOMS = new Set(['chambers', 'chamber', 'videoconference', 'video',
 function groupSittings(rows, { branches, services, counters, defaultStart = '09:30' }) {
   const sittings = new Map();
   const problems = [];
+  const sharing = new Map();
   for (const r of rows) {
     const branch = matchBranch(r.court, branches);
     if (!branch) {
       problems.push({ row: r.row, reference: r.reference, reason: r.court ? `no court called "${r.court}"` : 'no court named, and there is more than one' });
       continue;
     }
-    const line = r.room ? matchLine(r.room, branch.id, services, counters) : null;
+    const line = r.room ? matchLine(r.room, branch.id, services, counters, r.presiding) : null;
     if (r.room && !line) {
       problems.push({ row: r.row, reference: r.reference, reason: `no courtroom called "${r.room}" at ${branch.name}` });
       continue;
@@ -294,6 +309,11 @@ function groupSittings(rows, { branches, services, counters, defaultStart = '09:
       continue;
     }
     const shared = SHARED_ROOMS.has(roomKey(line.label));
+    if (shared && r.presiding) {
+      const key = `${line.service_id} ${r.date}`;
+      const judges = sharing.get(key) || new Map();
+      sharing.set(key, judges.set(judgeSurname(r.presiding), { row: r.row, line: line.label, date: r.date, judge: r.presiding }));
+    }
     const ref = `feed:${branch.id}:${r.date}:${roomKey(line.label)}${shared ? `:${nameKey(r.presiding).slice(0, 40)}` : ''}`;
     if (!sittings.has(ref)) {
       sittings.set(ref, {
@@ -311,6 +331,12 @@ function groupSittings(rows, { branches, services, counters, defaultStart = '09:
     if (!key) { problems.push({ row: r.row, reference: r.reference, reason: 'no usable case or ticket number' }); continue; }
     if (s.entries.has(key)) { problems.push({ row: r.row, reference: r.reference, reason: 'listed twice in the same courtroom that day' }); continue; }
     s.entries.set(key, { ...r, reference_key: key });
+  }
+  for (const judges of sharing.values()) {
+    if (judges.size < 2) continue;
+    const [first] = judges.values();
+    problems.push({ row: first.row, reference: null,
+      reason: `${judges.size} judges sit in ${first.line} on ${first.date} and share one line, so their clerks would call each other's people. In Settings, add a line for each, named like "${first.line}, ${String(first.judge).replace(/\([^)]*\)/g, '').trim().split(/\s+/).pop()}"` });
   }
   const list = [...sittings.values()].map((s) => ({
     ...s,

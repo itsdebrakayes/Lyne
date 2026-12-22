@@ -241,6 +241,7 @@ app.use('/api/hearings',       require('./routes/hearings'));
 app.use('/api/staff',          require('./routes/staff'));
 app.use('/api/assignments',    require('./routes/assignments'));
 app.use('/api/counters',       require('./routes/counters'));
+app.use('/api/lines',          require('./routes/lines'));
 app.use('/api/analytics',      require('./routes/analytics'));
 app.use('/api/targets',        require('./routes/targets'));
 app.use('/api/settings',       require('./routes/settings'));
@@ -477,6 +478,11 @@ function startJobs() {
      (utils/watchAlerts.js). The list remembers the day it was sent. */
   const { runMorningNotes } = require('./utils/watchAlerts');
   setInterval(() => runMorningNotes(), 10 * 60 * 1000);
+
+  /* A matter that was adjourned, now on a published list: its people go on that
+     sitting and are told (utils/nextDates.js). Each is claimed once. */
+  const { runNextDates } = require('./utils/nextDates');
+  setInterval(() => runNextDates().catch((err) => console.error('next dates:', err.message)), 5 * 60 * 1000);
 
   /* The day-before reminder for a court date, from 4 PM, once per registration
      (utils/courtReminders.js, reminded_at). */

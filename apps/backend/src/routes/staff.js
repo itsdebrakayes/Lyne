@@ -33,7 +33,7 @@ const {
 } = require('../middleware/tenantAccess');
 const { toPublicStaff } = require('../utils/publicShapes');
 const { activeClosure, closureMessage } = require('../utils/branchClosures');
-const { openSitting, closeSitting } = require('../utils/counterSittings');
+const { openSitting, closeSitting, unseat } = require('../utils/counterSittings');
 
 const STAFF_AVAILABILITY_STATUSES = new Set(['active', 'on_leave', 'inactive']);
 
@@ -117,7 +117,8 @@ function editRankError(req, targetId, targetRole) {
 router.get('/', requireAuth, requireStaffRole('manager', 'executive'), requireBusinessAccess(), requireBranchAccess, async (req, res) => {
   try {
     const { business_id, branch_id } = req.query;
-    const conditions = ['s.is_active = TRUE'];
+    /* Settings → People also lists accounts that are switched off, to switch back on. */
+    const conditions = req.query.include_inactive === '1' ? ['1 = 1'] : ['s.is_active = TRUE'];
     const params = [];
     const scopedBusiness = scopedBusinessId(req, business_id);
     const scopedBranch = scopedBranchId(req, branch_id);
@@ -299,7 +300,8 @@ router.post('/', requireAuth, requireStaffRole('manager', 'executive'), requireB
 
 router.put('/:id', requireAuth, requireStaffRole('manager', 'executive'), requireBranchAccess, auditLog('update_staff', 'staff'), validate(schemas.updateStaff), async (req, res) => {
   try {
-    const { branch_id, role_id, full_name, email, phone, assigned_service_id, availability_status, is_active } = req.body;
+    const { branch_id, full_name, email, phone, assigned_service_id, availability_status, is_active } = req.body;
+    let { role_id } = req.body;
     if (availability_status && !STAFF_AVAILABILITY_STATUSES.has(availability_status)) {
       return res.status(400).json({ error: 'Invalid availability_status.' });
     }
@@ -314,17 +316,24 @@ router.put('/:id', requireAuth, requireStaffRole('manager', 'executive'), requir
     const rankError = editRankError(req, req.params.id, existing[0].role_name);
     if (rankError) return res.status(rankError.status).json({ error: rankError.error });
 
+    if (req.body.role) [[{ id: role_id }]] = await pool.query('SELECT id FROM roles WHERE name = ?', [req.body.role]);
     const grantError = await roleGrantError(req, role_id);
     if (grantError) return res.status(grantError.status).json({ error: grantError.error });
+    if (is_active === false && req.dbStaff?.id === req.params.id) {
+      return res.status(400).json({ error: 'You cannot switch off your own account. Ask someone else to.' });
+    }
+    const newBranch = scopedBranchId(req, branch_id);
+    const moving = Boolean(newBranch) && newBranch !== existing[0].branch_id;
     await pool.query(
       `UPDATE staff SET
+         section_id          = IF(?, NULL, section_id),
          branch_id           = COALESCE(?, branch_id),
          role_id             = COALESCE(?, role_id),
          full_name           = COALESCE(?, full_name),
          email               = COALESCE(?, email),
          email_hash          = COALESCE(?, email_hash),
          phone               = COALESCE(?, phone),
-         assigned_service_id = COALESCE(?, assigned_service_id),
+         assigned_service_id = IF(?, ?, COALESCE(?, assigned_service_id)),
          availability_status = COALESCE(?, availability_status),
          is_active           = COALESCE(?, is_active),
          updated_at          = NOW()
@@ -333,8 +342,12 @@ router.put('/:id', requireAuth, requireStaffRole('manager', 'executive'), requir
          guard above. Rebinding an existing staff row to a different Supabase
          identity is the second half of the escalation, and it has no legitimate
          caller: the invite redemption flow owns that binding. */
-      [scopedBranchId(req, branch_id), role_id, seal(full_name ?? null), seal(email ?? null), fingerprint(email), seal(phone ?? null), assigned_service_id, availability_status, is_active, req.params.id]
+      [moving, newBranch, role_id, seal(full_name ?? null), seal(email ?? null), fingerprint(email), seal(phone ?? null),
+        moving, assigned_service_id ?? null, assigned_service_id, availability_status, is_active, req.params.id]
     );
+    /* Someone who has moved or left is not at a desk here any more, and an
+       assignment left behind would show it as staffed. */
+    if (moving || is_active === false) await unseat(pool, { staffId: req.params.id });
     const [updated] = await pool.query('SELECT * FROM staff WHERE id = ?', [req.params.id]);
     res.json(toPublicStaff(updated[0]));
   } catch (err) {

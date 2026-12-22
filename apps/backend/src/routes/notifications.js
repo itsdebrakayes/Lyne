@@ -11,6 +11,7 @@ const router = require('express').Router();
 const { randomUUID: uuidv4 } = require('crypto');
 const pool = require('../db/pool');
 const { requireAuth, optionalAuth } = require('../middleware/auth');
+const { auditLog } = require('../middleware/auditLog');
 const { validate, schemas } = require('../middleware/validate');
 const { requireStaffRole, requireTicketAccess } = require('../middleware/tenantAccess');
 const { authLimiter } = require('../middleware/rateLimiter');
@@ -128,7 +129,7 @@ router.post('/', requireAuth, requireStaffRole('line_staff', 'manager', 'executi
  * Addressed to every active supervisor at the branch, because "the supervisor"
  * is a shift, not a person.
  */
-router.post('/staff-request', requireAuth, requireStaffRole('manager', 'executive'), validate(schemas.staffRequest), async (req, res) => {
+router.post('/staff-request', requireAuth, requireStaffRole('manager', 'executive'), auditLog('message_staff', 'staff'), validate(schemas.staffRequest), async (req, res) => {
   try {
     const { branch_id: branchId, message, request_type: requestType } = req.body || {};
     const from = req.dbStaff;

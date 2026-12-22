@@ -14,6 +14,7 @@ const { z } = require('zod');
 const pool = require('../db/pool');
 const { projectedWaitMinutes } = require('../utils/etaMath');
 const { requireAuth } = require('../middleware/auth');
+const { auditLog } = require('../middleware/auditLog');
 const { validate, schemas } = require('../middleware/validate');
 const {
   requireStaffRole,
@@ -196,6 +197,7 @@ router.put(
   '/:id/readiness',
   requireAuth,
   requireStaffRole('line_staff', 'supervisor', 'manager', 'executive'),
+  auditLog('change_readiness', 'service'),
   async (req, res) => {
     const parsed = readinessListSchema.safeParse(req.body);
     if (!parsed.success) return res.status(400).json({ error: validationMessage(parsed.error) });
@@ -257,7 +259,7 @@ router.put(
   }
 );
 
-router.post('/', requireAuth, requireStaffRole('manager', 'executive'), requireBusinessAccess('body'), requireBranchAccess, validate(schemas.createService), async (req, res) => {
+router.post('/', requireAuth, requireStaffRole('manager', 'executive'), requireBusinessAccess('body'), requireBranchAccess, auditLog('add_line', 'service'), validate(schemas.createService), async (req, res) => {
   try {
     const { business_id, name, description, ticket_prefix, base_avg_time_minutes } = req.body;
     if (!business_id || !name) return res.status(400).json({ error: 'business_id and name are required.' });
@@ -275,19 +277,20 @@ router.post('/', requireAuth, requireStaffRole('manager', 'executive'), requireB
   }
 });
 
-router.put('/:id', requireAuth, requireStaffRole('manager', 'executive'), validate(schemas.updateService), async (req, res) => {
+router.put('/:id', requireAuth, requireStaffRole('manager', 'executive'), auditLog('change_line', 'service'), validate(schemas.updateService), async (req, res) => {
   try {
     const { name, description, ticket_prefix, base_avg_time_minutes, is_active } = req.body;
     const [existing] = await pool.query(
-      `SELECT s.business_id, q.branch_id
+      `SELECT s.business_id, c.branch_id
        FROM services s
-       LEFT JOIN queues q ON q.service_id = s.id AND q.queue_date = CURDATE()
-       WHERE s.id = ?
-       LIMIT 1`,
+       LEFT JOIN counters c ON c.service_id = s.id
+       WHERE s.id = ?`,
       [req.params.id]
     );
     if (!existing.length) return res.status(404).json({ error: 'Service not found.' });
-    if (!assertBusinessAccess(req, existing[0].business_id) || !assertBranchAccess(req, existing[0].branch_id)) {
+    /* Every location that offers it, not whichever has a line today: a manager
+       may change a service only where it is theirs alone. */
+    if (!assertBusinessAccess(req, existing[0].business_id) || !existing.every((r) => assertBranchAccess(req, r.branch_id))) {
       return res.status(403).json({ error: 'You do not have access to this service.' });
     }
     await pool.query(

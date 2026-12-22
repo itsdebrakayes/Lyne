@@ -26,6 +26,7 @@ const { waitBars } = require('../utils/waitBars');
 const { notDemoVisitor } = require('../utils/demoVisitor');
 const { csvRow } = require('../utils/csv');
 const { requireAuth } = require('../middleware/auth');
+const { auditLog } = require('../middleware/auditLog');
 const { validate, schemas } = require('../middleware/validate');
 const { maskEmail, maskPhone } = require('../utils/maskData');
 const {
@@ -1091,7 +1092,7 @@ router.get('/export-csv', requireAuth, requireStaffRole('supervisor', 'manager',
 });
 
 // POST /api/analytics/refresh — manually trigger analytics summary rebuild (executive only)
-router.post('/refresh', requireAuth, requireStaffRole('executive'), validate(schemas.refreshAnalytics), async (req, res) => {
+router.post('/refresh', requireAuth, requireStaffRole('executive'), auditLog('refresh_figures', 'analytics'), validate(schemas.refreshAnalytics), async (req, res) => {
   try {
     const { lookback_days = 7 } = req.body;
     const safeDays = Math.min(Math.max(parseInt(lookback_days) || 7, 1), 365);
@@ -1622,7 +1623,7 @@ router.get('/customers/:user_id/flags', requireAuth, requireStaffRole('superviso
   }
 });
 
-router.post('/customers/:user_id/flags', requireAuth, requireStaffRole('supervisor', 'manager', 'executive'), requireBusinessAccess('body'), async (req, res) => {
+router.post('/customers/:user_id/flags', requireAuth, requireStaffRole('supervisor', 'manager', 'executive'), requireBusinessAccess('body'), auditLog('add_customer_flag', 'customer', (req) => req.params.user_id), async (req, res) => {
   try {
     const { flag, note } = req.body || {};
     const businessId = scopedBusinessId(req, req.body?.business_id);
@@ -1648,7 +1649,7 @@ router.post('/customers/:user_id/flags', requireAuth, requireStaffRole('supervis
   }
 });
 
-router.delete('/customers/:user_id/flags/:flag_id', requireAuth, requireStaffRole('supervisor', 'manager', 'executive'), requireBusinessAccess(), async (req, res) => {
+router.delete('/customers/:user_id/flags/:flag_id', requireAuth, requireStaffRole('supervisor', 'manager', 'executive'), requireBusinessAccess(), auditLog('remove_customer_flag', 'customer', (req) => req.params.user_id), async (req, res) => {
   try {
     const businessId = scopedBusinessId(req, req.query.business_id);
     if (!businessId) return res.status(400).json({ error: 'business_id is required.' });

@@ -34,9 +34,9 @@ function nextMessage({ ticket, branch, stop }) {
 }
 
 /** The day before a court date. No case number: it shows on a locked screen. */
-function reminderMessage({ day, branch, opens, stop }) {
+function reminderMessage({ day, branch, opens, time, stop }) {
   const ended = (s) => (s.endsWith('.') ? s : `${s}.`);
-  return fitPlace((place) => `Lyne: ${ended(`your court date is tomorrow, ${day}, at ${place}${opens ? `, from ${opens}` : ''}`)} Check in when you arrive. ${stopTail(stop)}`, branch || 'the court');
+  return fitPlace((place) => `Lyne: ${ended(`your court date is tomorrow, ${day}, at ${place}${time ? `, listed for ${time}` : opens ? `, from ${opens}` : ''}`)} Check in when you arrive. ${stopTail(stop)}`, branch || 'the court');
 }
 
 /** The number a person agreed to be texted on, or null. A member agrees in

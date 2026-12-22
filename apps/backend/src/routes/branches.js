@@ -13,6 +13,7 @@ const { listedSectorClause } = require('../utils/listing');
 const { randomUUID: uuidv4 } = require('crypto');
 const pool = require('../db/pool');
 const { requireAuth } = require('../middleware/auth');
+const { auditLog } = require('../middleware/auditLog');
 const { validate, schemas } = require('../middleware/validate');
 const {
   requireStaffRole,
@@ -29,7 +30,9 @@ router.get('/', async (req, res) => {
     // Asking for one business's branches is never narrowed; the public
     // list of everything follows LISTED_SECTORS (see utils/listing.js).
     const listed = business_id ? { sql: '', params: [] } : listedSectorClause('b');
-    const where = (business_id ? 'WHERE br.business_id = ? AND br.is_active = TRUE' : 'WHERE br.is_active = TRUE') + listed.sql;
+    /* An organisation that is not open to the public yet has staff setting it up,
+       and is in no public list. */
+    const where = (business_id ? 'WHERE br.business_id = ? AND br.is_active = TRUE' : 'WHERE br.is_active = TRUE AND b.is_active = TRUE') + listed.sql;
     const params = business_id ? [business_id] : listed.params;
     const [rows] = await pool.query(
       `SELECT br.*, ${closureColumns}, b.name AS business_name, b.slug AS business_slug, b.short_name AS business_short_name, b.sector,
@@ -103,7 +106,7 @@ router.get('/:id/stats', async (req, res) => {
   }
 });
 
-router.post('/', requireAuth, requireStaffRole('manager', 'executive'), requireBusinessAccess('body'), validate(schemas.createBranch), async (req, res) => {
+router.post('/', requireAuth, requireStaffRole('manager', 'executive'), requireBusinessAccess('body'), auditLog('add_location', 'branch'), validate(schemas.createBranch), async (req, res) => {
   try {
     const { business_id, name, address, city, parish, phone, latitude, longitude, opening_time, closing_time, open_days, is_main_branch } = req.body;
     if (!business_id || !name) return res.status(400).json({ error: 'business_id and name are required.' });
@@ -121,7 +124,7 @@ router.post('/', requireAuth, requireStaffRole('manager', 'executive'), requireB
   }
 });
 
-router.put('/:id', requireAuth, requireStaffRole('manager', 'executive'), requireBranchAccess, validate(schemas.updateBranch), async (req, res) => {
+router.put('/:id', requireAuth, requireStaffRole('manager', 'executive'), requireBranchAccess, auditLog('change_location', 'branch'), validate(schemas.updateBranch), async (req, res) => {
   try {
     const { name, address, city, parish, phone, latitude, longitude, opening_time, closing_time, open_days, is_main_branch, is_active, line_helper_enabled } = req.body;
     const [existing] = await pool.query('SELECT business_id FROM branches WHERE id = ? LIMIT 1', [req.params.id]);

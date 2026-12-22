@@ -24,13 +24,16 @@ import { TargetHistory } from './TargetHistory';
 import { ClosuresPanel } from '../../components/dashboard/ClosuresPanel';
 import { LobbyScreensPanel } from '../../components/dashboard/LobbyScreensPanel';
 import { StationsPanel } from '../../components/dashboard/StationsPanel';
+import { PeoplePanel } from '../../components/dashboard/PeoplePanel';
+import { LinesPanel } from '../../components/dashboard/LinesPanel';
 import { BranchTwoFactorPanel, MicrosoftAccountPanel } from '../../components/dashboard/TwoFactorPanel';
 import { SettingsMenu } from '../../components/dashboard/SettingsMenu';
 import { createContext, useContext, useMemo, useState } from 'react';
-import { deskIsLine, useSectorTerms, lower, type SectorTerms } from '@/hooks/useSectorTerms';
+import { deskIsLine, linesHeading, useSectorTerms, lower, type SectorTerms } from '@/hooks/useSectorTerms';
 import {
   AlertTriangle, ArrowRight, Bell, Building2, CalendarOff, Check, CheckCircle2, ChevronDown, Clock, Coffee, Download,
   FileText, Headphones, KeyRound, Mail, MessageSquare, MonitorPlay, MonitorSmartphone, Plus, ShieldCheck, TrendingUp, UserX, Users, Waypoints, Zap, PlayCircle,
+  LayoutList, UserPlus,
 } from 'lucide-react';
 import {
   Card, Stat, Chart, Table, Row, InlineSearch, IconBtn, Status, Focus, Note, Heatmap,
@@ -182,7 +185,7 @@ const FX_FAQ = [
   { q: 'How Do I Move Someone To A Busier Window?', a: 'Open Staff & Counters, choose the person, and pick the counter you want them on. The change takes effect on their next call — anyone already at their window is not interrupted.' },
   { q: 'What Does The Idle Flag Actually Mean?', a: 'It means a counter has called nobody for a sustained stretch while people are waiting for that service. It is not a judgement — a clerk can be legitimately tied up — but it is the first thing to check when a line is not moving.' },
   { q: 'Why Is My Branch Target Different From The Company One?', a: 'An executive can hold a branch to a stricter or looser number than the company target, usually temporarily. Where an override is in force, Targets shows both so you know which one you are being measured against.' },
-  { q: 'Can I Change My Branch Opening Hours?', a: 'Hours are shown here but set centrally, because they also drive what customers see in the Lyne app and when remote joining opens. Contact your executive or Lyne support to change them.' },
+  { q: 'Can I Change My Branch Opening Hours?', a: 'Your executive changes them under Settings, because they also drive what customers see in the Lyne app and when remote joining opens.' },
   { q: 'Someone Took A Ticket And Left. What Happens?', a: 'If they do not answer when called they are recorded as a no-show, and the queue moves on automatically. If they left before being called at all, they are counted as having given up waiting — that figure is on your Overview.' },
 ];
 
@@ -810,15 +813,15 @@ export function MgrSettingsTab() {
       <div style={{ display: 'flex', flexDirection: 'column' }}>
         <div className="qx-setrow"><div><b>{place} Name</b><small>How {lower(terms.visitor.many)} see it when choosing where to go.</small></div><span className="qx-tag">{d.branchName}</span></div>
         <div className="qx-setrow"><div><b>Opening Hours</b><small>Also decides when remote joining opens, five minutes before the doors.</small></div><span className="qx-tag">{d.openFrom} – {d.openTo}</span></div>
-        <div className="qx-setrow"><div><b>{terms.service.many} Offered</b><small>Configured centrally. Contact your {lower(terms.roles.executive)} to add or remove one.</small></div><span className="qx-tag">{d.services.length} {terms.service.many}</span></div>
+        <div className="qx-setrow"><div><b>{terms.service.many} Offered</b><small>Add, rename or close one under {linesHeading(terms)}.</small></div><span className="qx-tag">{d.services.length} {terms.service.many}</span></div>
         {/* Where each service is its own room (a court's courtrooms), this row would repeat the one above. */}
         {terms.counter.many !== terms.service.many ? (
           <div className="qx-setrow"><div><b>{terms.counter.many}</b><small>Physical {lower(terms.window.many)} available at this {lower(place)}.</small></div><span className="qx-tag">{d.services.reduce((t, s) => t + s.counters, 0)} {terms.counter.many}</span></div>
         ) : null}
       </div>
       <div style={{ marginTop: 13 }}>
-        <Note icon={AlertTriangle} title="These Are Set Centrally"
-          body={`${place} details drive what ${lower(terms.visitor.many)} see in the app, so they are changed by your ${lower(terms.roles.executive)} rather than on the floor. The other sections are yours to control.`} />
+        <Note icon={AlertTriangle} title="Name And Hours Are Set Centrally"
+          body={`They drive what ${lower(terms.visitor.many)} see in the app, so your ${lower(terms.roles.executive)} changes them. Everything else in this menu is yours to control.`} />
       </div>
     </Card>
   );
@@ -908,6 +911,8 @@ export function MgrSettingsTab() {
       scope={{ name: d.branchName || place, sub: `${d.services.length} ${d.services.length === 1 ? terms.service.one : terms.service.many}` }}
       sections={[
         { key: 'general', group: `This ${place}`, label: 'General', icon: Building2, find: 'name opening hours address', body: general },
+        { key: 'people', group: `This ${place}`, label: 'People', icon: UserPlus, find: 'staff add invite account remove switch off role move clerk supervisor', body: <PeoplePanel span={12} /> },
+        { key: 'lines', group: `This ${place}`, label: linesHeading(terms), icon: LayoutList, find: 'line desk window counter courtroom service add rename close', body: <LinesPanel span={12} /> },
         { key: 'floor', group: `This ${place}`, label: 'On The Floor', icon: Users, find: 'overflow line helper text sms kiosk printer', body: floor },
         { key: 'closures', group: `This ${place}`, label: 'Closures And Outages', icon: CalendarOff, find: 'holiday close outage day off', body: <ClosuresPanel span={12} /> },
         { key: 'screens', group: `This ${place}`, label: 'Lobby Screens', icon: MonitorPlay, find: 'tv now serving signage display kiosk', body: <LobbyScreensPanel span={12} services={d.services.map((sv) => ({ id: sv.id, name: sv.name }))} /> },

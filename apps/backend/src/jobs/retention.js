@@ -112,6 +112,16 @@ function buildSteps() {
       params: [COURT_KEEP_DAYS],
     },
 
+    // A matter still waiting for its next list is held only as a fingerprint
+    // (utils/nextDates.js). A month after the date it was given, no list is
+    // coming, so that goes too.
+    {
+      label: 'hearing_outcomes (waiting for a next list that never came)',
+      count: 'SELECT COUNT(*) AS n FROM hearing_outcomes WHERE next_match IS NOT NULL AND COALESCE(next_date, DATE(recorded_at)) < CURDATE() - INTERVAL 30 DAY',
+      run: 'UPDATE hearing_outcomes SET next_match = NULL WHERE next_match IS NOT NULL AND COALESCE(next_date, DATE(recorded_at)) < CURDATE() - INTERVAL 30 DAY',
+      params: [],
+    },
+
     // A watch list holds a case number only while Lyne holds that matter
     // anywhere else: once its outcomes and list entries above are gone, it
     // leaves every watch list too (migration 060).

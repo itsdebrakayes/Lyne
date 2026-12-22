@@ -402,6 +402,7 @@ router.get('/public', async (req, res) => {
     if (branch_id)   { where.push('ss.branch_id = ?');   params.push(branch_id); }
     // The all-sessions list follows LISTED_SECTORS; one business's never does.
     if (!business_id && !branch_id) {
+      where.push('b.is_active = TRUE');
       const listed = listedSectorClause('b');
       if (listed.sql) { where.push(listed.sql.replace(/^ AND /, '')); params.push(...listed.params); }
     }
@@ -1201,7 +1202,7 @@ router.get('/:id/plan', requireAuth, requireStaffRole(...STAFF_VIEW), async (req
 
     // Windows the venue physically has, which bounds any recommendation.
     const [[counters]] = await pool.query(
-      'SELECT COUNT(*) AS cnt FROM counters WHERE branch_id = ? AND service_id = ?',
+      'SELECT COUNT(*) AS cnt FROM counters WHERE branch_id = ? AND service_id = ? AND is_active = TRUE',
       [session.branch_id, session.service_id]
     );
 

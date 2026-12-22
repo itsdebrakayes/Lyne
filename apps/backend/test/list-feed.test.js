@@ -151,7 +151,10 @@ const BRANCHES = [
   { id: 'br-tc', name: 'Traffic Court, Camp Road' },
 ];
 const SERVICES = [{ id: 'svc-c3', name: 'Courtroom 3' }];
-const COUNTERS = [{ branch_id: 'br-tc', service_id: 'svc-plea', label: 'Courtroom 1' }];
+const COUNTERS = [
+  { branch_id: 'br-tc', service_id: 'svc-plea', label: 'Courtroom 1' },
+  { branch_id: 'br-sc', service_id: 'svc-c3', label: 'Desk A' },
+];
 
 test('a court is found by name, exactly or by one name containing the other', () => {
   assert.equal(matchBranch('Supreme Court', BRANCHES).id, 'br-sc');
@@ -178,6 +181,13 @@ test('rows group into one sitting per court, date and courtroom', () => {
   assert.equal(first.service_id, 'svc-c3');
   assert.equal(sittings.find((s) => s.date === '2026-12-08').starts_at, '09:30', 'no time listed: the default start');
   assert.equal(sittings.find((s) => s.branch_id === 'br-tc').service_id, 'svc-plea', 'a courtroom can be a counter');
+});
+
+test('a courtroom is never found at another court', () => {
+  const csv = 'Case No,Date,Court,Courtroom\nT1,07/12/2026,Traffic Court,Courtroom 3\n';
+  const { sittings, problems } = groupSittings(readCourtList(csv).rows, { branches: BRANCHES, services: SERVICES, counters: COUNTERS });
+  assert.equal(sittings.length, 0, 'Courtroom 3 is at King Street');
+  assert.deepEqual(problems.map((p) => p.reason), ['no courtroom called "Courtroom 3" at Traffic Court, Camp Road']);
 });
 
 test('the same file twice makes the same sittings, so a re-send updates instead of duplicating', () => {

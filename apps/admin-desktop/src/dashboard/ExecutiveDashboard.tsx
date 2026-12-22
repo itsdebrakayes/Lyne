@@ -23,7 +23,7 @@ import { CourtOverview } from '../components/dashboard/CourtOverview';
 import { AskLyne, AskLyneButton, AskLyneCard } from '../components/dashboard/AskLyne';
 import { courtHead, courtViewFor, isCourt, navFor } from '../components/dashboard/courtNav';
 import { buildExecData } from './qx/execLiveData';
-import { lower, useSectorTerms, type SectorTerms } from '../hooks/useSectorTerms';
+import { linesHeading, lower, useSectorTerms, type SectorTerms } from '../hooks/useSectorTerms';
 
 /* Kept verbatim from the Help & Support tab this replaced — these answers were
    written against how the system actually behaves and should not be re-guessed. */
@@ -38,6 +38,8 @@ const execFaq = (t: SectorTerms) => {
       a: `It is a single score out of 100 blending how the ${place}’s wait time compares to your target, how many ${lower(t.visit.many)} it completes, how few people miss their call, and its staffing discipline. Roughly: 80+ is good, 60–79 is fair, under 60 needs attention. Open a ${mgr} to see which of the four is dragging the score down.` },
     { q: `How Do I Support An Underperforming ${t.location.one}?`,
       a: `Start with the Overview, which puts what most needs attention first. Then open ${t.manager.many} for that ${place}’s score breakdown, and Busy Times to see which days it is under pressure. The usual fix is moving cover to the peak days shown there.` },
+    { q: `How Do I Add A ${t.location.one}, Or Someone To Run It?`,
+      a: `Open Settings. Add the ${place} under ${t.location.many}, its ${lower(t.service.many)} under ${linesHeading(t)}, then ask for its ${mgr}'s account under People. DKS Technologies approves each new account, and the person chooses their own password.` },
     { q: 'Where Do These Numbers Come From?',
       a: `Every figure is counted from real tickets — someone ${lower(t.arrive.past)}, was called, and was either ${lower(t.served)} or did not answer. Nothing is estimated except items explicitly labelled as a forecast, which come from the prediction models.` },
     { q: `Why Does A ${t.location.one} Show Fewer People Than I Counted?`,

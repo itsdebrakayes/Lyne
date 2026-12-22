@@ -21,7 +21,7 @@ import {
   Headphones, LayoutGrid, MonitorPlay, ScrollText, Settings, Target, TrendingUp, UserCheck, Users,
 } from 'lucide-react';
 import type { QxNav } from '@/design/ui';
-import { lower, type SectorTerms } from '@/hooks/useSectorTerms';
+import { linesHeading, lower, type SectorTerms } from '@/hooks/useSectorTerms';
 import type { CourtsView } from './CourtsWorkspace';
 
 export type CourtsRole = 'line_staff' | 'supervisor' | 'manager' | 'executive';
@@ -169,6 +169,8 @@ export function courtFaq(t: SectorTerms) {
   return [
     { q: `How Do I Put A ${t.staff.one} In A ${t.counter.one}?`,
       a: `The ${t.roles.supervisor} does it for the day from ${t.staff.one} Assignment. A ${lower(t.counter.one)} sitting with no ${lower(t.staff.one)} shows on ${t.staff.many} and on the Overview, with how many ${users} are waiting for it.` },
+    { q: `How Do I Add A ${t.staff.one} Or A ${t.counter.one}?`,
+      a: `Open Settings. Under People, ask for the account with their name and work email: DKS Technologies approves it, then they choose their own password. Under ${linesHeading(t)}, add, rename or close a ${lower(t.counter.one)}; its name must match the court's own list.` },
     { q: `When Are ${t.visitor.many} Told Their ${t.counter.one}?`,
       a: `When the week's List of ${t.session.many} is published from ${t.session.many}. Each ${lower(t.visitor.one)} with a matter listed sees the ${lower(t.counter.one)}, the date and the time in the Lyne app, and is checked in on the day at the Information Desk or from the app.` },
     { q: `Why Is One ${t.counter.one}'s Wait So Long?`,
