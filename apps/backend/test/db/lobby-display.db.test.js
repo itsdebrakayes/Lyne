@@ -188,6 +188,18 @@ test('a lobby screen shows numbers and counters by private link, and nothing els
   assert.equal(sealedFeed.body.serving[0].name, undefined);
   assert.ok(!sealedFeed.text.includes('Secret'), 'no part of a restricted name');
 
+  // ── Lines come in the order people count them, not letter by letter.
+  const rename = (first, second) => pool.query(
+    'UPDATE services SET name = CASE id WHEN ? THEN ? ELSE ? END WHERE id IN (?, ?)',
+    [`${A}-svc1`, first, second, `${A}-svc1`, `${A}-svc2`]
+  );
+  await rename('Court No. 10', 'Court No. 2');
+  forget(token);
+  const counted = await call(null, 'GET', `/api/display/${token}`);
+  assert.deepEqual(counted.body.lines.map((l) => l.service), ['Court No. 2', 'Court No. 10']);
+  await rename('Pharmacy', 'Radiology');
+  forget(token);
+
   // ── A screen for one line shows that line only.
   const one = await create(`${A}-mgr-uid`, { branch_id: `${A}-branch`, name: 'Radiology Door', service_id: `${A}-svc2` });
   const oneFeed = await call(null, 'GET', `/api/display/${one.body.path.split('/').pop()}`);

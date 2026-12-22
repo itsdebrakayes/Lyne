@@ -24,7 +24,7 @@
   }
   header { display: flex; align-items: flex-end; justify-content: space-between; gap: 3vw; }
   .org { min-width: 0; }
-  .org b { display: block; font-size: 6.4vmin; font-weight: 800; letter-spacing: -.02em; line-height: 1.05; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .org b { display: block; font-size: 6.4vmin; font-weight: 800; letter-spacing: -.02em; line-height: 1.25; margin: -.6vmin 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .org span { display: block; font-size: 3.4vmin; color: #5C6779; margin-top: .6vmin; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .clock { text-align: right; white-space: nowrap; }
   .clock b { display: block; font-size: 6vmin; font-weight: 800; letter-spacing: -.02em; line-height: 1.05; font-variant-numeric: tabular-nums; }
@@ -45,46 +45,47 @@
     box-shadow: 0 2.2vmin 5vmin rgba(10, 20, 17, .28);
     display: flex; flex-direction: column; justify-content: center; align-items: flex-start; min-width: 0;
   }
+  .hero { font-size: 1vmin; }
   .hero > * { flex: none; }
-  .hero .label { font-size: 2.6vmin; font-weight: 800; letter-spacing: .2em; text-transform: uppercase; color: rgba(255,255,255,.72); }
-  .hero .no { font-size: 19vmin; font-weight: 800; letter-spacing: -.04em; line-height: 1; margin-top: 1vmin; white-space: nowrap; }
-  .hero .name { font-size: 6.6vmin; font-weight: 800; letter-spacing: -.01em; margin-top: 1vmin; max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .hero .label { font-size: 3.6em; font-weight: 800; letter-spacing: .2em; text-transform: uppercase; color: rgba(255,255,255,.72); }
+  .hero .no { align-self: stretch; font-size: 19em; font-weight: 800; letter-spacing: -.04em; line-height: 1; margin-top: .05em; white-space: nowrap; }
+  .hero .name { font-size: 6em; font-weight: 800; letter-spacing: -.01em; line-height: 1.25; margin-top: .1em; max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   /* Where to go: the white bar the call over the whole screen ends with. */
-  .hero .to { margin-top: 2.6vmin; background: #FFFFFF; color: #143A6E; border-radius: 99px; padding: 1.2vmin 2.2vw; font-size: 4.6vmin; font-weight: 800; max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .hero .to span { font-size: 2.6vmin; letter-spacing: .14em; text-transform: uppercase; color: #5C6779; margin-right: 1.2vw; vertical-align: middle; }
+  .hero .to { margin-top: .42em; background: #FFFFFF; color: #143A6E; border-radius: .9em; padding: .24em .8em; font-size: 5.4em; font-weight: 800; line-height: 1.2; max-width: 100%; }
+  .hero .to span { font-size: .64em; letter-spacing: .12em; text-transform: uppercase; color: #5C6779; margin-right: 1.2vw; vertical-align: middle; }
   .hero.fresh { animation: pulse 1.2s ease-in-out 3; }
   @keyframes pulse { 50% { box-shadow: 0 0 0 1.4vmin rgba(27, 75, 143, .28), 0 2.2vmin 5vmin rgba(10, 20, 17, .28); } }
   .hero.wait { align-items: center; text-align: center; }
-  .hero.wait .no { font-size: 9vmin; }
-  .hero.wait p { font-size: 3.2vmin; color: rgba(255,255,255,.8); margin-top: 1.6vmin; }
+  .hero.wait .no { font-size: 9em; }
+  .hero.wait p { font-size: 3.2em; color: rgba(255,255,255,.8); margin-top: .5em; }
 
   .rows { display: flex; flex-direction: column; gap: 1.3vmin; overflow: hidden; min-height: 0; }
   .lines .rows { flex: 1; }
   .card { background: #FFFFFF; border: 1px solid #E7EAF0; border-radius: 2.4vmin; box-shadow: 0 .6vmin 1.8vmin rgba(12, 24, 38, .06); }
   /* Called earlier: up to three cards side by side under the call. */
   .now .rows { flex-direction: row; flex: none; gap: 1vw; }
-  .row { flex: 1 1 0; min-width: 0; padding: 1.6vmin 1.4vw; }
-  .row .no { font-size: 5vmin; font-weight: 800; letter-spacing: -.03em; line-height: 1.05; white-space: nowrap; }
-  .row .sub { font-size: 2.4vmin; color: #5C6779; margin-top: .4vmin; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .row .to { font-size: 2.9vmin; font-weight: 800; color: #1B4B8F; margin-top: .8vmin; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .row { flex: 1 1 0; min-width: 0; padding: 1.8vmin 1.5vw; }
+  .row .no { font-size: 6.4vmin; font-weight: 800; letter-spacing: -.03em; line-height: 1.05; white-space: nowrap; }
+  .row .sub { font-size: 3vmin; color: #5C6779; margin-top: .4vmin; line-height: 1.2; white-space: nowrap; }
+  .row .to { font-size: 3.9vmin; font-weight: 800; color: #1B4B8F; margin-top: .8vmin; line-height: 1.15; }
 
-  /* Each line is a card that takes its share of the column, so one line fills
-     it and four lines share it; its next numbers fill the card as tiles. */
-  .line { flex: 1 1 0; min-height: 15vh; padding: 2.4vmin 1.8vw; display: flex; flex-direction: column; overflow: hidden; }
-  .line .top { display: flex; align-items: center; justify-content: space-between; gap: 1vw; }
-  .line .name { font-size: 4vmin; font-weight: 800; letter-spacing: -.01em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .line .count { font-size: 2.6vmin; font-weight: 800; white-space: nowrap; color: #1B4B8F; background: #E8EEF7; border-radius: 99px; padding: .6vmin 1.2vw; }
-  .line .count.none { color: #5C6779; background: #EEF1F6; }
-  .line .label { font-size: 2.1vmin; font-weight: 800; letter-spacing: .18em; text-transform: uppercase; color: #7A8699; margin-top: 2.2vmin; }
-  .line .next { flex: 1; min-height: 0; display: flex; flex-wrap: wrap; align-content: flex-start; gap: 1.2vmin .8vw; margin-top: 1.2vmin; overflow: hidden; }
-  .line .next b { font-size: 5vmin; font-weight: 800; letter-spacing: -.02em; background: #F1F3F7; border: 1px solid #E7EAF0; border-radius: 1.8vmin; padding: .8vmin 1.3vw; white-space: nowrap; }
-  .line .next b:first-child { background: #1B4B8F; border-color: #1B4B8F; color: #FFFFFF; }
-  .line .empty { font-size: 2.8vmin; color: #5C6779; margin-top: 2vmin; }
-  /* The only line on this screen: its next numbers down the card, in order. */
-  .line.solo .next { flex-direction: column; flex-wrap: nowrap; }
-  .line.solo .next b { display: flex; align-items: center; justify-content: space-between; font-size: 5.4vmin; padding: 1vmin 1.4vw; flex: none; }
-  .line .next b span { display: none; }
-  .line.solo .next b span { display: inline; font-size: 2.2vmin; letter-spacing: .14em; text-transform: uppercase; opacity: .75; }
+  /* Each line is a card: its name, and the number that is next. Four to a
+     page, so they read from across a room; more lines turn in pages. */
+  .lines .head { display: flex; align-items: baseline; justify-content: space-between; }
+  .page { font-size: 2.6vmin; font-weight: 800; color: #1B4B8F; white-space: nowrap; }
+  .line { flex: 1 1 0; min-height: 0; padding: 1.2vmin 1.5vw; display: flex; align-items: center; justify-content: space-between; overflow: hidden; }
+  .line.blank { visibility: hidden; }
+  .line .name { flex: 1 1 0; min-width: 0; margin-right: 1.6vw; font-weight: 800; letter-spacing: -.01em; line-height: 1.12; }
+  .line .next { flex: none; font-size: 7vmin; font-weight: 800; letter-spacing: -.03em; line-height: 1.1; color: #FFFFFF; background: #1B4B8F; border-radius: 2vmin; padding: .9vmin 1.2vw; white-space: nowrap; }
+  .line .none { flex: none; font-size: 3.6vmin; color: #5C6779; white-space: nowrap; }
+  /* A long name is given room by a smaller number. */
+  .line.long .next { font-size: 5.6vmin; }
+  /* One or two lines have the height to put the number under the name. */
+  .line.tall { flex-direction: column; justify-content: center; text-align: center; padding: 2vmin 1.5vw; }
+  .line.tall .name { flex: none; margin: 0 0 2vmin; max-width: 100%; }
+  .line.tall .next { font-size: 13vmin; border-radius: 3vmin; padding: 1.2vmin 2vw; }
+  .line.tall.long .next { font-size: 8.4vmin; }
+  .line.tall .none { font-size: 5vmin; }
 
   .quiet { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; padding: 3vmin 2vw; }
   .quiet b { font-size: 4.4vmin; font-weight: 800; }
@@ -120,9 +121,10 @@
     main { flex-direction: column; gap: 3vmin; }
     .now { flex: 1.25; } .lines { flex: 1; }
     .hero { min-height: 0; padding: 4.4vmin 6vw; }
-    .hero .no { font-size: 24vmin; } .hero .name { font-size: 8vmin; } .hero .to { font-size: 5.4vmin; }
+    .hero .label { font-size: 4.4em; } .hero .no { font-size: 24em; } .hero .name { font-size: 7.4em; } .hero .to { font-size: 6em; }
     .now .rows .row { padding: 1.8vmin 2.6vw; }
-    .line { padding: 3vmin 4vw; }
+    .row .no { font-size: 7vmin; } .row .to { font-size: 4.2vmin; }
+    .line { padding: 1.2vmin 4vw; } .line .next { font-size: 9vmin; padding: .9vmin 3vw; } .line .none { font-size: 4.6vmin; } .line.long .next { font-size: 7vmin; }
     .call .no { font-size: 34vmin; } .call .name { font-size: 10vmin; } .call .to { font-size: 6.4vmin; }
   }
   @media (prefers-reduced-motion: reduce) {
@@ -143,7 +145,7 @@
       <div class="rows" id="serving"></div>
     </section>
     <section class="lines">
-      <h2>Waiting</h2>
+      <div class="head"><h2>Next In Line</h2><div class="page" id="page"></div></div>
       <div class="rows" id="lines"></div>
     </section>
   </main>

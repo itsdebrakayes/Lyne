@@ -12,6 +12,7 @@
  * database one read every few seconds between them, not ten.
  */
 const pool = require('../db/pool');
+const { sortRows } = require('../utils/sortRows');
 
 const CACHE_MS = 3000;
 const SERVING_SHOWN = 10;
@@ -97,7 +98,7 @@ async function buildPayload(display, db = pool) {
        JOIN services s ON s.id = q.service_id
        LEFT JOIN queue_tickets t ON t.queue_id = q.id AND t.status = 'waiting'
       WHERE q.branch_id = ? ${scope} AND q.queue_date = CURDATE() AND q.is_active = TRUE
-      ORDER BY s.name, t.position`,
+      ORDER BY t.position`,
     params
   );
   const lines = new Map();
@@ -128,7 +129,8 @@ async function buildPayload(display, db = pool) {
         called_at: called ? new Date(called).toISOString() : null,
       };
     }),
-    lines: [...lines.values()],
+    /* In the order people count: Court No. 2 before Court No. 10. */
+    lines: sortRows([...lines.values()], 'service'),
     server_time: new Date().toISOString(),
     refresh_seconds: 5,
   };

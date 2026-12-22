@@ -291,6 +291,35 @@
     return box;
   }
 
+  /* The call panel and the earlier numbers are drawn at full size, then made
+     smaller only where the panel they are in is too small for them. */
+  var ROOM = 0.9;   // the share of the call panel its words may fill
+  var drawn = [];
+  function oneRow(cls, words) {
+    var box = make('div', cls);
+    box.appendChild(make('span', null, words));
+    drawn.push(box);
+    return box;
+  }
+  function fitCall() {
+    var hero = el('hero');
+    var size = 1;
+    hero.style.fontSize = '';
+    while (size > 0.5 && hero.lastChild && hero.lastChild.offsetTop + hero.lastChild.offsetHeight - hero.firstChild.offsetTop > hero.clientHeight * ROOM) {
+      size -= 0.04;
+      hero.style.fontSize = size + 'vmin';
+    }
+    for (var i = 0; i < drawn.length; i++) {
+      var text = drawn[i].firstChild;
+      var percent = 100;
+      text.style.fontSize = '';
+      while (text.offsetWidth > drawn[i].clientWidth && percent > 40) { percent -= 4; text.style.fontSize = percent + '%'; }
+    }
+  }
+
+  /* "Court No. 10" and "Window 2" never break before the number. */
+  function whole(name) { return String(name).replace(/ (?=\d+$)/, '\u00a0').replace(/\bNo\. /g, 'No.\u00a0'); }
+
   function whereOf(t) { return t.counter || t.service; }
 
   function renderHero(t, fresh) {
@@ -303,12 +332,12 @@
     }
     hero.className = 'hero' + (fresh ? ' fresh' : '');
     hero.appendChild(make('div', 'label', t.state === 'called' ? 'Now Calling' : 'Now Serving'));
-    hero.appendChild(make('div', 'no', t.ticket));
+    hero.appendChild(oneRow('no', t.ticket));
     if (t.name) hero.appendChild(make('div', 'name', t.name));
     var to = make('div', 'to');
     if (t.counter) {
       to.appendChild(make('span', null, 'Please Go To'));
-      to.appendChild(document.createTextNode(t.counter));
+      to.appendChild(document.createTextNode(whole(t.counter)));
     } else {
       to.appendChild(make('span', null, t.service));
       to.appendChild(document.createTextNode(t.state === 'called' ? 'Called' : 'Being Served'));
@@ -337,6 +366,7 @@
     }
     known = seen;
 
+    drawn = [];
     renderHero(data.serving[0], fresh.length > 0);
     var serving = el('serving'); clear(serving);
     var earlier = data.serving.slice(1, 4);
@@ -344,39 +374,104 @@
     for (var j = 0; j < earlier.length; j++) {
       var e = earlier[j];
       var row = make('div', 'card row');
-      row.appendChild(make('div', 'no', e.ticket));
-      row.appendChild(make('div', 'sub', e.name || e.service));
-      row.appendChild(make('div', 'to', e.counter ? 'Go To ' + e.counter : (e.state === 'called' ? 'Called' : 'Being Served')));
+      row.appendChild(oneRow('no', e.ticket));
+      if (e.name || !e.counter) row.appendChild(oneRow('sub', e.name || e.service));
+      row.appendChild(make('div', 'to', e.counter ? whole(e.counter) : (e.state === 'called' ? 'Called' : 'Being Served')));
       serving.appendChild(row);
     }
 
-    if (showLines) {
-      var lines = el('lines'); clear(lines);
-      if (!data.lines.length) lines.appendChild(quiet('No Lines Open', ''));
-      for (var n = 0; n < data.lines.length; n++) {
-        var line = data.lines[n];
-        var card = make('div', 'card line' + (data.lines.length === 1 ? ' solo' : ''));
-        var top = make('div', 'top');
-        top.appendChild(make('div', 'name', line.service));
-        top.appendChild(make('div', 'count' + (line.waiting === 0 ? ' none' : ''), line.waiting === 0 ? 'No Wait' : line.waiting + ' Waiting'));
-        card.appendChild(top);
-        if (line.next.length) {
-          card.appendChild(make('div', 'label', 'Next'));
-          var next = make('div', 'next');
-          for (var x = 0; x < line.next.length; x++) {
-            var chip = make('b', null, line.next[x]);
-            if (x === 0) chip.appendChild(make('span', null, 'Up Next'));
-            next.appendChild(chip);
-          }
-          card.appendChild(next);
-        } else {
-          card.appendChild(make('div', 'empty', 'Nobody is waiting. Take a number and you are next.'));
-        }
-        lines.appendChild(card);
-      }
-    }
+    fitCall();
+    if (showLines) setLines(data.lines);
     firstLoad = false;
     if (fresh.length) announce(fresh);
+  }
+
+  /* ── who is next in each line ──────────────────────────────────────── */
+  /* Four lines to a page, so a name and its number read from across a room.
+     With more, the pages turn, and each is given its full time in view: the
+     time a call covers the screen does not count. */
+  var PER_PAGE = 4;
+  var PAGE_MS = 6000;
+  var TURN_CHECK_MS = 500;
+  /* A name is drawn at the largest of these (vmin) at which all of it fits:
+     on two rows beside the full-size number, or on three beside a smaller one. */
+  var NAME_SIZES = [5.4, 5, 4.6, 4.2];
+  var TALL_NAME_SIZES = [8, 7, 6.2, 5.4, 4.6];
+  var LONG_NAME_SIZES = [5, 4.6, 4.2, 3.8, 3.4, 3, 2.6, 2.2];
+  var lines = [];
+  var linesDrawn = '';
+  var page = 0;
+  var inView = 0;
+
+  function pageCount() { return Math.max(1, Math.ceil(lines.length / PER_PAGE)); }
+
+  function lineCard(line, tall) {
+    var card = make('div', 'card line' + (tall ? ' tall' : '') + (line ? '' : ' blank'));
+    var name = make('div', 'name');
+    name.appendChild(make('span', null, line ? whole(line.service) : ''));
+    card.appendChild(name);
+    if (line) card.appendChild(line.next.length ? make('div', 'next', line.next[0]) : make('div', 'none', 'No Wait'));
+    return card;
+  }
+
+  function anyFits(card, sizes, rows) {
+    var name = card.firstChild;
+    var text = name.firstChild;
+    for (var i = 0; i < sizes.length; i++) {
+      name.style.fontSize = sizes[i] + 'vmin';
+      var fits = !(card.scrollHeight > card.clientHeight + 1 || card.scrollWidth > card.clientWidth + 1 || text.offsetWidth > name.clientWidth + 1);
+      if (fits && !(text.getClientRects && text.getClientRects().length > rows)) return true;
+    }
+    return false;
+  }
+
+  function fitName(card, tall) {
+    if (anyFits(card, tall ? TALL_NAME_SIZES : NAME_SIZES, 2)) return;
+    card.className += ' long';
+    anyFits(card, LONG_NAME_SIZES, 3);
+  }
+
+  function drawPage() {
+    var box = el('lines'); clear(box);
+    var pages = pageCount();
+    if (page >= pages) page = 0;
+    el('page').textContent = pages > 1 ? 'Page ' + (page + 1) + ' Of ' + pages : '';
+    if (!lines.length) { box.appendChild(quiet('No Lines Open', '')); return; }
+    /* The last page keeps four places, so its cards are the size of the rest. */
+    var places = pages > 1 ? PER_PAGE : lines.length;
+    var cards = [];
+    for (var i = 0; i < places; i++) {
+      var card = lineCard(lines[page * PER_PAGE + i], places <= 2);
+      box.appendChild(card);
+      cards.push(card);
+    }
+    for (var c = 0; c < cards.length; c++) fitName(cards[c], places <= 2);
+  }
+
+  /* Drawn again only when something changed: an old television is slow to
+     measure, and the feed answers every few seconds. */
+  function setLines(now) {
+    var key = '';
+    for (var i = 0; i < now.length; i++) key += now[i].service + '\n' + (now[i].next[0] || '') + '\n';
+    if (!now.length) key = 'none';
+    if (key === linesDrawn) return;
+    linesDrawn = key;
+    lines = now;
+    drawPage();
+  }
+
+  function turnPage() {
+    if (busy || pageCount() === 1) return;
+    inView += TURN_CHECK_MS;
+    if (inView < PAGE_MS) return;
+    inView = 0;
+    page = (page + 1) % pageCount();
+    drawPage();
+  }
+
+  function measureAgain() {
+    fitCall();
+    if (showLines && lines.length) drawPage();
   }
 
   function status(ok, text) {
@@ -390,7 +485,8 @@
     hero.appendChild(make('div', 'no', 'Not Set Up'));
     hero.appendChild(make('p', null, 'This screen’s link has been switched off or is incomplete. Ask your manager for a new link from Lyne Admin.'));
     clear(el('serving'));
-    var lines = el('lines'); if (lines) clear(lines);
+    lines = []; linesDrawn = ''; page = 0;
+    clear(el('lines')); el('page').textContent = '';
     status(false, 'Not connected');
   }
 
@@ -430,6 +526,10 @@
     document.addEventListener(type, unlock, false);
   });
   tick(); window.setInterval(tick, 10000);
+  if (showLines) window.setInterval(turnPage, TURN_CHECK_MS);
+  /* The typeface arrives after the first drawing and is wider than its stand-in. */
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(measureAgain);
+  window.addEventListener('resize', measureAgain, false);
   checkSound();
   load();
 }());
