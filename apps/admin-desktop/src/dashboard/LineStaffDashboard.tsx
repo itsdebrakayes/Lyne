@@ -25,7 +25,7 @@ import { courtHead, courtViewFor, firstTab, navFor } from '../components/dashboa
 import api from '@/lib/apiClient';
 import { useAdminAuth } from '@/hooks/useAdminAuth';
 import { useSectorTerms, lower } from '@/hooks/useSectorTerms';
-import Spotlight, { TOURS } from '../components/Spotlight';
+import Spotlight from '../components/Spotlight';
 import { useTour } from '../hooks/useTour';
 import { StaffReadinessWorkspace } from '../components/dashboard/ReadinessWorkspace';
 import { useNow, useTimeout } from '../lib/timing';
@@ -384,7 +384,7 @@ export default function LineStaffDashboard() {
       }
     >
       {msg ? <div className="qx-note t-warn" style={{ marginBottom: 14 }}><b>{msg}</b></div> : null}
-      {tour.running ? <Spotlight steps={TOURS.line_staff} onDone={tour.finish} /> : null}
+      {tour.running ? <Spotlight role="line_staff" onDone={tour.finish} /> : null}
       <LineDataProvider value={withShift}>
         {tab === 'live' ? <LineOverviewQX />
           : tab === 'sessions' ? <SessionsWorkspace businessId={admin?.staffRecord?.business_id} branchId={admin?.staffRecord?.branch_id} canEdit={false} mode="desk" />

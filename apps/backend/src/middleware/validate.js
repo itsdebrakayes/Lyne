@@ -85,10 +85,10 @@ const schemas = {
   createBranch: z.object({
     business_id:    idSchema,
     name:           z.string().min(1).max(255),
-    address:        z.string().max(500).optional(),
-    city:           z.string().max(100).optional(),
-    parish:         z.string().max(100).optional(),
-    phone:          z.string().max(50).optional(),
+    address:        z.string().max(500).nullable().optional(),
+    city:           z.string().max(100).nullable().optional(),
+    parish:         z.string().max(100).nullable().optional(),
+    phone:          z.string().max(50).nullable().optional(),
     email:          z.string().email().optional(),
     photo_url:      z.string().url().optional(),
     latitude:       z.coerce.number().min(-90).max(90).optional(),
@@ -256,7 +256,8 @@ const schemas = {
   createCounter: z.object({
     branch_id:  idSchema,
     service_id: idSchema.optional(),
-    label:      z.string().min(1).max(100),
+    /* The route names an unnamed window after its number and service. */
+    label:      z.string().max(100).optional(),
   }),
 
   registerDevice: z.object({

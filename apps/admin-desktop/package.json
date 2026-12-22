@@ -8,6 +8,7 @@
   "scripts": {
     "dev": "concurrently \"vite\" \"electron .\"",
     "typecheck": "tsc --noEmit",
+    "test": "node scripts/run-tests.mjs",
     "build": "vite build && electron-builder",
     "build:win": "vite build && electron-builder --win",
     "preview": "vite preview",

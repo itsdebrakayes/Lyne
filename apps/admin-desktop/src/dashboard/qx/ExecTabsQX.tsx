@@ -17,6 +17,7 @@
  *
  * Title Case for every title, label and control. Sentence case only for prose.
  */
+import { stateColour, targetFill, targetState, targetWords } from '../targetState';
 import { createContext, useContext, useMemo, useState } from 'react';
 import { useQueries } from '@tanstack/react-query';
 import api from '@/lib/apiClient';
@@ -970,7 +971,7 @@ export function ExecBusy() {
  * in the system judges against, so this screen has to feel like the source of
  * truth it is: current value, the target, and the gap, all on one line.
  */
-type TargetRow = { key: string; label: string; unit: string; now: number; target: number; goodWhen: 'up' | 'down'; help: string };
+type TargetRow = { key: string; label: string; unit: string; now: number | null; target: number; goodWhen: 'up' | 'down'; help: string };
 const FX_TARGETS: TargetRow[] = [
   { key: 'wait', label: 'Average Wait', unit: 'min', now: 26, target: 20, goodWhen: 'down', help: 'How long someone waits from joining the line to being called.' },
   { key: 'done', label: 'Completed Visits', unit: '%', now: 91, target: 85, goodWhen: 'up', help: 'Share of people who join and are actually served.' },
@@ -1050,7 +1051,8 @@ export function ExecTargets() {
   const [dirty, setDirty] = useState(false);
   const set = (k: string, v: number) => { setVals((p) => ({ ...p, [k]: v })); setDirty(true); };
 
-  const met = d.targets.filter((t) => (t.goodWhen === 'down' ? t.now <= vals[t.key] : t.now >= vals[t.key])).length;
+  const judged = d.targets.filter((t) => t.now !== null).length;
+  const met = d.targets.filter((t) => targetState(t, vals[t.key]) === 'met').length;
 
   if (!d.targets.length) {
     return <EmptyTab title="No Targets Set Yet"
@@ -1062,8 +1064,7 @@ export function ExecTargets() {
       <Card span={7} title={`${w.org} Targets`} cap={`You set these. Every ${lower(w.location.one)}, ${lower(w.manager.one)} and report in the system is judged against them.`}>
         <div style={{ display: 'flex', flexDirection: 'column' }}>
           {d.targets.map((t) => {
-            const ok = t.goodWhen === 'down' ? t.now <= vals[t.key] : t.now >= vals[t.key];
-            const gap = Math.abs(+(t.now - vals[t.key]).toFixed(1));
+            const state = targetState(t, vals[t.key]);
             return (
               <div className="qx-setrow" key={t.key}>
                 <div>
@@ -1071,11 +1072,9 @@ export function ExecTargets() {
                   <small>{t.help}</small>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 7 }}>
                     <span style={{ fontSize: 12, color: 'var(--c-dim)', fontWeight: 600 }}>
-                      Currently <b style={{ color: 'var(--c-text)' }}>{t.now}{t.unit === '%' ? '%' : ` ${t.unit}`}</b>
+                      Currently <b style={{ color: 'var(--c-text)' }}>{t.now === null ? '—' : `${t.now}${t.unit === '%' ? '%' : ` ${t.unit}`}`}</b>
                     </span>
-                    <Chip dir={ok ? 'good' : 'bad'}>
-                      {ok ? 'Meeting Target' : `${gap}${t.unit === '%' ? '%' : ` ${t.unit}`} Over`}
-                    </Chip>
+                    <Chip dir={state === 'met' ? 'good' : state === 'missed' ? 'bad' : 'flat'}>{targetWords(t, vals[t.key], t.unit, 'Over')}</Chip>
                   </div>
                 </div>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
@@ -1123,18 +1122,16 @@ export function ExecTargets() {
       <div className="qx-stack s5">
         <Card title={`Where The ${w.org} Stands`} cap="Against the targets as they are set right now">
           <div style={{ display: 'grid', placeItems: 'center', paddingBottom: 10 }}>
-            <Ring value={Math.round((met / d.targets.length) * 100)} max={100} warn={met < d.targets.length} label="Targets Met" />
+            {judged ? <Ring value={met} max={judged} warn={met < judged} label={`Of ${judged} Met`} />
+              : <div className="qx-empty">Judged after the first visits.</div>}
           </div>
           <div className="qx-sbreak">
             {d.targets.map((t) => {
-              const ok = t.goodWhen === 'down' ? t.now <= vals[t.key] : t.now >= vals[t.key];
-              const pct = Math.max(0, Math.min(100, t.goodWhen === 'down'
-                ? (vals[t.key] / Math.max(0.1, t.now)) * 100
-                : (t.now / Math.max(0.1, vals[t.key])) * 100));
+              const state = targetState(t, vals[t.key]);
               return (
                 <div key={t.key}>
-                  <div className="r"><span>{t.label}</span><b style={{ color: ok ? 'var(--c-good)' : 'var(--c-bad)' }}>{t.now}{t.unit === '%' ? '%' : ''}</b></div>
-                  <div className="qx-bar"><i style={{ width: `${pct}%`, background: ok ? 'var(--c-primary)' : 'var(--c-bad)' }} /></div>
+                  <div className="r"><span>{t.label}</span><b style={{ color: stateColour[state] }}>{t.now === null ? '—' : `${t.now}${t.unit === '%' ? '%' : ''}`}</b></div>
+                  <div className="qx-bar"><i style={{ width: `${targetFill(t, vals[t.key])}%`, background: state === 'missed' ? 'var(--c-bad)' : 'var(--c-primary)' }} /></div>
                 </div>
               );
             })}

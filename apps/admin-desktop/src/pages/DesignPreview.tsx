@@ -17,7 +17,7 @@ import {
   RefreshIcon, greetingFor, avatarStyle, initials, type QxNav,
 } from '@/design/ui';
 import { execTab, EXEC_TAB_HEAD, ExecDataProvider, EXEC_EMPTY, EXEC_FIXTURES } from '@/dashboard/qx/ExecTabsQX';
-import Spotlight, { TOURS } from '@/components/Spotlight';
+import Spotlight from '@/components/Spotlight';
 import { mgrTab, MGR_TAB_HEAD, MgrDataProvider, MGR_EMPTY, MGR_FIXTURES } from '@/dashboard/qx/MgrTabsQX';
 import { SessionsScreen, SessionsDataProvider, SESSIONS_EMPTY, SESSIONS_FIXTURES } from '@/components/dashboard/SessionsWorkspace';
 import { supTab, SUP_TAB_HEAD, SupDataProvider, SupOverviewQX, SUP_EMPTY, SUP_FIXTURES } from '@/dashboard/qx/SupTabsQX';
@@ -195,7 +195,7 @@ export default function DesignPreview() {
 
       {tourOn ? (
         <Spotlight
-          steps={TOURS[role === 'linestaff' ? 'line_staff' : role] || []}
+          role={role === 'linestaff' ? 'line_staff' : role}
           onDone={() => setTourOn(false)} />
       ) : null}
 

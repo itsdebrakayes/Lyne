@@ -47,7 +47,7 @@ jobs:
       - run: npm --prefix apps/station test
 
   admin-desktop:
-    name: Admin desktop · typecheck
+    name: Admin desktop · typecheck and tests
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -61,6 +61,7 @@ jobs:
           cache-dependency-path: apps/admin-desktop/package-lock.json
       - run: npm ci
       - run: npm run typecheck
+      - run: npm test
 
   mobile:
     name: Mobile · typecheck and tests

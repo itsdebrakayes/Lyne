@@ -15,7 +15,7 @@ import {
 import api from '@/lib/apiClient';
 import { useAdminAuth } from '../hooks/useAdminAuth';
 import { useSectorTerms, lower } from '../hooks/useSectorTerms';
-import Spotlight, { TOURS } from '../components/Spotlight';
+import Spotlight from '../components/Spotlight';
 import { useTour } from '../hooks/useTour';
 import { useDashboardData, type ChannelMix, type ProductivitySignals } from '../hooks/useDashboardData';
 import { Sparkline, Area, Card, Rec, Empty, type NavItem } from './kit';
@@ -225,6 +225,7 @@ export default function ManagerDashboard() {
     staffInWindow: windowData.staff,
     productivity: d.productivity, counters: d.counters as any[], demandHourly: windowData.hourly, demandWeekly: windowData.daily,
     target: d.effectiveTarget, companyTarget: d.targets, branchTarget: d.branchTargets,
+    visits: totalToday,
     avgWait: achievedWait,
     completionPct: totalToday ? Math.round((completed / totalToday) * 100) : 0,
     noShowPct: totalToday ? +((noShows / totalToday) * 100).toFixed(1) : 0,
@@ -390,7 +391,7 @@ export default function ManagerDashboard() {
         />
       }
     >
-      {tour.running ? <Spotlight steps={TOURS.manager} onDone={tour.finish} /> : null}
+      {tour.running ? <Spotlight role="manager" onDone={tour.finish} /> : null}
       {asking ? <AskLyne businessId={d.businessId} branchId={d.branchId} scopeName={branchName} theme={theme} onClose={() => setAsking(false)} /> : null}
       <MgrDataProvider value={{ ...liveData, report: { period: reportPeriod, setPeriod: setReportPeriod, evidence: reportEvidence.data, failed: reportEvidence.isError },
         onAskSupervisor: askSupervisor, askState, askError,

@@ -180,6 +180,25 @@ for (const f of tracked.filter((p) => /^apps\/backend\/(src|scripts)\/.*\.(js|mj
   }
 }
 
+/* 11. An entrance animation lets go of the page when it ends (21 Dec 2026: the guided tour's
+       highlight landed 262px right and 204px down, because the finished fade still held a transform
+       and position: fixed then counts from that element, not the window). */
+for (const f of tracked.filter((p) => /^apps\/admin-desktop\/src\/.*\.css$/.test(p))) {
+  const text = read(f);
+  const moving = new Set([...text.matchAll(/@keyframes\s+([\w-]+)\s*\{((?:[^{}]*\{[^{}]*\})*)/g)].filter((m) => /\btransform\s*:/.test(m[2])).map((m) => m[1]));
+  text.split('\n').forEach((line, i) => {
+    const m = /\banimation\s*:\s*([^;}]+)/.exec(line);
+    if (!m) return;
+    for (const one of m[1].split(/,(?![^(]*\))/)) {
+      const words = one.trim().split(/\s+/);
+      if (words.some((w) => moving.has(w)) && /\b(both|forwards)\b/.test(one)) {
+        fail('entrance-lets-go', `${f}:${i + 1}`,
+          'Write backwards instead of both or forwards, and make the last keyframe the element\'s resting look. A finished animation that still holds a transform makes every position: fixed child (tour, menu, dialog) count from this element, so it lands in the wrong place.');
+      }
+    }
+  });
+}
+
 if (failures.length) {
   for (const x of failures) console.error(`\n✗ ${x.check}\n    ${x.where}\n    → ${x.fix}`);
   console.error(`\n${failures.length} repo check(s) failed.`);

@@ -13,17 +13,20 @@
  *    usually setting the system up for other people to use.
  *  • Nothing is written until the final step. A half-finished setup that
  *    created three of five things would be worse than one that did nothing.
- *  • Services come pre-filled with what a Jamaican agency actually offers, so
- *    the common path is confirming rather than typing.
+ *  • Lines come pre-filled with what this kind of organisation usually runs
+ *    (hooks/sectorExamples), so the common path is confirming, not typing.
+ *  • If saving stops part way, pressing Create again carries on from there: what
+ *    was already made is kept, never made twice.
  *  • "Save & Finish Later" keeps what was typed on this computer (nothing is
  *    written to Lyne), and the Overview offers to finish until a location exists.
  */
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useMutation } from '@tanstack/react-query';
 import { AlertTriangle, Check, ChevronLeft, ChevronRight, LogOut, Users } from 'lucide-react';
 import api from '@/lib/apiClient';
 import { useAdminAuth } from '@/hooks/useAdminAuth';
-import { lower, useSectorTerms, type SectorTerms } from '@/hooks/useSectorTerms';
+import { deskIsLine, linesHeading, lower, servingDesk, useSectorTerms, type SectorTerms } from '@/hooks/useSectorTerms';
+import { linePrefix, suggestedLines, type SuggestedLine } from '@/hooks/sectorExamples';
 import { Card, Note, avatarStyle } from '@/design/ui';
 import '@/design/qx.css';
 import './setup-wizard.css';
@@ -33,13 +36,14 @@ type Step = 'branch' | 'services' | 'counters' | 'targets' | 'review';
 /** The five steps: their names, the line under each, Lyne's tip, and whether
  *  the defaults are good enough to skip it. Words follow the sector. */
 function stepsFor(t: SectorTerms): Array<{ key: Step; title: string; sub: string; say: string; optional?: boolean }> {
+  const desk = servingDesk(t);
   return [
     { key: 'branch', title: `Your First ${t.location.one}`, sub: 'Name, parish and opening hours',
       say: `About 5 minutes. Nothing is saved to Lyne until the last step, and Save & Finish Later keeps what you have typed on this computer.` },
-    { key: 'services', title: t.service.many, sub: `What ${lower(t.visitor.many)} come in for`,
-      say: `Each ${lower(t.service.one)} becomes its own line. The common ones are ticked; add anything missing.` },
-    { key: 'counters', title: t.window.many, sub: 'How many serve each line', optional: true,
-      say: `This is the physical count, not who is in today. A quiet ${lower(t.window.one)} costs nothing: the boards only flag one when people are waiting for it.` },
+    { key: 'services', title: linesHeading(t), sub: `What ${lower(t.visitor.many)} come in for`,
+      say: `${deskIsLine(t) ? `Each ${lower(t.service.one)} or desk` : `Each ${lower(t.service.one)}`} becomes its own line. The common ones are ticked; add anything missing.` },
+    { key: 'counters', title: deskIsLine(t) ? `${desk.many} At Each One` : desk.many, sub: 'How many serve each line', optional: true,
+      say: `This is the physical count, not who is in today. A quiet ${lower(desk.one)} costs nothing: the boards only flag one when people are waiting for it.` },
     { key: 'targets', title: 'Targets', sub: 'What everyone works to', optional: true,
       say: 'Every score and report is judged against these. Sensible starting points are filled in; change them any time under Targets.' },
     { key: 'review', title: 'Review', sub: 'Check it over, then create',
@@ -55,17 +59,6 @@ function readDraft(businessId?: string) {
   try { return JSON.parse(localStorage.getItem(DRAFT_KEY(businessId)) || 'null'); } catch { return null; }
 }
 
-/* What a Jamaican revenue or benefits office actually runs, so the common path
-   is ticking boxes rather than typing from scratch. */
-const SUGGESTED = [
-  { name: 'TRN Registration', prefix: 'TRN', minutes: 24 },
-  { name: 'Tax Payments', prefix: 'PAY', minutes: 9 },
-  { name: 'Income Tax Filing', prefix: 'INC', minutes: 18 },
-  { name: 'GCT Registration', prefix: 'GCT', minutes: 21 },
-  { name: 'Property Tax', prefix: 'PRP', minutes: 11 },
-  { name: 'General Enquiries', prefix: 'ENQ', minutes: 8 },
-];
-
 const PARISHES = [
   'Kingston', 'St. Andrew', 'St. Catherine', 'Clarendon', 'Manchester',
   'St. Elizabeth', 'Westmoreland', 'Hanover', 'St. James', 'Trelawny',
@@ -77,6 +70,8 @@ export default function SetupWizard({ onDone }: { onDone?: () => void }) {
   const businessId = admin?.staffRecord.business_id;
   const terms = useSectorTerms();
   const STEPS = stepsFor(terms);
+  const desk = servingDesk(terms);
+  const offered = suggestedLines(terms.sector);
   const draft = useMemo(() => readDraft(businessId), [businessId]);
 
   const [step, setStep] = useState<Step>(draft?.step || 'branch');
@@ -85,7 +80,7 @@ export default function SetupWizard({ onDone }: { onDone?: () => void }) {
     name: '', parish: 'Kingston', address: '', phone: '',
     opening_time: '08:30', closing_time: '16:00',
   });
-  const [picked, setPicked] = useState<string[]>(draft?.picked || SUGGESTED.slice(0, 4).map((s) => s.name));
+  const [picked, setPicked] = useState<string[]>(draft?.picked || offered.filter((s) => s.usual).map((s) => s.name));
   const [custom, setCustom] = useState('');
   const [windows, setWindows] = useState<Record<string, number>>(draft?.windows || {});
   const [targets, setTargets] = useState<{ wait: number; completion: number; noShow: number }>(draft?.targets || { wait: 20, completion: 85, noShow: 10 });
@@ -95,13 +90,20 @@ export default function SetupWizard({ onDone }: { onDone?: () => void }) {
     try { localStorage.setItem(DRAFT_KEY(businessId), JSON.stringify({ step, reached, branch, picked, windows, targets })); } catch { /* storage refused: the draft lives only in this window */ }
   }, [businessId, step, reached, branch, picked, windows, targets]);
 
-  const services = useMemo(
-    () => SUGGESTED.filter((s) => picked.includes(s.name))
-      .concat(picked.filter((n) => !SUGGESTED.some((s) => s.name === n))
-        .map((n) => ({ name: n, prefix: n.slice(0, 3).toUpperCase(), minutes: 15 }))),
-    [picked]
-  );
-  const windowsFor = (name: string) => windows[name] ?? 2;
+  const services = useMemo(() => {
+    const ticked = offered.filter((s) => picked.includes(s.name));
+    const taken = offered.map((s) => s.prefix);
+    const typed = picked.filter((n) => !offered.some((s) => s.name === n)).map((n): SuggestedLine => {
+      const prefix = linePrefix(n, taken);
+      taken.push(prefix);
+      return { name: n, prefix, minutes: 15 };
+    });
+    return [...ticked, ...typed];
+  }, [picked, offered]);
+  const windowsFor = (name: string) => windows[name] ?? (deskIsLine(terms) ? 1 : 2);
+  /* A court's desk goes by its own name, on the lobby screen and in the list a
+     clerk picks from: "Court No. 1", never "Counter 1 - Court No. 1". */
+  const deskLabel = (name: string, n: number) => (!deskIsLine(terms) ? undefined : windowsFor(name) === 1 ? name : `${name}, Desk ${n + 1}`);
   const totalWindows = services.reduce((t, s) => t + windowsFor(s.name), 0);
 
   const idx = STEPS.findIndex((s) => s.key === step);
@@ -110,37 +112,41 @@ export default function SetupWizard({ onDone }: { onDone?: () => void }) {
       : step === 'services' ? services.length > 0
       : true;
 
-  /* Everything is written here, in order, and only here. */
+  /* Everything is written here, in order, and only here. `made` is what has been
+     saved so far, so a second press after a dropped connection adds the rest. */
+  const made = useRef<{ branchId?: string; services: Record<string, string>; desks: Record<string, number> }>({ services: {}, desks: {} });
   const create = useMutation({
     mutationFn: async () => {
       if (!businessId) throw new Error('No business is attached to your account.');
+      const done = made.current;
 
-      const createdBranch = await api.post<any>('/branches', {
-        business_id: businessId,
-        name: branch.name.trim(),
-        parish: branch.parish,
-        address: branch.address.trim() || null,
-        phone: branch.phone.trim() || null,
-        opening_time: branch.opening_time,
-        closing_time: branch.closing_time,
-        is_main_branch: true,
-      });
-      const branchId = createdBranch?.id || createdBranch?.branch?.id;
-
-      const madeServices: Array<{ id: string; name: string }> = [];
-      for (const s of services) {
-        const created = await api.post<any>('/services', {
+      if (!done.branchId) {
+        const created = await api.post<{ id: string }>('/branches', {
           business_id: businessId,
-          name: s.name,
-          ticket_prefix: s.prefix,
-          base_avg_time_minutes: s.minutes,
+          name: branch.name.trim(),
+          parish: branch.parish,
+          address: branch.address.trim() || null,
+          phone: branch.phone.trim() || null,
+          opening_time: branch.opening_time,
+          closing_time: branch.closing_time,
+          is_main_branch: true,
         });
-        if (created?.id) madeServices.push({ id: created.id, name: s.name });
+        done.branchId = created.id;
       }
 
-      for (const s of madeServices) {
-        for (let n = 0; n < windowsFor(s.name); n += 1) {
-          await api.post('/counters', { branch_id: branchId, service_id: s.id });
+      for (const s of services) {
+        if (!done.services[s.name]) {
+          const created = await api.post<{ id: string }>('/services', {
+            business_id: businessId,
+            name: s.name,
+            ticket_prefix: s.prefix,
+            base_avg_time_minutes: s.minutes,
+          });
+          done.services[s.name] = created.id;
+        }
+        for (let n = done.desks[s.name] || 0; n < windowsFor(s.name); n += 1) {
+          await api.post('/counters', { branch_id: done.branchId, service_id: done.services[s.name], label: deskLabel(s.name, n) });
+          done.desks[s.name] = n + 1;
         }
       }
 
@@ -150,14 +156,15 @@ export default function SetupWizard({ onDone }: { onDone?: () => void }) {
         target_completion_rate: targets.completion,
         target_no_show_rate: targets.noShow,
       });
-
-      return { branchId, services: madeServices.length, counters: totalWindows };
     },
     onSuccess: () => {
       try { localStorage.removeItem(DRAFT_KEY(businessId)); sessionStorage.removeItem(SETUP_LATER_KEY); } catch { /* nothing kept to clear */ }
       onDone?.();
     },
-    onError: (e: any) => setError(e?.message || 'Something went wrong. Nothing was saved.'),
+    onError: (e: Error) => setError([
+      e.message || 'Something went wrong.',
+      made.current.branchId ? 'What was saved so far is kept. Press Create And Finish to carry on from there.' : 'Nothing was saved.',
+    ].join(' ')),
   });
 
   const goTo = (i: number) => {
@@ -250,7 +257,7 @@ export default function SetupWizard({ onDone }: { onDone?: () => void }) {
                   <Card title="What People Come In For"
                     cap={`Each one becomes its own line. Tick what this ${lower(place)} handles; add anything missing.`}>
                     <div className="sw-picks">
-                      {SUGGESTED.map((s) => {
+                      {offered.map((s) => {
                         const on = picked.includes(s.name);
                         return (
                           <button key={s.name} type="button" className="sw-pick" aria-pressed={on}
@@ -261,17 +268,17 @@ export default function SetupWizard({ onDone }: { onDone?: () => void }) {
                           </button>
                         );
                       })}
-                      {picked.filter((n) => !SUGGESTED.some((s) => s.name === n)).map((n) => (
-                        <button key={n} type="button" className="sw-pick" aria-pressed
-                          onClick={() => setPicked((p) => p.filter((x) => x !== n))}>
-                          <span className="qx-av" style={avatarStyle(n)}>{n.slice(0, 3).toUpperCase()}</span>
-                          <span className="t"><b>{n}</b><small>Added by you</small></span>
+                      {services.filter((s) => !offered.includes(s)).map((s) => (
+                        <button key={s.name} type="button" className="sw-pick" aria-pressed
+                          onClick={() => setPicked((p) => p.filter((x) => x !== s.name))}>
+                          <span className="qx-av" style={avatarStyle(s.name)}>{s.prefix}</span>
+                          <span className="t"><b>{s.name}</b><small>Added by you</small></span>
                           <Check size={16} />
                         </button>
                       ))}
                     </div>
                     <div className="sw-add">
-                      <input value={custom} placeholder={`Add another ${lower(terms.service.one)}…`}
+                      <input value={custom} placeholder={deskIsLine(terms) ? 'Add another, like Court No. 4…' : `Add another ${lower(terms.service.one)}…`}
                         onChange={(e) => setCustom(e.target.value)}
                         onKeyDown={(e) => {
                           if (e.key === 'Enter' && custom.trim()) {
@@ -287,25 +294,25 @@ export default function SetupWizard({ onDone }: { onDone?: () => void }) {
                 ) : null}
 
                 {step === 'counters' ? (
-                  <Card title={`How Many ${terms.window.many} Serve Each Line`}
-                    cap="This is the physical desk count, not who is rostered on. Staff get assigned day to day.">
+                  <Card title={`How Many ${desk.many} Serve Each Line`}
+                    cap={`This is the physical desk count, not who is rostered on. ${terms.staff.many} get assigned day to day.`}>
                     <div className="sw-counters">
                       {services.map((s) => (
                         <div className="sw-counter" key={s.name}>
                           <span className="qx-av" style={avatarStyle(s.name)}>{s.prefix}</span>
-                          <div className="t"><b>{s.name}</b><small>{windowsFor(s.name)} {lower(windowsFor(s.name) === 1 ? terms.window.one : terms.window.many)}</small></div>
+                          <div className="t"><b>{s.name}</b><small>{windowsFor(s.name)} {lower(windowsFor(s.name) === 1 ? desk.one : desk.many)}</small></div>
                           <div className="n">
-                            <button type="button" aria-label={`Fewer ${lower(terms.window.many)} for ${s.name}`}
+                            <button type="button" aria-label={`Fewer ${lower(desk.many)} for ${s.name}`}
                               onClick={() => setWindows((w) => ({ ...w, [s.name]: Math.max(1, windowsFor(s.name) - 1) }))}>−</button>
                             <b>{windowsFor(s.name)}</b>
-                            <button type="button" aria-label={`More ${lower(terms.window.many)} for ${s.name}`}
+                            <button type="button" aria-label={`More ${lower(desk.many)} for ${s.name}`}
                               onClick={() => setWindows((w) => ({ ...w, [s.name]: Math.min(20, windowsFor(s.name) + 1) }))}>+</button>
                           </div>
                         </div>
                       ))}
                     </div>
-                    <Note icon={Users} title={`${totalWindows} ${terms.window.many} In Total`}
-                      body={`A ${lower(terms.window.one)} can sit empty on a quiet ${lower(terms.service.one)} without costing anything: the boards only flag one when people are actually waiting for it.`} />
+                    <Note icon={Users} title={`${totalWindows} ${totalWindows === 1 ? desk.one : desk.many} In Total`}
+                      body={`A ${lower(desk.one)} can sit empty on a quiet line without costing anything: the boards only flag one when people are actually waiting for it.`} />
                   </Card>
                 ) : null}
 
@@ -334,11 +341,11 @@ export default function SetupWizard({ onDone }: { onDone?: () => void }) {
                 ) : null}
 
                 {step === 'review' ? (
-                  <Card title="Ready To Create" cap="Nothing has been saved yet. Check it over, then create.">
+                  <Card title="Ready To Create" cap={made.current.branchId ? 'Part of this is saved already. Press Create And Finish for the rest.' : 'Nothing has been saved yet. Check it over, then create.'}>
                     <div className="sw-review">
                       <div><span>{place}</span><b>{branch.name || '—'}</b><small>{branch.parish} · {branch.opening_time}–{branch.closing_time}</small></div>
-                      <div><span>{terms.service.many}</span><b>{services.length}</b><small>{services.map((s) => s.name).join(', ') || '—'}</small></div>
-                      <div><span>{terms.window.many}</span><b>{totalWindows}</b><small>Across every {lower(terms.service.one)}</small></div>
+                      <div><span>{linesHeading(terms)}</span><b>{services.length}</b><small>{services.map((s) => s.name).join(', ') || '—'}</small></div>
+                      <div><span>{desk.many}</span><b>{totalWindows}</b><small>Across every line</small></div>
                       <div><span>Targets</span><b>{targets.wait} min</b><small>{targets.completion}% completed · {targets.noShow}% no-show</small></div>
                     </div>
                     {error ? (

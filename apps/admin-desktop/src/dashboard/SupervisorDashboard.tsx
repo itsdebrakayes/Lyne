@@ -19,7 +19,7 @@ import { DateWindowChip } from './DateWindowChip';
 import { type NavItem } from './kit';
 import { CalendarDays, MapPin } from 'lucide-react';
 import { useAdminAuth } from '../hooks/useAdminAuth';
-import Spotlight, { TOURS } from '../components/Spotlight';
+import Spotlight from '../components/Spotlight';
 import { useTour } from '../hooks/useTour';
 import { Shell as QxShell, Head as QxHead, Pills as QxPills, RefreshIcon as QxRefresh, Freshness, greetingFor } from '@/design/ui';
 import { SupDataProvider, supTab, SupCourtClerks, SupCourtOverview, SupDesksTab, SupOverviewQX, SUP_TAB_HEAD } from './qx/SupTabsQX';
@@ -277,7 +277,7 @@ export default function SupervisorDashboard() {
         />
       }
     >
-      {tour.running ? <Spotlight steps={TOURS.supervisor} onDone={tour.finish} /> : null}
+      {tour.running ? <Spotlight role="supervisor" onDone={tour.finish} /> : null}
       {asking ? <AskLyne businessId={d.businessId} branchId={d.branchId} scopeName={sectionName || branchName} theme={theme} onClose={() => setAsking(false)} /> : null}
       <SupDataProvider value={liveData}>
         {tab === 'overview' ? (court ? <SupCourtOverview businessId={d.businessId} branchId={d.branchId} onNav={setTab} /> : <SupOverviewQX onNav={setTab} />)

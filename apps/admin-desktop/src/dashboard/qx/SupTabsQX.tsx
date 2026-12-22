@@ -15,6 +15,7 @@
  * Same contract as the other roles: data from a context defaulting to fixtures,
  * every list guarded for empty.
  */
+import { stateColour, targetFill, targetState, targetWords } from '../targetState';
 import { createContext, useContext, useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import api from '@/lib/apiClient';
@@ -56,7 +57,7 @@ export type SupStaff = {
   breakDue: boolean; note?: string;
 };
 export type SupTargetRow = {
-  key: string; label: string; unit: string; now: number; target: number;
+  key: string; label: string; unit: string; now: number | null; target: number;
   goodWhen: 'up' | 'down'; help: string;
 };
 
@@ -508,8 +509,8 @@ export function SupTargetsTab() {
     return <EmptyTab title={`No Targets For This ${w.section.one} Yet`}
       body={`Targets are set by your ${lower(w.roles.manager)} and ${lower(w.roles.executive)}. Once they are in place this shows what this ${lower(w.section.one)} is held to and how far off it is.`} />;
   }
-  const isMet = (t: SupTargetRow) => (t.goodWhen === 'down' ? t.now <= t.target : t.now >= t.target);
-  const met = d.targets.filter(isMet).length;
+  const judged = d.targets.filter((t) => t.now !== null).length;
+  const met = d.targets.filter((t) => targetState(t, t.target) === 'met').length;
   const desk = deskWord(w);
 
   return (
@@ -518,8 +519,7 @@ export function SupTargetsTab() {
         cap={`Set by your ${lower(w.roles.manager)}. You cannot change them here, but this is exactly what you are measured on.`}>
         <div style={{ display: 'flex', flexDirection: 'column' }}>
           {d.targets.map((t) => {
-            const ok = isMet(t);
-            const gap = Math.abs(+(t.now - t.target).toFixed(1));
+            const state = targetState(t, t.target);
             const unit = t.unit === '%' ? '%' : ` ${t.unit}`;
             return (
               <div className="qx-setrow" key={t.key}>
@@ -528,11 +528,9 @@ export function SupTargetsTab() {
                   <small>{t.help}</small>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 7 }}>
                     <span style={{ fontSize: 12, color: 'var(--c-dim)', fontWeight: 600 }}>
-                      Currently <b style={{ color: 'var(--c-text)' }}>{t.now}{unit}</b>
+                      Currently <b style={{ color: 'var(--c-text)' }}>{t.now === null ? '—' : `${t.now}${unit}`}</b>
                     </span>
-                    <Chip dir={ok ? 'good' : 'bad'} arrow="none">
-                      {ok ? 'Meeting Target' : `${gap}${unit} Off`}
-                    </Chip>
+                    <Chip dir={state === 'met' ? 'good' : state === 'missed' ? 'bad' : 'flat'} arrow="none">{targetWords(t, t.target, t.unit, 'Off')}</Chip>
                   </div>
                 </div>
                 <div style={{ fontSize: 19, fontWeight: 700, letterSpacing: '-.03em' }}>
@@ -547,29 +545,26 @@ export function SupTargetsTab() {
       <div className="qx-stack s5">
         <Card title={`How This ${w.section.one} Is Tracking`} cap="Against the targets in force right now">
           <div style={{ display: 'grid', placeItems: 'center', paddingBottom: 10 }}>
-            <Ring value={Math.round((met / d.targets.length) * 100)} max={100}
-              warn={met < d.targets.length} label="Targets Met" />
+            {judged ? <Ring value={met} max={judged} warn={met < judged} label={`Of ${judged} Met`} />
+              : <div className="qx-empty">Judged after the first visits.</div>}
           </div>
           <div className="qx-sbreak">
             {d.targets.map((t) => {
-              const ok = isMet(t);
-              const p = Math.max(0, Math.min(100, t.goodWhen === 'down'
-                ? (t.target / Math.max(0.1, t.now)) * 100
-                : (t.now / Math.max(0.1, t.target)) * 100));
+              const state = targetState(t, t.target);
               return (
                 <div key={t.key}>
                   <div className="r"><span>{t.label}</span>
-                    <b style={{ color: ok ? 'var(--c-good)' : 'var(--c-bad)' }}>{t.now}{t.unit === '%' ? '%' : ''}</b></div>
-                  <div className="qx-bar"><i style={{ width: `${p}%`, background: ok ? 'var(--c-primary)' : 'var(--c-bad)' }} /></div>
+                    <b style={{ color: stateColour[state] }}>{t.now === null ? '—' : `${t.now}${t.unit === '%' ? '%' : ''}`}</b></div>
+                  <div className="qx-bar"><i style={{ width: `${targetFill(t, t.target)}%`, background: state === 'missed' ? 'var(--c-bad)' : 'var(--c-primary)' }} /></div>
                 </div>
               );
             })}
           </div>
         </Card>
-        <Note icon={met === d.targets.length ? CheckCircle2 : AlertTriangle}
-          tone={met === d.targets.length ? undefined : 'warn'}
-          title={met === d.targets.length ? 'Every Target Met' : `${desk.one} Cover Is The Usual Cause`}
-          body={met === d.targets.length
+        <Note icon={met === judged ? CheckCircle2 : AlertTriangle}
+          tone={met === judged ? undefined : 'warn'}
+          title={!judged ? 'No Visits Yet' : met === judged ? 'Every Target Met' : `${desk.one} Cover Is The Usual Cause`}
+          body={!judged ? 'Each figure is judged once people start coming.' : met === judged
             ? `This ${lower(w.section.one)} is inside every number it is held to.`
             : `Wait time in a ${lower(w.section.one)} almost always traces back to a ${lower(desk.one)} sitting empty at the peak hour rather than to how fast anyone is working.`} />
       </div>

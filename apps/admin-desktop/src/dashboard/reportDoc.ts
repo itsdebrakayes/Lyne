@@ -24,6 +24,7 @@
  * Every figure and every sentence comes from the data passed in. Where a
  * measure has no data, the section says so rather than inventing a number.
  */
+import { targetState } from './targetState';
 import type { MgrTabData } from './qx/MgrTabsQX';
 import type { ExecTabData } from './qx/ExecTabsQX';
 import { afterNextPaint, revokeSoon } from '../lib/timing';
@@ -107,13 +108,13 @@ const table = (head: string[], rows: string[][], rightFrom = 1) =>
       + '</table>';
 
 /** "26 min" against 20 → met / missed, the right way round for the measure. */
-const verdict = (now: number, target: number | null, goodWhen: 'up' | 'down') => {
-  if (target === null || target === undefined || Number.isNaN(now)) return '<span class="note">No target</span>';
-  const ok = goodWhen === 'down' ? now <= target : now >= target;
-  return ok ? '<span class="good">Met</span>' : '<span class="bad">Missed</span>';
+const verdict = (now: number | null, target: number | null, goodWhen: 'up' | 'down') => {
+  if (target === null || target === undefined) return '<span class="note">No target</span>';
+  const state = targetState({ now, goodWhen }, target);
+  return state === 'met' ? '<span class="good">Met</span>' : state === 'missed' ? '<span class="bad">Missed</span>' : '<span class="note">No visits yet</span>';
 };
 
-const unitText = (v: number, unit: string) => `${num(v, 1)}${unit === '%' ? '%' : unit ? ` ${esc(unit)}` : ''}`;
+const unitText = (v: number | null, unit: string) => (v === null ? '—' : `${num(v, 1)}${unit === '%' ? '%' : unit ? ` ${esc(unit)}` : ''}`);
 
 /** Busiest label from a pattern. */
 function peak(labels: string[], values: number[]) {
@@ -225,7 +226,7 @@ export function buildCompanyReport(d: ExecTabData, opts: {
   const servedChg = change(servedNow, servedWas);
   const waitT = d.targets.find((t) => t.key === 'wait');
   const targetWait = waitT?.target ?? 20;
-  const missed = d.targets.filter((t) => (t.goodWhen === 'down' ? t.now > t.target : t.now < t.target));
+  const missed = d.targets.filter((t) => targetState(t, t.target) === 'missed');
   const byScore = [...included].sort((a, b) => b.score - a.score);
   const best = byScore[0];
   const worst = byScore[byScore.length - 1];

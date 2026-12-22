@@ -19,6 +19,7 @@
  * one. Every list is guarded for empty — designed alongside the full state, not
  * retrofitted after something black-screens.
  */
+import { stateColour, targetFill, targetState, targetWords } from '../targetState';
 import { TargetHistory } from './TargetHistory';
 import { ClosuresPanel } from '../../components/dashboard/ClosuresPanel';
 import { LobbyScreensPanel } from '../../components/dashboard/LobbyScreensPanel';
@@ -78,7 +79,7 @@ export type MgrSvc = {
   periodWait?: number; periodCounter?: number; dropoff?: number;
 };
 export type MgrTargetRow = {
-  key: string; label: string; unit: string; now: number;
+  key: string; label: string; unit: string; now: number | null;
   company: number; branch: number | null; goodWhen: 'up' | 'down'; help: string;
 };
 
@@ -603,8 +604,8 @@ export function MgrTargetsTab() {
   }
 
   const effective = (t: MgrTargetRow) => (vals[t.key] ?? t.branch ?? t.company);
-  const isMet = (t: MgrTargetRow) => (t.goodWhen === 'down' ? t.now <= effective(t) : t.now >= effective(t));
-  const met = d.targets.filter(isMet).length;
+  const judged = d.targets.filter((t) => t.now !== null).length;
+  const met = d.targets.filter((t) => targetState(t, effective(t)) === 'met').length;
 
   return (
     <div className="qx-grid">
@@ -612,9 +613,8 @@ export function MgrTargetsTab() {
         cap={`You set these for ${here}. Where you do not, the ${lower(w.org)} target applies.`}>
         <div style={{ display: 'flex', flexDirection: 'column' }}>
           {d.targets.map((t) => {
-            const ok = isMet(t);
             const eff = effective(t);
-            const gap = Math.abs(+(t.now - eff).toFixed(1));
+            const state = targetState(t, eff);
             const unit = t.unit === '%' ? '%' : ` ${t.unit}`;
             return (
               <div className="qx-setrow" key={t.key}>
@@ -623,11 +623,9 @@ export function MgrTargetsTab() {
                   <small>{t.help}</small>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 7, flexWrap: 'wrap' }}>
                     <span style={{ fontSize: 12, color: 'var(--c-dim)', fontWeight: 600 }}>
-                      Currently <b style={{ color: 'var(--c-text)' }}>{t.now}{unit}</b>
+                      Currently <b style={{ color: 'var(--c-text)' }}>{t.now === null ? '—' : `${t.now}${unit}`}</b>
                     </span>
-                    <Chip dir={ok ? 'good' : 'bad'} arrow="none">
-                      {ok ? 'Meeting Target' : `${gap}${unit} Over`}
-                    </Chip>
+                    <Chip dir={state === 'met' ? 'good' : state === 'missed' ? 'bad' : 'flat'} arrow="none">{targetWords(t, eff, t.unit, 'Over')}</Chip>
                     {t.branch != null ? <span className="qx-tag">{w.location.one} Override</span> : null}
                   </div>
                 </div>
@@ -692,29 +690,26 @@ export function MgrTargetsTab() {
                 seventy-five targets — directly above a note saying "1 Of 4
                 Targets Missed". Same fact, two framings, neither matching. The
                 ring now counts the actual targets. */}
-            <Ring value={met} max={d.targets.length}
-              warn={met < d.targets.length} label={`Of ${d.targets.length} Met`} />
+            {judged ? <Ring value={met} max={judged} warn={met < judged} label={`Of ${judged} Met`} />
+              : <div className="qx-empty">Judged after the first visits.</div>}
           </div>
           <div className="qx-sbreak">
             {d.targets.map((t) => {
-              const ok = isMet(t);
               const eff = effective(t);
-              const p = Math.max(0, Math.min(100, t.goodWhen === 'down'
-                ? (eff / Math.max(0.1, t.now)) * 100
-                : (t.now / Math.max(0.1, eff)) * 100));
+              const state = targetState(t, eff);
               return (
                 <div key={t.key}>
                   <div className="r"><span>{t.label}</span>
-                    <b style={{ color: ok ? 'var(--c-good)' : 'var(--c-bad)' }}>{t.now}{t.unit === '%' ? '%' : ''}</b></div>
-                  <div className="qx-bar"><i style={{ width: `${p}%`, background: ok ? 'var(--c-primary)' : 'var(--c-bad)' }} /></div>
+                    <b style={{ color: stateColour[state] }}>{t.now === null ? '—' : `${t.now}${t.unit === '%' ? '%' : ''}`}</b></div>
+                  <div className="qx-bar"><i style={{ width: `${targetFill(t, eff)}%`, background: state === 'missed' ? 'var(--c-bad)' : 'var(--c-primary)' }} /></div>
                 </div>
               );
             })}
           </div>
         </Card>
-        <Note icon={met === d.targets.length ? CheckCircle2 : AlertTriangle} tone={met === d.targets.length ? undefined : 'warn'}
-          title={met === d.targets.length ? 'Every Target Met' : `${d.targets.length - met} Of ${d.targets.length} Targets Missed`}
-          body={met === d.targets.length
+        <Note icon={met === judged ? CheckCircle2 : AlertTriangle} tone={met === judged ? undefined : 'warn'}
+          title={!judged ? 'No Visits Yet' : met === judged ? 'Every Target Met' : `${judged - met} Of ${judged} Targets Missed`}
+          body={!judged ? 'Each figure is judged once people start coming.' : met === judged
             ? `This ${lower(w.location.one)} is inside every number it is held to.`
             : 'Wait time is the usual cause, and the usual fix is cover at the peak hour rather than more staff overall.'} />
       </div>

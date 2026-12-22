@@ -78,7 +78,7 @@ Common to every role:
 | Move the window | Drag the top bar | Window moves on Mac and Windows; buttons in the bar still click |
 | One copy | Open the app twice | The second launch focuses the first window |
 | Idle sign-out | Leave it untouched | Warning with countdown, then signed out |
-| Tour | First sign-in for a role, or Help & Support → replay | Spotlight points at real parts of the loaded screen, never at a skeleton |
+| Tour | First sign-in for a role, or Help & Support → replay | Spotlight points at real parts of the loaded screen, never at a skeleton; the highlight sits exactly on what the step names and its card is wholly in the window, at 1024×700 and up, for every role; a court's words ("Your Court", Ask Lyne) in a court |
 
 ### Line staff (officer at a counter)
 
@@ -136,7 +136,7 @@ Common to every role:
 | End Of Day | Court Administrator or the Division → End Of Day (Analyse) | Dealt With Today of N listed, Not Arrived with warrants issued, Check-In To Called with the longest, Hearing Date Certainty; How Every Matter Ended (Disposed Of, Next Stage with time to pay, Adjourned with warrants, Still Open); Why Matters Were Adjourned Today; one row per courtroom; the totals match Courtrooms, Matters and Statistics; Print gives the page alone |
 | Lobby screen settings | Manager or Executive → Settings → Lobby Screens | Each screen has With Each Number (Number Only, First Name And Initial, Full Name) and Each Call (Chime Only, Said Once, Said Twice, Said Three Times); giving one screen a voice sets any other screen at the location showing the same lines to Chime Only and says so ("Main Hall Is Now Chime Only"); a new screen beside one that speaks starts as Chime Only |
 | Settings menu | Manager or Executive → Settings | Left: Find a setting, Settings For (the location or organisation), sections in groups; typing "screen" leaves Lobby Screens; the chosen section's cards fill the right and their controls still save |
-| First-run setup | An executive of an organisation with no location (or `/setup-preview` in a dev build) | Dark panel with five steps, subtitles and a tip that follows the step; "Step N of 5 · about N min left"; Skip This Step only on Windows and Targets; Save & Finish Later opens the dashboard, whose Overview shows Finish Setup |
+| First-run setup | An executive of an organisation with no location (or `/setup-preview` in a dev build) | Dark panel with five steps, subtitles and a tip that follows the step; "Step N of 5 · about N min left"; Skip This Step only on Windows and Targets; Save & Finish Later opens the dashboard, whose Overview shows Finish Setup. A court is offered Court No. 1 to 3, Civil Registry, Traffic Ticket Payments and Information Desk, never tax lines. Create And Finish saves the location, lines, desks and targets; if it stops part way, pressing it again adds only the rest. The Overview then says 1 location and "No Visits Yet", with nothing in red |
 
 ### Executive
 

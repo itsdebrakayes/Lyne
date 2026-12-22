@@ -25,6 +25,7 @@
  * site, so a sector whose word is a proper noun can be special-cased in one
  * place later if one ever needs to be.
  */
+import { useMemo } from 'react';
 import { useAdminAuth } from './useAdminAuth';
 
 export interface SectorWordPair {
@@ -102,12 +103,18 @@ export const deskIsLine = (t: SectorTerms): boolean => t.counter.one === t.servi
  *  where the desk and the line are one thing. */
 export const deskWord = (t: SectorTerms): SectorWordPair => (deskIsLine(t) ? t.counter : { one: 'Desk', many: 'Desks' });
 
+/** The desks that serve a line, where a screen counts them beside the lines:
+ *  "Window", or "Desk" in a court, whose windows and lines are both courtrooms. */
+export const servingDesk = (t: SectorTerms): SectorWordPair => (deskIsLine(t) ? { one: 'Desk', many: 'Desks' } : t.window);
+
+/** The lines, as a heading over all of them: a court also runs a registry and
+ *  an information desk, which are not courtrooms. */
+export const linesHeading = (t: SectorTerms): string => (deskIsLine(t) ? `${t.service.many} And Desks` : t.service.many);
+
 /** Mid-sentence form. "What members need", not "What Members need". */
 export const lower = (word: string): string => (word || '').toLowerCase();
 
-export function useSectorTerms(): SectorTerms {
-  const { admin } = useAdminAuth();
-  const terms = (admin?.staffRecord as { terms?: SectorTerms } | undefined)?.terms;
+function complete(terms: SectorTerms | undefined): SectorTerms {
   // A partial object is as dangerous as a missing one — a half-filled row would
   // put "undefined" on screen. Require the one field every profile must have.
   if (!terms || !terms.visitor?.many) return GOVERNMENT_TERMS;
@@ -127,4 +134,11 @@ export function useSectorTerms(): SectorTerms {
     noShow: terms.noShow?.rate ? terms.noShow : GOVERNMENT_TERMS.noShow,
     visit: terms.visit?.many ? terms.visit : GOVERNMENT_TERMS.visit,
   };
+}
+
+/** The same object until the signed-in person's words change, so it is safe to depend on. */
+export function useSectorTerms(): SectorTerms {
+  const { admin } = useAdminAuth();
+  const terms = (admin?.staffRecord as { terms?: SectorTerms } | undefined)?.terms;
+  return useMemo(() => complete(terms), [terms]);
 }

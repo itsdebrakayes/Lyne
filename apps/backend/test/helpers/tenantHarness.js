@@ -47,6 +47,7 @@ const ACTORS = {
   'user-2':  { kind: 'user', row: { id: 'user-2', supabase_uid: 'user-2' } },
 };
 
+let lastCounter = [];
 const squash = (sql) => sql.replace(/\s+/g, ' ').trim();
 
 /**
@@ -95,6 +96,12 @@ function fakeQuery(sql, params = []) {
     return [ticket ? [{ id: params[0], status: 'waiting', queue_id: ticket.queue_id, user_id: ticket.user_id, position: 1 }] : []];
   }
 
+  // Enough of services and counters to add a window to a branch.
+  if (q.startsWith('SELECT name FROM services WHERE id')) return [[{ name: 'General Enquiries' }]];
+  if (q.includes('AS next_number FROM counters')) return [[{ next_number: 1 }]];
+  if (q.startsWith('INSERT INTO counters')) { lastCounter = params; return [{ affectedRows: 1 }]; }
+  if (q.startsWith('SELECT * FROM counters WHERE id')) return [[{ id: lastCounter[0], label: lastCounter[4] }]];
+
   if (q.includes('FROM staff_invites')) {
     return [[{ id: 'invite-1', business_id: 'biz-a', invite_code: 'CODE12345678', email: 'new@biz-a.test', full_name: 'New Staff', role: 'line_staff' }]];
   }
@@ -139,6 +146,8 @@ function buildApp() {
   built.use('/api/queues', require('../../src/routes/queues'));
   built.use('/api/tickets', require('../../src/routes/tickets'));
   built.use('/api/branches', require('../../src/routes/branches'));
+  built.use('/api/services', require('../../src/routes/services'));
+  built.use('/api/counters', require('../../src/routes/counters'));
   built.use('/api/analytics', require('../../src/routes/analytics'));
   built.use('/api/staff', require('../../src/routes/staff'));
   built.use('/api/targets', require('../../src/routes/targets'));

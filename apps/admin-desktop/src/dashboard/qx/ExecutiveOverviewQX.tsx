@@ -14,7 +14,7 @@ import {
 } from '@/design/ui';
 import { num, fmtN, titleCase, insightData } from '../insights';
 import { anomalyWords } from '../anomalyWords';
-import { useSectorTerms } from '@/hooks/useSectorTerms';
+import { lower, useSectorTerms } from '@/hooks/useSectorTerms';
 import { DateWindow, labelFor, previousWindow, shiftDays } from '../dateWindow';
 
 const BRANCH_GRID = 'minmax(0,2.2fr) minmax(0,1.2fr) 84px 96px 96px';
@@ -45,11 +45,11 @@ export type ExecOverviewData = {
   noShows: number;
   avgWait: number;
   target: any;
-  managers: any[];
   /** Branches derived from /analytics/branch-trends — the only source that
       actually returns one row per branch. See the note on branchRows. */
   branches: Array<{ id: string; name: string; mgr: string; waiting: number; wait: number; score: number }>;
-  branchWeek: (id?: string) => { served: number; done: number; ns: number; waitSum: number; n: number };
+  /** Every location set up, visited yet or not. */
+  locations: Array<{ id: string; name: string }>;
   branchTrends: any[];
   channels: any;
   balking: any;
@@ -69,12 +69,17 @@ export function ExecutiveOverviewQX(d: ExecOverviewData) {
   const terms = useSectorTerms();
   const {
     win,
-    summary, rawSummary, week, served, completed, noShows, avgWait, target, managers, branches,
-    branchWeek, channels, balking, preds, heat, search, onSearch,
+    summary, rawSummary, week, served, completed, noShows, avgWait, target, branches, locations,
+    channels, balking, preds, heat, search, onSearch,
     showA, setShowA, showB, setShowB, onNav, onRefresh,
   } = d;
 
+  /* Nobody has joined in this period, so there is nothing to judge: no "Under",
+     no score, no "0% completed". */
+  const quiet = served === 0;
+  const quietChip = { dir: 'flat' as const, text: 'No Visits Yet' };
   const targetWait = num(target.target_wait_minutes) || 20;
+  const targetDone = num(target.target_completion_rate) || 85;
   const completionPct = served ? Math.round((completed / served) * 100) : 0;
   const noShowPct = served ? +((noShows / served) * 100).toFixed(1) : 0;
 
@@ -157,10 +162,10 @@ export function ExecutiveOverviewQX(d: ExecOverviewData) {
 
   const health = useMemo(() => {
     const waitScore = Math.max(0, Math.min(1, targetWait / Math.max(1, avgWait)));
-    const doneScore = Math.max(0, Math.min(1, completionPct / Math.max(1, num(target.target_completion_rate) || 85)));
+    const doneScore = Math.max(0, Math.min(1, completionPct / Math.max(1, targetDone)));
     const nsScore = Math.max(0, Math.min(1, (num(target.target_no_show_rate) || 10) / Math.max(0.1, noShowPct)));
     return Math.round(((waitScore + doneScore + nsScore) / 3) * 100);
-  }, [avgWait, targetWait, completionPct, noShowPct, target]);
+  }, [avgWait, targetWait, targetDone, completionPct, noShowPct, target]);
 
   /* These used to be built from managerScores(), which reads a
      'manager_performance' insight the live pipeline does not produce — so the
@@ -174,25 +179,33 @@ export function ExecutiveOverviewQX(d: ExecOverviewData) {
       .sort((a, b) => a.score - b.score);
   }, [branches, search]);
 
+  /* Set up, but nobody has visited: listed, never scored. */
+  const newRows = useMemo(() => {
+    const needle = search.trim().toLowerCase();
+    return locations.filter((l) => !branches.some((b) => b.id === l.id) && (!needle || l.name.toLowerCase().includes(needle)))
+      .map((l) => ({ id: l.id, name: l.name, isNew: true as const }));
+  }, [locations, branches, search]);
+  const placeCount = locations.length || branches.length;
+
   const totalWaiting = branchRows.reduce((t, b) => t + b.waiting, 0);
 
   return (
     <div className="qx-grid">
-      <Stat span={3} icon={Users} tone="primary" label="Customers Served" value={fmtN(served)}
-        foot={`Across ${branchRows.length || '—'} branches this week`}
+      <Stat span={3} icon={Users} tone="primary" label={`${terms.visitor.many} ${terms.served}`} value={fmtN(served)}
+        foot={placeCount ? `Across ${placeCount} ${lower(placeCount === 1 ? terms.location.one : terms.location.many)} this week` : `No ${lower(terms.location.one)} set up yet`}
         spark={valuesA.length > 1 ? { values: valuesA } : undefined} />
-      <Stat span={3} icon={Clock} tone={avgWait > targetWait ? 'bad' : 'good'} label="Average Wait"
-        value={avgWait} unit="min"
-        chip={{ dir: avgWait > targetWait ? 'bad' : 'good', text: avgWait > targetWait ? `${avgWait - targetWait} Over` : 'On Target' }}
-        foot={`Company target is ${targetWait} minutes`}
+      <Stat span={3} icon={Clock} tone={quiet ? 'primary' : avgWait > targetWait ? 'bad' : 'good'} label="Average Wait"
+        value={quiet ? '—' : avgWait} unit={quiet ? undefined : 'min'}
+        chip={quiet ? quietChip : { dir: avgWait > targetWait ? 'bad' : 'good', text: avgWait > targetWait ? `${avgWait - targetWait} Over` : 'On Target' }}
+        foot={`${terms.org} target is ${targetWait} minutes`}
         spark={week.length > 1 ? { values: week.map((s) => num(s.avg_wait_time_minutes)), tone: avgWait > targetWait ? 'bad' : 'good' } : undefined} />
-      <Stat span={3} icon={CheckCircle2} tone="good" label="Completed Visits" value={`${completionPct}%`}
-        chip={{ dir: completionPct >= (num(target.target_completion_rate) || 85) ? 'good' : 'bad', text: completionPct >= (num(target.target_completion_rate) || 85) ? 'On Target' : 'Under' }}
-        foot={`${fmtN(completed)} of ${fmtN(served)} seen and served`}
+      <Stat span={3} icon={CheckCircle2} tone={quiet ? 'primary' : 'good'} label={`Completed ${terms.visit.many}`} value={quiet ? '—' : `${completionPct}%`}
+        chip={quiet ? quietChip : { dir: completionPct >= targetDone ? 'good' : 'bad', text: completionPct >= targetDone ? 'On Target' : 'Under' }}
+        foot={quiet ? `${terms.org} target is ${targetDone}%` : `${fmtN(completed)} of ${fmtN(served)} seen and served`}
         spark={week.length > 1 ? { values: week.map((s) => num(s.completion_rate)), tone: 'good' } : undefined} />
-      <Stat span={3} icon={UserX} tone="warn" label="No-Shows" value={`${noShowPct}%`}
-        chip={{ dir: 'flat', text: 'Tracking' }}
-        foot={`${fmtN(noShows)} people never arrived`}
+      <Stat span={3} icon={UserX} tone={quiet ? 'primary' : 'warn'} label={terms.noShow.many} value={quiet ? '—' : `${noShowPct}%`}
+        chip={quiet ? quietChip : { dir: 'flat', text: 'Tracking' }}
+        foot={quiet ? `${terms.org} target is ${num(target.target_no_show_rate) || 10}%` : `${fmtN(noShows)} people never arrived`}
         spark={week.length > 1 ? { values: week.map((s) => num(s.no_show_count)), tone: 'warn' } : undefined} />
 
       <Card span={8} title="Customers Served"
@@ -233,8 +246,8 @@ export function ExecutiveOverviewQX(d: ExecOverviewData) {
              The claim is now scoped to what the staffing model actually checked,
              and when something else IS flagged the card says so instead of
              implying calm. */
-          <Focus eyebrow="Do This Next" title="No Staffing Change Needed"
-            body={worstAnomaly || (branchRows[0] && totalWaiting > 0)
+          <Focus eyebrow="Do This Next" title={quiet ? 'Waiting For Your First Visits' : 'No Staffing Change Needed'}
+            body={quiet ? 'Once people start joining, this card names the one change that would save the most waiting.' : worstAnomaly || (branchRows[0] && totalWaiting > 0)
               ? 'Cover matches demand at every branch — but something else is flagged. See Needs Attention, just below.'
               : 'No branch is short of cover against its demand. The staffing model republishes every two hours.'}
             action={{ label: 'View Branches', onClick: () => onNav('branches') }} />
@@ -270,19 +283,30 @@ export function ExecutiveOverviewQX(d: ExecOverviewData) {
 
       <Card span={4} title="Company Health" cap="Wait, completion and no-show control">
         <div style={{ display: 'grid', placeItems: 'center', paddingBottom: 12 }}>
-          <Ring value={health} max={100} warn={health < 60} />
+          {quiet ? <div className="qx-empty">Scored after the first visits.</div> : <Ring value={health} max={100} warn={health < 60} />}
         </div>
         <Note icon={TrendingUp} title="Measured Against Your Targets"
-          body={`Target ${targetWait} min wait, ${num(target.target_completion_rate) || 85}% completed, ${num(target.target_no_show_rate) || 10}% no-show.`} />
+          body={`Target ${targetWait} min wait, ${targetDone}% completed, ${num(target.target_no_show_rate) || 10}% no-show.`} />
       </Card>
 
-      <Card span={12} title={<>Branches<span className="qx-count">{branchRows.length}</span></>}
+      <Card span={12} title={<>{terms.location.many}<span className="qx-count">{branchRows.length + newRows.length}</span></>}
         cap="Worst first, so the problem is the first thing you read"
-        tools={<><InlineSearch value={search} onChange={onSearch} placeholder="Search Branch Or Manager…" />
+        tools={<><InlineSearch value={search} onChange={onSearch} placeholder={`Search ${terms.location.one} Or ${terms.manager.one}…`} />
           <IconBtn label="Refresh" onClick={onRefresh}><RefreshIcon size={15} /></IconBtn></>}>
-        <Table grid={BRANCH_GRID} columns={['Branch', 'Manager', 'Waiting', 'Est. Wait', 'Health']}
-          items={branchRows} empty={search ? `No branches match “${search}”.` : 'No branch data yet.'}
-          renderRow={(b) => (
+        <Table grid={BRANCH_GRID} columns={[terms.location.one, terms.manager.one, 'Waiting', 'Est. Wait', 'Health']}
+          items={[...branchRows, ...newRows]} empty={search ? `No ${lower(terms.location.many)} match “${search}”.` : `No ${lower(terms.location.many)} yet.`}
+          renderRow={(b) => ('isNew' in b ? (
+            <Row key={b.id} grid={BRANCH_GRID} onClick={() => onNav('branches')}>
+              <div className="qx-cellmain">
+                <span className="qx-av" style={avatarStyle(b.name)}>{initials(b.name)}</span>
+                <div style={{ minWidth: 0 }}><b>{b.name}</b><small>No visits yet</small></div>
+              </div>
+              <div className="qx-cellmain">—</div>
+              <div className="qx-num">0</div>
+              <div className="qx-num">—</div>
+              <div className="qx-end"><Chip dir="flat">New</Chip></div>
+            </Row>
+          ) : (
             <Row key={b.id} grid={BRANCH_GRID} onClick={() => onNav('branches')}>
               <div className="qx-cellmain">
                 <span className="qx-av" style={avatarStyle(b.name)}>{initials(b.name)}</span>
@@ -297,7 +321,7 @@ export function ExecutiveOverviewQX(d: ExecOverviewData) {
               <div className="qx-num">{b.wait}<u> min</u></div>
               <div className="qx-end"><Chip dir={b.score >= 75 ? 'good' : 'bad'}>{b.score}</Chip></div>
             </Row>
-          )} />
+          ))} />
       </Card>
 
       <Card span={12} title="Busy Times"

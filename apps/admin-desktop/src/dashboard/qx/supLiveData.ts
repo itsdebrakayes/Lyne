@@ -163,7 +163,7 @@ export function buildSupData(i: SupLiveInput): SupTabData {
   const targets: SupTargetRow[] = [
     { key: 'wait', label: 'Average Wait', unit: 'min', now: i.avgWait, target: num(i.target?.target_wait_minutes) || 20, goodWhen: 'down', help: `From ${lower(words.arrive.ing)} to being called, in this ${section}.` },
     { key: 'cover', label: `${desk.many} Covered`, unit: '%', now: coverPct, target: 80, goodWhen: 'up', help: `Share of this ${section}’s ${lower(desk.many)} with someone on them right now.` },
-    { key: 'svc', label: `Time At The ${desk.one}`, unit: 'min', now: i.avgService, target: num(i.target?.target_service_minutes) || 20, goodWhen: 'down', help: `How long each ${lower(words.visit.one)} takes once the ${lower(words.visitor.one)} is called.` },
+    { key: 'svc', label: `Time At The ${desk.one}`, unit: 'min', now: i.avgService || null, target: num(i.target?.target_service_minutes) || 20, goodWhen: 'down', help: `How long each ${lower(words.visit.one)} takes once the ${lower(words.visitor.one)} is called.` },
   ];
 
   return {

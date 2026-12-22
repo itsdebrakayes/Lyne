@@ -57,7 +57,7 @@ export type MgrLiveInput = {
   companyTarget: any;
   branchTarget: any;
   /** week-scoped totals for this branch */
-  avgWait: number; completionPct: number; noShowPct: number; avgService: number;
+  visits: number; avgWait: number; completionPct: number; noShowPct: number; avgService: number;
   openFrom: string; openTo: string;
   faq: Array<{ q: string; a: string }>;
   /* ── overview ── */
@@ -242,11 +242,13 @@ export function buildMgrData(i: MgrLiveInput): MgrTabData {
   const br = (k: string) => (i.branchTarget && i.branchTarget[k] != null ? num(i.branchTarget[k]) : null);
   const words = i.terms ?? GOVERNMENT_TERMS;
   const served = lower(words.served);
+  /* Nobody has come yet in this period: there is no figure, rather than a zero to be judged. */
+  const measured = (v: number) => (i.visits ? v : null);
   const targets: MgrTargetRow[] = [
-    { key: 'wait', label: 'Average Wait', unit: 'min', now: i.avgWait, company: co('target_wait_minutes', 20), branch: br('target_wait_minutes'), goodWhen: 'down', help: `What people ${served} today actually waited, from ${lower(words.arrive.ing)} to being called. The floor board shows the forecast for someone ${lower(words.arrive.ing)} now; this is the experience that happened.` },
-    { key: 'done', label: `Completed ${words.visit.many}`, unit: '%', now: i.completionPct, company: co('target_completion_rate', 85), branch: br('target_completion_rate'), goodWhen: 'up', help: `Share of people who ${lower(words.arrive.now)} and are ${served}.` },
-    { key: 'noshow', label: words.noShow.rate, unit: '%', now: i.noShowPct, company: co('target_no_show_rate', 10), branch: br('target_no_show_rate'), goodWhen: 'down', help: 'People who take a ticket and never answer.' },
-    { key: 'svc', label: deskIsLine(words) ? 'Time Once Called' : `Time At The ${words.counter.one}`, unit: 'min', now: i.avgService, company: co('target_service_minutes', 20), branch: br('target_service_minutes'), goodWhen: 'down', help: `How long each ${lower(words.visit.one)} takes once called.` },
+    { key: 'wait', label: 'Average Wait', unit: 'min', now: measured(i.avgWait), company: co('target_wait_minutes', 20), branch: br('target_wait_minutes'), goodWhen: 'down', help: `What people ${served} today actually waited, from ${lower(words.arrive.ing)} to being called. The floor board shows the forecast for someone ${lower(words.arrive.ing)} now; this is the experience that happened.` },
+    { key: 'done', label: `Completed ${words.visit.many}`, unit: '%', now: measured(i.completionPct), company: co('target_completion_rate', 85), branch: br('target_completion_rate'), goodWhen: 'up', help: `Share of people who ${lower(words.arrive.now)} and are ${served}.` },
+    { key: 'noshow', label: words.noShow.rate, unit: '%', now: measured(i.noShowPct), company: co('target_no_show_rate', 10), branch: br('target_no_show_rate'), goodWhen: 'down', help: 'People who take a ticket and never answer.' },
+    { key: 'svc', label: deskIsLine(words) ? 'Time Once Called' : `Time At The ${words.counter.one}`, unit: 'min', now: measured(i.avgService), company: co('target_service_minutes', 20), branch: br('target_service_minutes'), goodWhen: 'down', help: `How long each ${lower(words.visit.one)} takes once called.` },
   ];
 
   return {

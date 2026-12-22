@@ -93,6 +93,8 @@ export function buildExecData(i: ExecLiveInput): ExecTabData {
   });
   const targetWait = num(i.target?.target_wait_minutes) || 20;
   const completionPct = i.served ? Math.round((i.completed / i.served) * 100) : 0;
+  /* Nobody has come yet in this period: there is no figure, rather than a zero to be judged. */
+  const measured = (v: number) => (i.served ? v : null);
   const noShowPct = i.served ? +((i.noShows / i.served) * 100).toFixed(1) : 0;
 
   /* ── branches ──
@@ -371,9 +373,9 @@ export function buildExecData(i: ExecLiveInput): ExecTabData {
     branchHeatRows,
     lineHeat: branchHeat,
     targets: [
-      { key: 'wait', label: 'Average Wait', unit: 'min', now: i.avgWait, target: targetWait, goodWhen: 'down', help: `How long someone waits from ${lower(words.arrive.ing)} to being called.` },
-      { key: 'done', label: `Completed ${words.visit.many}`, unit: '%', now: completionPct, target: num(i.target?.target_completion_rate) || 85, goodWhen: 'up', help: `Share of people who ${lower(words.arrive.now)} and are actually ${lower(words.served)}.` },
-      { key: 'noshow', label: words.noShow.rate, unit: '%', now: noShowPct, target: num(i.target?.target_no_show_rate) || 10, goodWhen: 'down', help: 'People who take a ticket and never answer the call.' },
+      { key: 'wait', label: 'Average Wait', unit: 'min', now: measured(i.avgWait), target: targetWait, goodWhen: 'down', help: `How long someone waits from ${lower(words.arrive.ing)} to being called.` },
+      { key: 'done', label: `Completed ${words.visit.many}`, unit: '%', now: measured(completionPct), target: num(i.target?.target_completion_rate) || 85, goodWhen: 'up', help: `Share of people who ${lower(words.arrive.now)} and are actually ${lower(words.served)}.` },
+      { key: 'noshow', label: words.noShow.rate, unit: '%', now: measured(noShowPct), target: num(i.target?.target_no_show_rate) || 10, goodWhen: 'down', help: 'People who take a ticket and never answer the call.' },
     ],
     // Generated reports are not persisted server-side yet, so this list stays
     // empty and the card shows its own empty state rather than inventing files.

@@ -8,6 +8,10 @@
    ============================================================ */
 
 .sl { position: fixed; inset: 0; z-index: 9000; pointer-events: none; }
+.sl *, .sl *::before { box-sizing: border-box; }
+.sl button { font: inherit; }
+/* Drawn on the page, outside the dashboard, so it carries the dark card's colours itself. */
+.sl[data-theme="dark"] { --c-surface: #0F1626; --c-text: #E8EEF8; --c-dim: #9DABC2; --c-faint: #6B7B95; --c-line-2: #293755; }
 
 /* One element does both jobs: the border is the highlight, and the enormous
    spread shadow is the dimming everywhere else. Cheaper and sharper than four
@@ -54,12 +58,16 @@
 .sl-btn.primary { background: #1B4B8F; border-color: #1B4B8F; color: #fff; }
 .sl-btn.primary:hover { filter: brightness(1.1); }
 
-/* a small pointer toward the highlighted control */
+/* A small pointer toward the highlighted control, on whichever side it is. */
 .sl-card::before {
-  content: ''; position: absolute; left: 26px; width: 12px; height: 12px;
+  content: ''; position: absolute; width: 12px; height: 12px; display: none;
   background: inherit; border: 1px solid var(--c-line-2, #CCD5E3); transform: rotate(45deg);
 }
+.sl-card.bottom::before, .sl-card.top::before { display: block; left: calc(var(--arrow) - 6px); }
+.sl-card.left::before, .sl-card.right::before { display: block; top: calc(var(--arrow) - 6px); }
 .sl-card.bottom::before { top: -7px; border-right: 0; border-bottom: 0; }
 .sl-card.top::before { bottom: -7px; border-left: 0; border-top: 0; }
+.sl-card.right::before { left: -7px; border-right: 0; border-top: 0; }
+.sl-card.left::before { right: -7px; border-left: 0; border-bottom: 0; }
 
 @media (prefers-reduced-motion: reduce) { .sl-ring { transition: none; } }

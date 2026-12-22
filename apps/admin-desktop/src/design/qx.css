@@ -164,7 +164,7 @@
 .qx-railspacer { flex: 1; min-height: 12px; }
 
 .qx-railcard {
-  border-radius: 15px; padding: 13px; color: #FFFFFF; position: relative; overflow: hidden;
+  flex: none; border-radius: 15px; padding: 13px; color: #FFFFFF; position: relative; overflow: hidden;
   background: linear-gradient(152deg, var(--c-primary-bright), var(--c-primary));
   box-shadow: 0 14px 30px -16px rgba(27, 75, 143, .55);
 }
@@ -172,6 +172,15 @@
 .qx-railcard b { display: block; font-size: 14px; font-weight: 800; margin-top: 3px; line-height: 1.3; }
 .qx-railcard p { margin: 5px 0 10px; font-size: 11.5px; line-height: 1.45; opacity: .82; }
 .qx-railcard button { width: 100%; border: 0; border-radius: 10px; background: #FFFFFF; color: var(--c-primary); font-size: 12px; font-weight: 800; padding: 8px 10px; }
+/* A laptop's window: the whole sidebar, down to Sign Out, without scrolling. */
+@media (max-height: 940px) {
+  .qx-navlabel { padding: 9px 8px 4px; }
+  .qx-nav { gap: 1px; }
+  .qx-nav button { padding: 7px 10px; }
+  .qx-railcard { padding: 11px 13px; }
+  .qx-railcard p { display: none; }
+  .qx-railcard button { margin-top: 9px; }
+}
 .qx-railfoot { display: flex; align-items: center; gap: 9px; padding: 11px 8px 2px; margin-top: 9px; border-top: 1px solid var(--c-ink-line); }
 .qx-railfoot .qx-av { width: 30px; height: 30px; }
 .qx-railfoot b { font-size: 12px; display: block; }
@@ -1695,6 +1704,6 @@ html:has(.qx-shell), body:has(.qx-shell), #root:has(.qx-shell) { background-colo
 /* First load: grey cards in the page's shape, then the real page fades in. */
 .qx-skelcard { min-height: 120px; }
 .qx-skelnote { grid-column: span 12; text-align: center; font-size: 12px; font-weight: 700; color: var(--c-faint); padding: 4px 0 10px; }
-.qx-fadein { animation: qx-fadein .25s ease-out both; }
+.qx-fadein { animation: qx-fadein .25s ease-out backwards; }
 @keyframes qx-fadein { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
 @media (prefers-reduced-motion: reduce) { .qx-fadein { animation: none; } }

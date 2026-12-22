@@ -10,7 +10,7 @@ import { useNotifications } from '@/hooks/useNotifications';
 import MessageComposer from '../components/MessageComposer';
 import { LayoutGrid, Building2, UserCheck, Waypoints, Grid3x3, Target, FileText, Settings, Headphones, TrendingUp, CalendarClock } from 'lucide-react';
 import { useAdminAuth } from '../hooks/useAdminAuth';
-import Spotlight, { TOURS } from '../components/Spotlight';
+import Spotlight from '../components/Spotlight';
 import { useTour } from '../hooks/useTour';
 import { useDashboardData } from '../hooks/useDashboardData';
 import { type NavItem } from './kit';
@@ -143,7 +143,18 @@ export default function ExecutiveDashboard() {
      an executive saw "0 People Are In Line" for a company with hundreds waiting,
      directly contradicting the branch screens. Three roles, one number. */
   const waitingNow = d.queues.reduce((t: number, q: any) => t + num(q.waiting_count), 0);
-  const branchCount = new Set(d.branchTrends.map((t: any) => t.branch_id)).size || managers.length;
+  /* Same query as the first-run redirect in App.tsx: no location yet means
+     setup was left for later, so the Overview offers to finish it. */
+  const locations = useQuery({
+    queryKey: ['setup-branches', d.businessId],
+    queryFn: () => api.get<Array<{ id: string; name: string }>>(`/branches?business_id=${d.businessId}`),
+    enabled: Boolean(d.businessId),
+    staleTime: 60_000,
+  });
+  const setupUnfinished = locations.data?.length === 0;
+  /* Every location there is. Counted from the visits, a new one was "0 Branches" until somebody came. */
+  const branchCount = locations.data?.length ?? new Set(d.branchTrends.map((t: any) => t.branch_id)).size;
+  const branchesWord = branchCount === 1 ? terms.location.one : terms.location.many;
   const top = managers[0];
   const worst = managers[managers.length - 1];
   const heat = branchHeatmap(d.branchTrends);
@@ -193,7 +204,7 @@ export default function ExecutiveDashboard() {
   const [showA, setShowA] = useState(true);
   const [showB, setShowB] = useState(true);
   const titles: Record<string, [string, string]> = {
-    overview: ['The Business, In Five Seconds', `${branchCount} Branches, This Week, Against The Company Targets.`],
+    overview: ['The Business, In Five Seconds', `${branchCount} ${branchesWord}, This Week, Against The ${terms.org} Targets.`],
     trends: ['Trends', 'How The Business Is Moving Over Time — Pick A Period.'],
     branches: ['Branches', 'This Week · Ranked By Performance Score.'],
     managers: ['Managers', 'Where To Focus Your Attention This Week.'],
@@ -251,16 +262,6 @@ export default function ExecutiveDashboard() {
     }
   }, [d.admin, qcExec]);
 
-  /* Same query as the first-run redirect in App.tsx: no location yet means
-     setup was left for later, so the Overview offers to finish it. */
-  const setupBranches = useQuery({
-    queryKey: ['setup-branches', d.businessId],
-    queryFn: () => api.get<unknown[]>(`/branches?business_id=${d.businessId}`),
-    enabled: Boolean(d.businessId),
-    staleTime: 60_000,
-  });
-  const setupUnfinished = setupBranches.data?.length === 0;
-
   const notify = useNotifications({ alerts, onNav: setTab, userKey: d.admin?.staffRecord.id });
   const court = isCourt(terms);
   const courtView = courtViewFor('executive', terms, tab);
@@ -278,12 +279,12 @@ export default function ExecutiveDashboard() {
       notify={notify}
       account={{ name: d.admin?.name || terms.roles.executive, role: terms.roles.executive, email: d.admin?.staffRecord.email, onSignOut: logout }}
       search={SEARCHABLE[tab] ? { value: q, onChange: setQ, placeholder: SEARCHABLE[tab] } : undefined}
-      context={<><MapPin size={13} /><span>{org}</span><b>· {branchCount} {branchCount === 1 ? terms.location.one : terms.location.many}</b></>}
+      context={<><MapPin size={13} /><span>{org}</span><b>· {branchCount} {branchesWord}</b></>}
       railCard={court ? <AskLyneCard onAsk={() => setAsking(true)} /> : (
         <div className="qx-railcard">
           <small>Right Now</small>
           <b>{fmtN(waitingNow)} People Are In Line</b>
-          <p>{worst ? `${titleCase(worst.branch_name)} needs the most help right now.` : 'All branches are running to target.'}</p>
+          <p>{worst ? `${titleCase(worst.branch_name)} needs the most help right now.` : served ? `Every ${lower(terms.location.one)} is running to target.` : 'No visits yet in this period.'}</p>
           <button type="button" onClick={() => setTab('branches')}>See Which {terms.location.many}</button>
         </div>
       )}
@@ -322,7 +323,7 @@ export default function ExecutiveDashboard() {
         <ExecutiveOverviewQX
           win={win}
           summary={summary} rawSummary={d.summary as any[]} week={week} served={served} completed={completed} noShows={noShows}
-          avgWait={avgWait} target={target} managers={managers} branches={liveTabData.branches} branchWeek={branchWeek}
+          avgWait={avgWait} target={target} branches={liveTabData.branches} locations={locations.data ?? []}
           branchTrends={d.branchTrends} channels={d.channels} balking={d.balking}
           preds={preds} heat={heat}
           search={q} onSearch={setQ}
@@ -333,7 +334,7 @@ export default function ExecutiveDashboard() {
 
       {/* Every non-overview tab is the approved design, rendering the SAME
           components as the DEV preview — only the data source differs. */}
-      {tour.running ? <Spotlight steps={TOURS.executive} onDone={tour.finish} /> : null}
+      {tour.running ? <Spotlight role="executive" onDone={tour.finish} /> : null}
       {asking ? <AskLyne businessId={d.businessId} scopeName={org} theme={theme} onClose={() => setAsking(false)} /> : null}
       {!isOverview && (
         <ExecDataProvider value={{ ...liveTabData, onSaveTargets: saveCompanyTargets,
