@@ -156,6 +156,7 @@ test('simultaneous walk-ins and app joins never share or skip a place', { skip: 
     if (round % 2 === 1) {
       const first = await post(clerkUid(1), '/api/tickets/walk-in', { service_id: SERVICE, guest_name: 'Opener' });
       assert.equal(first.status, 201, `opening walk-in failed: ${JSON.stringify(first.body)}`);
+      assert.equal(first.body.waiting_position, 1, 'the first walk-in is told they are next');
       queueId = first.body.queue_id;
       opened = 1;
     } else {
@@ -197,5 +198,15 @@ test('simultaneous walk-ins and app joins never share or skip a place', { skip: 
     assert.equal(new Set(rows.map((r) => r.verification_code)).size, expected, `round ${round}: a verification code was issued twice`);
     assert.equal(rows.filter((r) => r.channel === 'kiosk').length, opened + CLERKS * WALKINS_PER_CLERK);
     assert.equal(rows.filter((r) => r.channel === 'app').length, APP_USERS);
+
+    /* The kiosk's "People Ahead Of You": nobody has been served, so it is the place itself… */
+    for (const { body } of results.slice(0, CLERKS * WALKINS_PER_CLERK)) {
+      assert.equal(body.waiting_position, body.position, `round ${round}: ${body.ticket_number} was told the wrong place`);
+    }
+    /* …and once somebody has been, the number given out runs ahead of the people waiting. */
+    await pool.query("UPDATE queue_tickets SET status = 'served' WHERE queue_id = ? AND position <= 3", [results[0].body.queue_id]);
+    const late = await post(clerkUid(1), '/api/tickets/walk-in', { service_id: SERVICE, guest_name: 'Late' });
+    assert.equal(late.status, 201);
+    assert.deepEqual([late.body.position, late.body.waiting_position], [expected + 1, expected - 3 + 1]);
   }
 });

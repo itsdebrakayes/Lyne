@@ -16,20 +16,13 @@
  *
  * It is NOT a UI font. A serif italic at 13px in a table is unreadable, and the
  * moment it appears somewhere that is not the brand it stops reading as the
- * brand. The one other use is a greeting line set large, such as the kiosk's
- * "Welcome To" (the owner's call, 5 December 2026), and it goes through
- * `greetingStyle` below so the face still lives only in this file.
+ * brand.
  */
 import React from 'react';
 import { Text, TextStyle } from 'react-native';
 import { colors } from '../lib/theme';
 
 export const WORDMARK_FONT = 'Cormorant_600SemiBold_Italic';
-
-/** The brand face for a short greeting set at display size (40pt and up). */
-export function greetingStyle(size: number): TextStyle {
-  return { fontFamily: WORDMARK_FONT, fontSize: size, lineHeight: size * 1.2, includeFontPadding: false };
-}
 
 export function Wordmark({
   size = 24,

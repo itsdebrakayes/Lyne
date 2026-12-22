@@ -5,6 +5,8 @@
  * that numbers have stopped updating is true everywhere at once. It says what
  * still works, since a customer who has already joined a queue keeps their
  * place whether or not their phone can reach us.
+ *
+ * A kiosk says it with its whole screen instead (screens/kiosk/Blocks BackSoon).
  */
 import React from 'react';
 import { Text, View } from 'react-native';
@@ -12,12 +14,14 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { colors, font } from '../lib/theme';
 import { useIsOffline } from '../lib/network';
+import { useKioskDevice } from '../lib/deviceHistory';
 
 export default function OfflineBanner() {
   const offline = useIsOffline();
+  const kiosk = useKioskDevice();
   const insets = useSafeAreaInsets();
 
-  if (!offline) return null;
+  if (!offline || kiosk) return null;
 
   return (
     <View

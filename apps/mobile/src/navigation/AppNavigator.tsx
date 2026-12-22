@@ -6,9 +6,10 @@ import { ActivityIndicator, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 
 import { useAuth } from '../hooks/useAuth';
-import { markDeviceSignedIn, useReturningDevice } from '../lib/deviceHistory';
+import { markDeviceSignedIn, markKioskDevice, useKioskDevice, useReturningDevice } from '../lib/deviceHistory';
 import { colors } from '../lib/theme';
 import OfflineState from '../components/OfflineState';
+import { KioskUnreachable } from '../screens/kiosk/Blocks';
 import BusyTimesScreen from '../screens/main/BusyTimesScreen';
 import WeekPlannerScreen from '../screens/main/WeekPlannerScreen';
 import LineHelperScreen from '../screens/main/LineHelperScreen';
@@ -133,7 +134,12 @@ function AuthStack() {
 export default function AppNavigator({ onReady }: { onReady?: () => void } = {}) {
   const { user, kiosk, loading, unreachable, retrySession } = useAuth();
   const returning = useReturningDevice(Boolean(user || kiosk));
-  React.useEffect(() => { if (user || kiosk) void markDeviceSignedIn(); }, [user, kiosk]);
+  const kioskDevice = useKioskDevice();
+  React.useEffect(() => {
+    if (!user && !kiosk) return;
+    void markDeviceSignedIn();
+    void markKioskDevice(Boolean(kiosk));
+  }, [user, kiosk]);
   /* Tells the launch animation it may fade: the session is settled, so what
      sits underneath is the real first screen, not this spinner. */
   const settled = !loading && returning !== null;
@@ -143,7 +149,9 @@ export default function AppNavigator({ onReady }: { onReady?: () => void } = {})
      the API. The old behaviour fell through to the auth stack, which asks for
      a password to solve a connectivity problem — and implies the session was
      lost when it is sitting intact on the device. Say what is actually wrong
-     and offer the only thing that helps, which is trying again. */
+     and offer the only thing that helps, which is trying again. A kiosk
+     tries by itself, and keeps saying so while it does. */
+  if (unreachable && !user && !kiosk && kioskDevice) return <KioskUnreachable onRetry={retrySession} />;
   if (!loading && unreachable && !user && !kiosk) {
     return (
       <View style={{ flex: 1, backgroundColor: colors.bg }}>

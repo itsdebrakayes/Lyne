@@ -473,7 +473,8 @@ router.post('/walk-in', requireAuth, requireStaffRole('kiosk_clerk'), async (req
     await conn.commit();
     const [ticket] = await conn.query('SELECT * FROM queue_tickets WHERE id = ?', [ticketId]);
     broadcast(queue.id, ticket[0]);
-    res.status(201).json(ticket[0]);
+    /* 1 is next, as in every ticket read. `position` is the day's running number, not people ahead. */
+    res.status(201).json({ ...ticket[0], waiting_position: Number(countRows[0].cnt) + 1 });
   } catch (err) {
     await conn.rollback();
     console.error(err);

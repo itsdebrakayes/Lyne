@@ -712,7 +712,14 @@ async function checkIn(req, res, channel) {
     // Checking in twice is a person pressing a button again, not an error worth
     // punishing. Hand back the ticket they already have.
     if (registration.status === 'checked_in' && registration.queue_ticket_id) {
-      const [[ticket]] = await conn.query('SELECT * FROM queue_tickets WHERE id = ?', [registration.queue_ticket_id]);
+      const [[ticket]] = await conn.query(
+        `SELECT t.*, IF(t.status = 'waiting',
+                1 + (SELECT COUNT(*) FROM queue_tickets w
+                      WHERE w.queue_id = t.queue_id AND w.status = 'waiting' AND w.position < t.position),
+                NULL) AS waiting_position
+           FROM queue_tickets t WHERE t.id = ?`,
+        [registration.queue_ticket_id]
+      );
       await conn.commit();
       // The ticket only carries appointment_at when the slot was honoured, so
       // the second press shows the same "Appointment at" as the first.
@@ -831,6 +838,7 @@ async function checkIn(req, res, channel) {
     const guestToken = ownerId ? null : crypto.randomBytes(32).toString('base64url');
 
     const honoured = appointment?.timing === 'on_time';
+    let waitingPosition = Number(waiting.cnt) + 1;
     const ticketId = uuidv4();
     await conn.query(
       `INSERT INTO queue_tickets
@@ -867,6 +875,7 @@ async function checkIn(req, res, channel) {
       const index = appointmentInsertIndex(others, appointment.slot_at);
       const order = others.map((w) => w.id);
       order.splice(index, 0, ticketId);
+      waitingPosition = index + 1;
       const slots = line.map((w) => w.position).sort((a, b) => a - b);
       for (let i = 0; i < order.length; i += 1) {
         await conn.query('UPDATE queue_tickets SET position = ? WHERE id = ?', [slots[i], order[i]]);
@@ -904,9 +913,10 @@ async function checkIn(req, res, channel) {
     await conn.query('UPDATE scheduled_sessions SET started_at = COALESCE(started_at, NOW()) WHERE id = ?', [session.id]);
 
     await conn.commit();
-    const [[ticket]] = await conn.query('SELECT * FROM queue_tickets WHERE id = ?', [ticketId]);
-    broadcast(queue.id, ticket);
+    const [[row]] = await conn.query('SELECT * FROM queue_tickets WHERE id = ?', [ticketId]);
+    broadcast(queue.id, row);
     caseAlerts.visitStarted(ticketId);
+    const ticket = { ...row, waiting_position: waitingPosition };
 
     res.status(201).json({
       registration_id: registration.id,

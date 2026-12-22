@@ -37,20 +37,23 @@ When you add a feature, add its row. When a fix touches a row, re-walk it.
 | Account deletion | Account → Privacy & Security → Delete | Account and sign-in removed; signing in again is refused (App Store 5.1.1(v)) |
 | Update notice | Older app version than API's `APP_*_MINIMUM` | Required update blocks the app; optional one hides itself |
 
-## Kiosk (tablet in the branch: `apps/mobile` kiosk mode; on a Windows kiosk, the same screen in Lyne Station)
+## Kiosk (`apps/mobile/src/screens/kiosk`: an iPad at the entrance, or a kiosk computer in Lyne Station)
 
 | Feature | How a user reaches it | Proof it works |
 |---|---|---|
-| Walk-in ticket | Tap → choose service → type name → Join | A printed-style ticket with number and place; the same ticket appears in the admin Live line alongside app joiners (one line, not two) |
-| Kiosk header | Always visible | Lyne mark and a live clock ticking each second; no organisation name until the kiosk reads its branch from the API |
-| Reset for next person | Ticket screen countdown | Returns to the start screen once at zero, exactly once |
-| Court check-in | Kiosk at a court → Touch To Begin → I Have A Case Or Ticket Number → case number + surname | Ticket names the courtroom in large type, where it is, matters ahead and "Go To Court No. 9 Now" |
-| Start screen | Kiosk idle | "Welcome To" in the Lyne lettering, the organisation, then the location in larger type; the blue panel reads "Touch Anywhere To Begin" above the hand: a rounded white glove with a dark edge, leaning to the side like a computer pointer, its fingertip on the circle, dipping as it taps and springing back as the ring spreads (also on its side); Lines Right Now lists only this location's lines with their waiting counts and waits (Pearson Specter's Traffic Court kiosk shows no Registry, which is its own location); "Powered by Lyne"; a touch anywhere opens What Brings You In Today? |
-| Kiosk sizes | The same kiosk on an iPad mini, 11-inch and 13-inch iPad, a 9:16 floor stand and an iPad on its side (iOS Simulator) | The same start screen on each: brand on top, panel below, no empty band; on a tall stand the brand and the panel share the extra height and the hand grows; on its side the sentence under the title keeps its last word on the line |
-| Upright layout | Kiosk iPad in portrait (a floor stand) | The choices and the service tiles stack top to bottom and fill the screen; buttons sit at the bottom within reach |
-| Wait on the ticket | Check in to a shared line (Traffic Court) | The ticket's Estimated Wait matches the line's "About N min" on the start screen (it said 4 h 28 min against 22 min before 4 Dec 2026) |
-| Still There? | Leave a half-finished check-in untouched | "Still There?" at 60 s with a countdown; I'm Still Here keeps the details; at 80 s it starts over with the fields empty |
-| Long names whole | The kiosk at 1280×800, 1920×1080 and 1080×1920 (Lyne Station window, or the web build at `/kiosk/`) | "Tax Administration Jamaica" fills two lines; "Touch Anywhere To Begin" on one; line names such as "GCT Registration" are whole, wrapped or a little smaller, never ended with "…" (`FitText`; a lint rule refuses `adjustsFontSizeToFit`, which the web ignores) |
+| Tap To Begin | Kiosk idle | The organisation and location with the time on top; one blue block with Welcome centred, Tap To Begin large, and a white "Check In Or Get A Number" well clear of the g (a court with no walk-in services: "Check In Here"); a touch anywhere opens the choices |
+| Touch What You Need | Touch the start screen | The blue card, then one card for each open service with its wait and people waiting; services only, never counters or desks; the one for enquiries reads I'm Not Sure |
+| More cards than fit | A location with six services, or more whose names do not sort into kinds | Three or four large cards to a page; a swipe or the round arrows turn them, dots show the page; I'm Not Sure is on the first page; Back from a question returns to the page it was on |
+| What Do You Need Today? | A location with more than six services that sort into kinds | Pay Something, File Or Collect Papers, Speak To A Registry (court) or their everyday names, each naming its services; one opens Touch What You Need with only those |
+| Nothing open | Close every service at the location | "No Lines Are Open Right Now" in a small card in the middle, who can help, and the blue card still there; a failed read says "We Can't Show The Lines Right Now" with Try Again |
+| Join a line | A service → a name → How Should We Call You? | "You're In The Line" with the number, people ahead, wait and line; the same ticket is in the admin Live Line. Text Me asks for a Jamaican cell number; a location with texts off never offers it |
+| Court check-in | A court's kiosk → I Have A Court Date → case number → last name | "Go To Court No. 3" with matters ahead and the number, or the number when several courtrooms share a line; a number not on today's list is refused in words, and Back keeps what was typed |
+| Appointment check-in | I Have An Appointment → the code | Number, wait and the appointment's time; a late arrival is told they joined the line in the usual order |
+| Hospital questions | A hospital's kiosk → a department | Its yes or no questions, then name, date of birth and reason (both can be skipped); an urgent answer ends on "Go To The Triage Desk Now" |
+| Still There? | Leave a half-finished check-in untouched | The blue block at 60 s with a countdown; Keep Going keeps the details; at 80 s, or I'm Finished, it rests with nothing kept |
+| Ticket clears | Leave the ticket on the screen | Back to Tap To Begin at 25 s |
+| Back Soon | Turn off the network | Within a minute "No Connection, Back Soon" and who to see; it returns by itself, with a half-typed answer still there |
+| Kiosk sizes | iPad (simulator), 1080×1920 stand, a wide window | The same upright drawing on each, no word cut or ended with "…"; in a wide window it stands in the middle |
 
 ## Lyne Station (`apps/station`, a Windows PC as a kiosk or lobby TV)
 
@@ -58,7 +61,7 @@ When you add a feature, add its row. When a fix touches a row, re-walk it.
 |---|---|---|
 | Pairing code | Install from the thumb drive, or start an unpaired device | Navy screen: "Pair This Device", a code such as `QRD-CTK` in very large letters, the two steps naming Settings → Kiosks And Screens, "This code changes in 15 minutes"; a new code appears by itself when it expires |
 | Pair as a kiosk | Manager → Settings → Kiosks And Screens → the code, Kiosk, a name → Pair Device | Within about 3 s the device opens the kiosk for that location (its organisation, location and lines), with nobody signed in on it; the row reads Paired with the platform and who paired it |
-| Check in on it | The paired kiosk → Touch Anywhere To Begin → Join A Line → a service → a name → Get My Ticket | A ticket such as ENQ-001 with place and wait; in the database a `kiosk` ticket at that location |
+| Check in on it | The paired kiosk → Tap To Begin → a service → a name → I'll Watch The Screens | A ticket such as ENQ-001 with place and wait; in the database a `kiosk` ticket at that location |
 | Pair as a lobby screen | Kiosks And Screens → the code, Lobby Screen, which screen → Pair Device | The device shows that screen's Now Calling page (organisation, location, clock, Next In Line, Live) with no pointer; a call is spoken with nobody touching it |
 | Unpair | Kiosks And Screens → Unpair → Yes, Unpair It | Within a minute the device drops its key and shows a new code; the row is gone |
 | Lost network | Unplug the network (or stop the API) | After about a minute: "Reconnecting", the device's name above it and a countdown; within 30 s of the network returning it is back on the kiosk or screen by itself |

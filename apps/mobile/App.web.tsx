@@ -23,13 +23,12 @@ import {
 import { Cormorant_600SemiBold_Italic } from '@expo-google-fonts/cormorant';
 import { createQueryClient } from './src/lib/queryClient';
 import { ThemeProvider } from './src/lib/ThemeProvider';
-import OfflineBanner from './src/components/OfflineBanner';
-import OfflineState from './src/components/OfflineState';
 import { startNetworkWatch } from './src/lib/network';
 import { colors, font } from './src/lib/theme';
 import { useAuth } from './src/hooks/useAuth';
 import { station } from './src/lib/station';
 import KioskScreen from './src/screens/kiosk/KioskScreen';
+import { KioskUnreachable } from './src/screens/kiosk/Blocks';
 
 startNetworkWatch();
 const queryClient = createQueryClient();
@@ -45,6 +44,7 @@ function Notice({ title, body }: { title: string; body: string }) {
 
 function StationKiosk() {
   const { kiosk, loading, unreachable, retrySession } = useAuth();
+  if (unreachable && !kiosk) return <KioskUnreachable onRetry={retrySession} />;
   if (loading) {
     return (
       <View style={{ flex: 1, backgroundColor: colors.bg, alignItems: 'center', justifyContent: 'center' }}>
@@ -52,7 +52,6 @@ function StationKiosk() {
       </View>
     );
   }
-  if (unreachable) return <OfflineState onRetry={() => { void retrySession(); }} />;
   if (!kiosk) return <Notice title="This device is not a kiosk" body="A manager can pair it as a kiosk in Lyne Admin, under Settings, Kiosks & Screens." />;
   return <KioskScreen />;
 }
@@ -72,12 +71,9 @@ export default function App() {
       <ThemeProvider>
         <QueryClientProvider client={queryClient}>
           <View style={{ flex: 1 }}>
-            <OfflineBanner />
-            <View style={{ flex: 1 }}>
-              {station
-                ? <StationKiosk />
-                : <Notice title="Lyne Kiosk" body="This page runs on a kiosk set up with Lyne Station. To set one up, install Lyne Station on the kiosk's computer and pair it in Lyne Admin." />}
-            </View>
+            {station
+              ? <StationKiosk />
+              : <Notice title="Lyne Kiosk" body="This page runs on a kiosk set up with Lyne Station. To set one up, install Lyne Station on the kiosk's computer and pair it in Lyne Admin." />}
           </View>
         </QueryClientProvider>
       </ThemeProvider>
