@@ -31,7 +31,7 @@ const DATASETS = [
     file: 'organisation.csv', about: 'The organisation record and its settings',
     key: 'b.id', from: 'businesses b', where: 'b.id = ?',
     columns: ['b.id AS organisation_id', 'b.name', 'b.short_name', 'b.sector', 'b.description', 'b.website_url', 'b.phone', 'b.email',
-      'b.predictions_enabled', 'b.public_insights', 'b.default_opening_time', 'b.default_closing_time', 'b.is_active', 'b.created_at'],
+      'b.predictions_enabled', 'b.public_insights', 'b.audit_years AS keep_audit_record_years', 'b.default_opening_time', 'b.default_closing_time', 'b.is_active', 'b.created_at'],
   },
   {
     file: 'branches.csv', about: 'Locations',
@@ -150,6 +150,46 @@ const DATASETS = [
     key: 'al.id', from: 'audit_logs al LEFT JOIN staff st ON st.id = al.actor_id', where: 'al.business_id = ?',
     columns: ['al.id AS audit_id', 'al.created_at', 'al.actor_type', 'st.full_name AS staff', 'al.action', 'al.resource_type', 'al.resource_id', 'al.ip_address'],
   },
+  {
+    file: 'erasing_pauses.csv', about: 'When erasing was paused, for which days, why and by whom',
+    key: 'p.id', from: 'erasure_pauses p LEFT JOIN branches br ON br.id = p.branch_id LEFT JOIN staff pb ON pb.id = p.placed_by LEFT JOIN staff lb ON lb.id = p.lifted_by', where: 'p.business_id = ?',
+    columns: ['p.id AS pause_id', "COALESCE(br.name, '(all locations)') AS branch", `${D('p.from_date')} AS from_date`, `${D('p.to_date')} AS to_date`, 'p.reason',
+      'pb.full_name AS placed_by', 'p.placed_at', 'lb.full_name AS lifted_by', 'p.lifted_at'],
+  },
+];
+
+/**
+ * What an auditor is given for a run of days: what staff did and when, with no
+ * customer in any column. `where` takes the business, the first day and the
+ * last; a court's results are there without the case number, which its own
+ * system holds.
+ */
+const AUDIT_DATASETS = [
+  {
+    file: 'actions.csv', about: 'Every change made in the admin application: who, what and when',
+    key: 'al.id',
+    from: `audit_logs al LEFT JOIN staff st ON st.id = al.actor_id AND al.actor_type = 'staff' LEFT JOIN roles r ON r.id = st.role_id
+           LEFT JOIN stations sn ON sn.id = al.actor_id AND al.actor_type = 'station' LEFT JOIN users u ON u.id = al.resource_id`,
+    where: "al.business_id = ? AND al.actor_type <> 'user' AND al.created_at >= ? AND al.created_at < ? + INTERVAL 1 DAY",
+    columns: ['al.id AS action_id', 'al.created_at', 'al.actor_type', 'st.full_name AS staff', 'sn.name AS device', 'r.name AS role', 'al.action', 'al.resource_type',
+      "IF(u.id IS NULL, al.resource_id, '(a member of the public)') AS resource_id"],
+  },
+  {
+    file: 'visits.csv', about: 'Every visit: where, when, how it ended and who on the staff served it. No member of the public is named',
+    key: 't.id',
+    from: `queue_tickets t FORCE INDEX (PRIMARY) JOIN queues q ON q.id = t.queue_id JOIN branches br ON br.id = q.branch_id JOIN services s ON s.id = q.service_id
+           LEFT JOIN staff sv ON sv.id = t.served_by_staff_id LEFT JOIN counters c ON c.id = t.served_at_counter_id`,
+    where: 'br.business_id = ? AND q.queue_date BETWEEN ? AND ?',
+    columns: ['t.id AS ticket_id', 't.ticket_number', 'br.name AS branch', 's.name AS service', `${D('q.queue_date')} AS visit_date`, 't.channel', 't.status',
+      't.joined_at', 't.called_at', 't.started_serving_at', 't.completed_at', 't.closed_reason', 'sv.full_name AS served_by', 'c.label AS counter'],
+  },
+  {
+    file: 'results.csv', about: 'Court results recorded: when, by whom, and whether the court\'s own system confirmed them. No case number',
+    key: 'o.id', from: 'hearing_outcomes o JOIN scheduled_sessions ss ON ss.id = o.session_id LEFT JOIN branches br ON br.id = ss.branch_id LEFT JOIN staff rec ON rec.id = o.recorded_by',
+    where: 'o.business_id = ? AND ss.session_date BETWEEN ? AND ?', sector: 'judiciary',
+    columns: ['o.id AS result_id', 'br.name AS court', 'ss.name AS courtroom', `${D('ss.session_date')} AS sitting_date`, 'o.outcome', 'o.reason', 'rec.full_name AS recorded_by',
+      'o.recorded_at', 'o.delivered_at AS confirmed_at', 'o.erased_at AS case_details_erased_at'],
+  },
 ];
 
 const headerOf = (column) => column.split(/\s+AS\s+/i).pop().split('.').pop().trim();
@@ -160,7 +200,7 @@ async function countDataset(db, dataset, businessId) {
 }
 
 /** One dataset as CSV, handed to write(text) a page at a time. Returns the row count. */
-async function streamDataset(db, dataset, businessId, write) {
+async function streamDataset(db, dataset, businessId, write, days = []) {
   const headers = dataset.columns.map(headerOf);
   const sql = `SELECT ${dataset.columns.join(', ')}, ${dataset.key} AS __k
                  FROM ${dataset.from}
@@ -172,7 +212,7 @@ async function streamDataset(db, dataset, businessId, write) {
   let rows = 0;
   let last = '';
   for (;;) {
-    const [page] = await db.query(sql, [businessId, last]);
+    const [page] = await db.query(sql, [businessId, ...days, last]);
     if (page.length) {
       const csv = toCsv(headers, page);
       write(csv.slice(csv.indexOf('\r\n') + 2));
@@ -227,4 +267,31 @@ async function writeExport(businessId, { organisationName, requestedBy, at = new
   return manifest;
 }
 
-module.exports = { DATASETS, exportSummary, writeExport, streamDataset, headerOf, PAGE };
+/** The auditor's copy for some days, into `zip`. Same shape of answer as writeExport. */
+async function writeAuditCopy(business, { from, to, requestedBy, at = new Date() }, zip, db = pool) {
+  const manifest = [];
+  for (const dataset of AUDIT_DATASETS.filter((d) => !d.sector || d.sector === business.sector)) {
+    zip.begin(dataset.file);
+    const rows = await streamDataset(db, dataset, business.id, (text) => zip.write(text), [from, to]);
+    zip.end();
+    manifest.push({ file: dataset.file, about: dataset.about, rows });
+  }
+  zip.add('README.txt', [
+    `Lyne audit record: ${business.name}`,
+    `${from} to ${to}`,
+    `Made ${at.toISOString()}${requestedBy ? ` by ${requestedBy}` : ''}.`,
+    '',
+    'What staff did and when. No member of the public is named in any of these files.',
+    `The organisation keeps this record for ${business.audit_years} years. Anything older has been erased.`,
+    'Each file is a spreadsheet (CSV, UTF-8). Times are in UTC (ISO 8601); dates are calendar dates at the location.',
+    '',
+    'Files:',
+    ...manifest.map((m) => `  ${m.file.padEnd(14)} ${String(m.rows).padStart(8)} rows   ${m.about}`),
+    '',
+    'This download is recorded in the activity log.',
+    '',
+  ].join('\r\n'));
+  return manifest;
+}
+
+module.exports = { DATASETS, AUDIT_DATASETS, exportSummary, writeExport, writeAuditCopy, streamDataset, headerOf, PAGE };

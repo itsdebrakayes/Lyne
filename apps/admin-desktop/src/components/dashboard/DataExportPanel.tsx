@@ -9,9 +9,9 @@
 import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Download, FileSpreadsheet, ShieldCheck } from 'lucide-react';
-import api, { downloadFile } from '@/lib/apiClient';
+import api from '@/lib/apiClient';
+import { saveDownload } from '@/lib/saveDownload';
 import { Card, Note } from '@/design/ui';
-import { revokeSoon } from '../../lib/timing';
 
 type Summary = {
   files: Array<{ file: string; about: string; rows: number }>;
@@ -35,14 +35,7 @@ export function DataExportPanel({ span = 12 }: { span?: number }) {
   const download = async () => {
     setBusy(true); setError(null); setDone(null);
     try {
-      const { blob, filename } = await downloadFile('POST', '/export/organisation');
-      const name = filename || `lyne-export-${new Date().toISOString().slice(0, 10)}.zip`;
-      const url = URL.createObjectURL(blob);
-      const link = document.createElement('a');
-      link.href = url; link.download = name;
-      document.body.appendChild(link); link.click(); link.remove();
-      revokeSoon(url);
-      setDone(name);
+      setDone(await saveDownload('/export/organisation', `lyne-export-${new Date().toISOString().slice(0, 10)}.zip`));
       qc.invalidateQueries({ queryKey: ['organisation-export'] });
     } catch (err) {
       setError(err instanceof Error ? err.message : 'The export could not be made.');

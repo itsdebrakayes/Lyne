@@ -14,6 +14,8 @@ import { Press } from '../../components/Press';
 import { homeLocationLabel, usePreferences } from '../../lib/preferences';
 import { useDevicePlace, distanceKm } from '../../lib/deviceLocation';
 import { useNearby } from '../../lib/nearby';
+import { countPlaces, placeWords } from '../../lib/placeWords';
+import { searchTitles, titlesFor } from '../../lib/placeKinds';
 import { UrgentNotice } from '../../components/TriageQuestions';
 import { useContentColumn, useWide } from '../../lib/stage';
 import Icon, { IconName } from '../../components/Icon';
@@ -21,6 +23,7 @@ import Appear from '../../components/Appear';
 import HomeHero from '../../components/HomeHero';
 import { BranchCard, ProofRow, Rail, RailHead, TileGrid, type BadgeKind } from '../../components/HomeSections';
 import ScreenScroll from '../../components/ScreenScroll';
+import ChangingText from '../../components/ChangingText';
 
 /**
  * Marketplace — v5.
@@ -501,9 +504,11 @@ export default function HomeScreen() {
 
         {/* search */}
         <TouchableOpacity activeOpacity={0.85} onPress={() => navigation.navigate('Search')}
+          accessibilityRole="button" accessibilityLabel="Search by name, town or service"
           style={{ height: wide ? 70 : 54, borderRadius: wide ? 21 : 17, backgroundColor: colors.surface, flexDirection: 'row', alignItems: 'center', gap: wide ? 14 : 11, paddingLeft: wide ? 21 : 16, paddingRight: wide ? 9 : 7, marginTop: wide ? 24 : 18, ...shadow.card }}>
           <Icon name="search" size={wide ? 24 : 19} color={colors.muted} />
-          <Text style={{ flex: 1, fontFamily: font.semibold, fontSize: wide ? 18 : 14, color: colors.muted }}>Search agencies &amp; branches</Text>
+          <ChangingText prefix="Search " phrases={searchTitles()} still="places & services" containerStyle={{ flex: 1 }}
+            style={{ fontFamily: font.semibold, fontSize: wide ? 18 : 14, color: colors.muted }} />
           <View style={{ width: wide ? 52 : 40, height: wide ? 52 : 40, borderRadius: wide ? 16 : 13, backgroundColor: colors.accent, alignItems: 'center', justifyContent: 'center' }}>
             <Icon name="sliders" size={wide ? 24 : 19} color={colors.accentInk} />
           </View>
@@ -553,7 +558,7 @@ export default function HomeScreen() {
             live figures below, never assigned for decoration. */}
         <View style={{ marginTop: 26 }}>
           <RailHead
-            title={savedIds.size ? 'Your agencies' : 'Recommended for you'}
+            title={savedIds.size ? titlesFor([...savedIds].map(id => sectorOf.get(id)), k => `your ${k.many}`) : 'Recommended for you'}
             actionLabel="View all"
             onAction={() => navigation.navigate('Search')}
           />
@@ -651,7 +656,7 @@ export default function HomeScreen() {
         {agencyRows.length > 0 && (
           <View style={{ marginTop: 30 }}>
             <RailHead
-              title={reach === 'near' ? 'Agencies near you' : reach === 'country' ? `Nothing within ${Math.round(reachKm * 0.621371)} miles yet` : 'Nothing in your country yet'}
+              title={reach === 'near' ? titlesFor(agencyRows.map(r => sectorOf.get(r.best.business_id)), k => `${k.many} near you`) : reach === 'country' ? `Nothing within ${Math.round(reachKm * 0.621371)} miles yet` : 'Nothing in your country yet'}
               actionLabel="See all"
               onAction={() => navigation.navigate('Search')}
             />
@@ -665,7 +670,7 @@ export default function HomeScreen() {
                       activeOpacity={0.85}
                       onPress={() => openBranch(best)}
                       accessibilityRole="button"
-                      accessibilityLabel={`${best.business_name}, ${count} ${count === 1 ? 'branch' : 'branches'}, ${isOpen ? 'open' : 'closed'}`}
+                      accessibilityLabel={`${best.business_name}, ${countPlaces(placeWords(sectorOf.get(best.business_id)), count)}, ${isOpen ? 'open' : 'closed'}`}
                       style={{ flexDirection: 'row', alignItems: 'center', gap: 13, backgroundColor: colors.surface, borderRadius: 20, padding: 14, ...shadow.card }}
                     >
                       <View style={{ width: 46, height: 46, borderRadius: 15, backgroundColor: colors.surfaceAlt, alignItems: 'center', justifyContent: 'center' }}>
@@ -679,7 +684,7 @@ export default function HomeScreen() {
                         </Text>
                         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 3 }}>
                           <Text style={{ fontFamily: font.medium, fontSize: 12.5, color: colors.muted }}>
-                            {count} {count === 1 ? 'branch' : 'branches'}
+                            {countPlaces(placeWords(sectorOf.get(best.business_id)), count)}
                           </Text>
                           <View style={{ width: 5, height: 5, borderRadius: 3, backgroundColor: isOpen ? colors.light : colors.muted }} />
                           <Text style={{ fontFamily: font.bold, fontSize: 12.5, color: isOpen ? colors.light : colors.muted }}>

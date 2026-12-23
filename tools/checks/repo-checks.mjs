@@ -217,7 +217,7 @@ for (const f of tracked.filter((p) => /^apps\/backend\/src\/routes\/[\w-]+\.js$/
     const m = /^router\.(post|put|patch|delete)\(\s*'([^']+)'/.exec(route);
     const allowed = m && /require(?:Staff)?Role\(([^)]*)\)/.exec(route);
     if (!allowed || !/'(manager|executive|platform_admin)'/.test(allowed[1]) || /'(line_staff|kiosk_clerk)'/.test(allowed[1])) continue;
-    if (!/auditLog\(|\baudit_logs\b|\bawait audit\(/.test(route)) {
+    if (!/auditLog\(|\bwriteAudit\(|\baudit_logs\b|\bawait audit\(/.test(route)) {
       fail('changes-are-logged', `${f}: ${m[1].toUpperCase()} ${m[2]}`,
         "Add auditLog('what_happened', 'thing') after requireStaffRole. The Activity Log promises an executive every change made in Admin.");
     }

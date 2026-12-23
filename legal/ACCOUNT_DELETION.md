@@ -2,7 +2,7 @@
 
 **Lyne**
 
-**Last updated:** 4 September 2026
+**Last updated:** 22 December 2026
 
 ---
 
@@ -42,11 +42,11 @@ Anything still active is closed as part of the same process: if you are holding 
 
 ## What we keep, and why
 
-Two narrow categories survive deletion, and neither of them identifies you.
+**The visit, without you.** Branches need to know how long a line took, how many people were served, and which member of staff served them. We remove everything that ties the visit to you. What remains is a time, a service and a result. It is not used to build any profile.
 
-**Anonymous queue statistics.** Branches rely on aggregate figures — how long a line took, how many people were served in an hour — to staff their counters. Once your visit is stripped of everything that ties it to you, what remains is a number in an average. It cannot be traced back to you and is not used to build any profile.
+**A visit that is part of a complaint, an investigation or a court case.** An organisation can pause erasing for the days it concerns. If one of your visits is covered, your name and what you gave for that visit stay with it until the pause ends, and are erased then. We tell you which organisation when you delete your account.
 
-**Records the law requires us to keep.** Where a law or a lawful request requires a specific record to be kept, we keep the minimum it requires, for only as long as it requires, and we do not use it for anything else. Lyne sells nothing in the app, so there are no payment records about you.
+**Records the law requires us to keep.** We keep a note that the account was deleted, with a reference number and no name. Where a law or a lawful request requires a specific record to be kept, we keep the minimum it requires, for only as long as it requires, and we do not use it for anything else. Lyne sells nothing in the app, so there are no payment records about you.
 
 ## Changing your mind
 

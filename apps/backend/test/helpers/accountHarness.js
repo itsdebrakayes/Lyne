@@ -13,6 +13,7 @@
 const express = require('express');
 const Module = require('module');
 const { stubSupabase } = require('./fakeSupabase');
+const { open } = require('../../src/lib/fieldCrypto');
 
 const squash = (sql) => sql.replace(/\s+/g, ' ').trim();
 
@@ -34,6 +35,7 @@ function freshDb() {
     ocr_results: [],
     intake_forms: [],
     session_registrations: [],
+    noPauseTable: false,
   };
 }
 
@@ -157,8 +159,18 @@ function fakeQuery(sql, params = []) {
     db.intake_forms = db.intake_forms.filter((row) => row.user_id !== params[0]);
     return [{ affectedRows: 1 }];
   }
+  // The visits a pause covers (lib/recordKeeping.js). The SQL that decides is tested on MySQL.
+  if (q.startsWith('SELECT t.id, b.name FROM queue_tickets t') && q.includes('erasure_pauses')) {
+    if (db.noPauseTable) throw Object.assign(new Error('no such table'), { code: 'ER_NO_SUCH_TABLE' });
+    return [db.tickets.filter((t) => t.user_id === params[0] && t.pausedBy).map((t) => ({ id: t.id, name: t.pausedBy }))];
+  }
+  if (q.startsWith('UPDATE queue_tickets SET guest_name = COALESCE(guest_name, ?)')) {
+    for (const t of db.tickets) if (params[2].includes(t.id)) Object.assign(t, { guest_name: t.guest_name || open(params[0]), forget_asked_at: new Date() });
+    return [{ affectedRows: 1 }];
+  }
   if (q.startsWith('UPDATE queue_tickets SET guest_name = NULL')) {
-    for (const t of db.tickets) if (t.user_id === params[0]) Object.assign(t, { guest_name: null, guest_phone: null, guest_access_token: null });
+    const kept = params[1] || [];
+    for (const t of db.tickets) if (t.user_id === params[0] && !kept.includes(t.id)) Object.assign(t, { guest_name: null, guest_phone: null, guest_access_token: null });
     return [{ affectedRows: 1 }];
   }
   if (q.startsWith('UPDATE session_registrations SET guest_name = NULL')) {

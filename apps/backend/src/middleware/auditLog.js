@@ -18,6 +18,23 @@ const { randomUUID: uuidv4 } = require('crypto');
 const pool = require('../db/pool');
 
 /**
+ * Writes one entry now, for a route that must not go on without it (a full copy
+ * of the records leaving) or whose action says more than its name (which number
+ * of years was chosen). Everything else uses the middleware below.
+ */
+async function writeAudit(req, action, resourceType, resourceId, { anonymous = false, db = pool } = {}) {
+  const actorType = req.station ? 'station' : req.dbStaff ? 'staff' : (req.dbUser ? 'user' : 'anonymous');
+  const businessId = req.dbStaff?.business_id || req.body?.business_id || req.query?.business_id || null;
+  await db.query(
+    `INSERT INTO audit_logs
+       (id, actor_id, actor_type, business_id, action, resource_type, resource_id, ip_address, user_agent)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    [uuidv4(), anonymous ? null : (req.station?.id || req.dbStaff?.id || req.dbUser?.id || null), actorType, businessId, action, resourceType,
+      ...(anonymous ? [null, null, null] : [resourceId, req.ip || req.connection?.remoteAddress || null, req.headers['user-agent'] || null])]
+  );
+}
+
+/**
  * Create an audit log middleware for a specific action.
  *
  * @param {string} action - The action being performed (e.g., 'read_customer', 'update_staff')
@@ -34,19 +51,8 @@ function auditLog(action, resourceType, getResourceId, { anonymous = false } = {
        shown as made. 'close' also fires when the person's connection drops first. */
     res.once('close', async () => {
       try {
-        const actorId   = anonymous ? null : (req.station?.id || req.dbStaff?.id || req.dbUser?.id || null);
-        const actorType = req.station ? 'station' : req.dbStaff ? 'staff' : (req.dbUser ? 'user' : 'anonymous');
-        const businessId = req.dbStaff?.business_id || req.body?.business_id || req.query?.business_id || null;
-        const resourceId = anonymous ? null : (getResourceId ? getResourceId(req) : (req.params.id || null));
-        const ipAddress  = anonymous ? null : (req.ip || req.connection?.remoteAddress || null);
-        const userAgent  = anonymous ? null : (req.headers['user-agent'] || null);
-
-        await pool.query(
-          `INSERT INTO audit_logs
-             (id, actor_id, actor_type, business_id, action, resource_type, resource_id, ip_address, user_agent)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-          [uuidv4(), actorId, actorType, businessId, res.statusCode >= 400 ? `${action}_refused` : action, resourceType, resourceId, ipAddress, userAgent]
-        );
+        const resourceId = getResourceId ? getResourceId(req) : (req.params.id || null);
+        await writeAudit(req, res.statusCode >= 400 ? `${action}_refused` : action, resourceType, resourceId, { anonymous });
       } catch (err) {
         // Never let audit logging break the main request
         console.error('[AuditLog] Failed to write audit log:', err.message);
@@ -56,4 +62,4 @@ function auditLog(action, resourceType, getResourceId, { anonymous = false } = {
   };
 }
 
-module.exports = { auditLog };
+module.exports = { auditLog, writeAudit };

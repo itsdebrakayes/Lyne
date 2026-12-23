@@ -25,6 +25,8 @@ const { createRevocation } = require('../middleware/sessionLimiter');
 const { isPlatformAdmin } = require('../middleware/tenantAccess');
 const { auditLog } = require('../middleware/auditLog');
 const { withTransaction } = require('../db/tx');
+const { forget } = require('../lib/forgetPerson');
+const { pausedVisits, keepWithoutAccount } = require('../lib/recordKeeping');
 const { withPremiumState, trialEndsAt, TRIAL_DAYS, requirePayments } = require('../lib/premium');
 const { profileSyncLimiter, authLimiter } = require('../middleware/rateLimiter');
 const { z } = require('zod');
@@ -480,6 +482,10 @@ router.post('/logout', requireAuth, async (req, res) => {
 //                          with nothing left tying it to a human.
 //   • ticket_ratings      — the free-text comment is removed; the score stays.
 //   • session_registrations — guest contact details scrubbed.
+//   • any of those three an organisation has paused erasing for (migration 068)
+//                          is left as it was, with the person's name, and is
+//                          cleared the night after the pause ends. The answer
+//                          names the organisation, so the person knows.
 //   • sms_log (no FK)      — the user_id link is removed; only a hash of the
 //                          number remains, for the per-number throttle.
 //   • audit_logs          — the person's ID, IP address and device are removed;
@@ -510,6 +516,7 @@ router.delete('/account', requireAuth, auditLog('delete_account', 'user', null, 
      no later message may say nothing changed. That sentence is what made the
      original bug a lie rather than just a 500. */
   let dataDeleted = false;
+  let held = null;
 
   try {
     // Refuse while the customer is still standing in a line — deleting now
@@ -533,32 +540,15 @@ router.delete('/account', requireAuth, auditLog('delete_account', 'user', null, 
          were lost in a later port, which left scanned ID numbers and intake
          answers behind, orphaned but intact, after "your data is gone". */
       await conn.query('DELETE FROM intake_forms WHERE user_id = ?', [userId]);
-      await conn.query(
-        "UPDATE queue_tickets SET guest_name = NULL, guest_phone = NULL, guest_access_token = NULL, triage_answers = NULL, visit_reason = NULL, guest_dob = NULL, readiness_note = NULL, triage_flag = 'none', notify_consent_at = NULL WHERE user_id = ?",
-        [userId]
-      );
-      await conn.query(
-        'UPDATE session_registrations SET guest_name = NULL, guest_phone = NULL, guest_email = NULL WHERE user_id = ?',
-        [userId]
-      );
-      // A rating's free-text comment is the customer's own words; the score stays.
-      await conn.query('UPDATE ticket_ratings SET comment = NULL WHERE user_id = ?', [userId]);
-      /* Text-message columns and sms_log arrive with migration 048, which may
-         not be applied on every database yet. Only "that table/column does not
-         exist" is tolerated here; any other error still aborts the deletion. */
-      for (const sql of [
-        'UPDATE queue_tickets SET sms_stop_code = NULL WHERE user_id = ?',
-        'UPDATE session_registrations SET sms_consent_at = NULL WHERE user_id = ?',
-        'UPDATE session_registrations SET sms_stop_code = NULL WHERE user_id = ?',
-        // sms_log keeps only a hash of the number for throttling; drop the link to the person.
-        'UPDATE sms_log SET user_id = NULL WHERE user_id = ?',
-      ]) {
-        try {
-          await conn.query(sql, [userId]);
-        } catch (e) {
-          if (e.code !== 'ER_NO_SUCH_TABLE' && e.code !== 'ER_BAD_FIELD_ERROR') throw e;
-        }
+      // Everything in a visit that is the person's (lib/forgetPerson.js); the visit itself stays, as a count.
+      // A visit an organisation has paused erasing for keeps them until the pause ends (lib/recordKeeping.js).
+      held = await pausedVisits(conn, userId);
+      for (const [table, ids] of Object.entries(held.ids)) {
+        await forget(conn, table, ids.length ? 'user_id = ? AND id NOT IN (?)' : 'user_id = ?', ids.length ? [userId, ids] : [userId]);
       }
+      await keepWithoutAccount(conn, held.ids, req.dbUser.full_name);
+      // sms_log keeps only a hash of the number for throttling; drop the link to the person.
+      await conn.query('UPDATE sms_log SET user_id = NULL WHERE user_id = ?', [userId]);
       /* Earlier audit entries keep what happened and when, but not who: the
          person's ID, IP address and device go. The deletion's own entry is
          written without them (auditLog anonymous), so it proves a deletion
@@ -613,7 +603,10 @@ router.delete('/account', requireAuth, auditLog('delete_account', 'user', null, 
     }
 
     res.json({
-      message: 'Your account and personal data have been deleted.',
+      message: held.organisations.length
+        ? `Your account has been deleted. What you gave for a visit to ${held.organisations.join(' and ')} is kept for now, because of a complaint, an investigation or a court case, and is erased as soon as that ends.`
+        : 'Your account and personal data have been deleted.',
+      kept_for_now: held.organisations,
       deleted: [
         'Profile and contact details',
         'Saved businesses and recent searches',

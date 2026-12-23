@@ -118,11 +118,13 @@ export default function ProfileScreen() {
     try {
       setDeleting(true);
       setDeleteError('');
-      await api.delete('/auth/account');
+      const done = await api.delete<{ message: string; kept_for_now?: string[] }>('/auth/account');
       setDeleteOpen(false);
       // Sign out locally so the app cannot keep acting as an account that no
       // longer exists on the server.
       await signOut();
+      // An organisation with an open complaint or case keeps the visit it is about; the person must hear that here.
+      if (done?.kept_for_now?.length) Alert.alert('Your account has been deleted', done.message);
     } catch (caught: unknown) {
       /* The server reports data_deleted when the account is already gone and
          only a clean-up step after it failed. Leaving the person signed in to

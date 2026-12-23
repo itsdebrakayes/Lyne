@@ -26,11 +26,15 @@ export type HistoryRow = {
   reference: string | null; reference_key: string | null; title: string | null; restricted: boolean; hearing_type: string | null;
   outcome: 'disposed' | 'continued' | 'adjourned'; outcome_label: string; reason: string | null; reason_label: string | null; next_date: string | null;
   waited_minutes: number | null; called_at: string | null; recorded_at: string; earlier: number; earlier_adjourned: number;
-  record: 'waiting' | 'filed' | 'erased';
+  /** 'expired': erased at the limit without the court's system ever confirming it. */
+  record: 'waiting' | 'filed' | 'erased' | 'expired';
 };
 type RecordFeed = {
   waiting: number; oldest_waiting_at: string | null; last_delivered_at: string | null;
   connected: boolean; connector_last_seen_at: string | null; keep_days: number;
+  unconfirmed_days: number; erasing_soon: number; erased_on: string | null;
+  /** Whoever runs the court may take a copy of what is waiting. */
+  can_download: boolean;
 };
 type WatchList = {
   id: string; name: string; purpose: string | null; tags: string[]; branch_id: string | null;
@@ -57,13 +61,54 @@ export function useHistory(businessId: string, branchId: string | null | undefin
   });
 }
 
+export function useRecordFeed(businessId?: string | null, branchId?: string | null) {
+  return useQuery({
+    queryKey: ['court-record-feed', businessId, branchId],
+    queryFn: () => api.get<RecordFeed>(`/list-feed/records/status?business_id=${businessId}${branchId ? `&branch_id=${branchId}` : ''}`),
+    enabled: Boolean(businessId),
+    refetchInterval: 60_000,
+  });
+}
+
+/** What the connector would have handed over (routes/courtRecord.js). */
+type WaitingRecord = {
+  court: string | null; courtroom: string | null; sitting_date: string; case_number: string | null; hearing_type: string | null;
+  outcome_label: string; reason_label: string | null; next_date: string | null; next_time: string | null;
+  judge: string | null; clerk: string | null; recorded_at: string; note: string | null;
+};
+
+/** Outcomes the court's system never confirmed, in their last week here, with a copy to enter by hand. Null the rest of the time. */
+export function ErasingSoonNote({ f, businessId, branchId }: { f?: RecordFeed; businessId?: string | null; branchId?: string | null }) {
+  const copy = useMutation({
+    mutationFn: () => api.get<{ records: WaitingRecord[] }>(`/list-feed/records/waiting?business_id=${businessId}${branchId ? `&branch_id=${branchId}` : ''}`),
+    onSuccess: ({ records }) => downloadCsv(`outcomes-not-in-the-court-system-${todayISO()}.csv`, [
+      ['Court', 'Courtroom', 'Date', 'Case Number', 'Hearing', 'Outcome', 'Reason', 'Next Date', 'Next Time', 'Judge', 'Clerk', 'Recorded', 'Note'],
+      ...records.map((r) => [r.court, r.courtroom, r.sitting_date, r.case_number, r.hearing_type, r.outcome_label, r.reason_label,
+        r.next_date, r.next_time, r.judge, r.clerk, timeOf(r.recorded_at), r.note]),
+    ]),
+  });
+  if (!f?.erasing_soon || !f.erased_on) return null;
+  const n = f.waiting;
+  const day = new Date(`${f.erased_on}T12:00:00`).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' });
+  const when = f.erased_on <= todayISO() ? 'The first go tonight' : `The first ${f.erasing_soon === 1 ? 'goes' : 'go'} on ${day}`;
+  return (
+    <Note icon={AlertTriangle} tone="bad"
+      title={`${n} ${n === 1 ? 'Outcome Has' : 'Outcomes Have'} Not Reached The Court’s System`}
+      body={copy.isError ? errorText(copy.error)
+        : `Lyne erases case details ${f.unconfirmed_days} days after they are recorded. ${when}. Check the connector on the registry computer${f.can_download ? ', or download them and enter them by hand' : ', or tell the Court Administrator'}.`}
+      action={f.can_download ? (
+        <button type="button" className="qx-btn" disabled={copy.isPending} onClick={() => copy.mutate()}><Download />Download {n === 1 ? 'It' : 'Them'}</button>
+      ) : undefined} />
+  );
+}
+
 /* The promise, said where the clerk can see it is being kept. */
 function RecordFeedNote({ f }: { f?: RecordFeed }) {
   if (!f) return null;
   const keep = f.keep_days === 0
     ? 'the night that system confirms it has them'
     : `${f.keep_days} ${f.keep_days === 1 ? 'day' : 'days'} after the hearing, once that system has confirmed it has them`;
-  const body = `Lyne passes every outcome to the court’s own case system, which stays the record. Lyne erases the case details ${keep}, never before.`;
+  const body = `Lyne passes every outcome to the court’s own case system, which stays the record. Lyne erases the case details ${keep}. If it never confirms, they are erased ${f.unconfirmed_days} days after they were recorded.`;
   if (!f.connected) {
     return <Note icon={Link2} title="Not Yet Connected To The Court’s Case System" body={`${body} Until the connection is made, outcomes wait here${f.waiting ? ` (${f.waiting} now)` : ''}.`} />;
   }
@@ -75,11 +120,12 @@ function RecordFeedNote({ f }: { f?: RecordFeed }) {
   );
 }
 
-function MatterName({ reference, title, restricted, erased }: { reference: string | null; title: string | null; restricted: boolean; erased?: boolean }) {
+function MatterName({ reference, title, restricted, record }: { reference: string | null; title: string | null; restricted: boolean; record?: HistoryRow['record'] }) {
   return (
     <b>
       <span className="mt-ref">{reference || '—'}</span>
-      {erased ? <span className="mt-locked"><Lock />With the court’s system only</span>
+      {record === 'erased' ? <span className="mt-locked"><Lock />With the court’s system only</span>
+        : record === 'expired' ? <span className="mt-locked"><Lock />Erased, never confirmed</span>
         : restricted ? <span className="mt-locked"><Lock />Restricted</span>
           : title || 'Title Not On The List'}
     </b>
@@ -112,12 +158,7 @@ function History({ businessId, branchId, serviceId, canWatch, onWatch }: {
   const [picked, setPicked] = useState<string[]>([]);
 
   const history = useHistory(businessId, branchId, serviceId, days);
-  const feed = useQuery({
-    queryKey: ['court-record-feed', businessId],
-    queryFn: () => api.get<RecordFeed>(`/list-feed/records/status?business_id=${businessId}`),
-    enabled: Boolean(businessId),
-    refetchInterval: 60_000,
-  });
+  const feed = useRecordFeed(businessId, branchId);
   const standard = useQuery({
     queryKey: ['hearing-standards'],
     queryFn: () => api.get<{ standards: { hearing_date_certainty: { minimum: number; target: number } } }>('/hearings/terms').then((r) => r.standards),
@@ -162,7 +203,7 @@ function History({ businessId, branchId, serviceId, canWatch, onWatch }: {
 
   const exportRows = (rows: HistoryRow[]) => downloadCsv(`matters-${todayISO()}.csv`, [
     ['Date', 'Courtroom', 'Case Number', 'Matter', 'Hearing', 'Judge', 'Clerk', 'Called', 'Ended', 'Waited (min)', 'Outcome', 'Reason', 'Next Date'],
-    ...rows.map((r) => [r.date, r.room, r.reference, r.restricted || r.record === 'erased' ? '' : r.title, r.hearing_type, r.judge, r.clerk,
+    ...rows.map((r) => [r.date, r.room, r.reference, r.restricted || r.record === 'erased' || r.record === 'expired' ? '' : r.title, r.hearing_type, r.judge, r.clerk,
       timeOf(r.called_at), timeOf(r.recorded_at), r.waited_minutes, r.outcome_label, r.reason_label ? titleCase(r.reason_label) : '', r.next_date]),
   ]);
 
@@ -182,7 +223,7 @@ function History({ businessId, branchId, serviceId, canWatch, onWatch }: {
           foot={topReason ? `Most often: ${titleCase(topReason[0])} (${topReason[1]})` : 'None in this period'} />
       </div>
 
-      <RecordFeedNote f={feed.data} />
+      {feed.data?.erasing_soon ? <ErasingSoonNote f={feed.data} businessId={businessId} branchId={branchId} /> : <RecordFeedNote f={feed.data} />}
       {history.isError ? <Note icon={AlertTriangle} tone="bad" title="The Matters Did Not Load" body={errorText(history.error)} /> : null}
       {(history.data?.length ?? 0) >= HISTORY_ROWS ? (
         <Note icon={AlertTriangle} tone="warn" title={`Showing The Latest ${HISTORY_ROWS.toLocaleString()} Matters`}
@@ -249,7 +290,7 @@ function History({ businessId, branchId, serviceId, canWatch, onWatch }: {
                       <div key={r.id} className={`qx-selrow mt-row${on ? ' on' : ''}`} style={{ gridTemplateColumns: GRID }}>
                         <span className="qx-box"><input type="checkbox" checked={on} onChange={() => toggle(r.id)} aria-label={`Select ${r.reference || 'matter'}`} /></span>
                         <div className="mt-cell">
-                          <MatterName reference={r.reference} title={r.title} restricted={r.restricted} erased={r.record === 'erased'} />
+                          <MatterName reference={r.reference} title={r.title} restricted={r.restricted} record={r.record} />
                           <small>{[r.hearing_type, serviceId ? null : r.room, r.judge].filter(Boolean).join(' · ')}</small>
                         </div>
                         <div className="mt-cell"><b>{timeOf(r.called_at) || '—'}</b><small>{r.clerk ? `by ${r.clerk}` : ''}</small></div>
@@ -475,7 +516,7 @@ function NewWatchList({ businessId, branchId, preset, onBack, onMade }: {
                       <div key={k} className="mt-planrow child">
                         <span className="mt-pickcell">
                           <span className="qx-box"><input type="checkbox" checked={chosenKeys.has(k)} onChange={() => setMany([k], !chosenKeys.has(k))} aria-label={c.reference || k} /></span>
-                          <MatterName reference={c.reference} title={c.title} restricted={c.restricted} erased={c.record === 'erased'} />
+                          <MatterName reference={c.reference} title={c.title} restricted={c.restricted} record={c.record} />
                         </span>
                         <span className="mt-link">{chosenKeys.has(k) ? 'Included' : '—'}</span>
                         <span className="mt-why">

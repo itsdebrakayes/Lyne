@@ -2,7 +2,7 @@
 
 **Lyne**
 
-**Last updated:** 21 August 2026
+**Last updated:** 22 December 2026
 
 **Effective:** on first release
 
@@ -160,11 +160,19 @@ We keep this under review. Organisational customers with a data-residency requir
 |---|---|
 | Account and profile | Until you delete your account |
 | Tickets and visit history | 24 months, then anonymised |
-| Session registrations and check-in records | For the organisation's stated period, then anonymised |
+| Bookings and check-in records | 24 months, then anonymised. Sooner where the organisation asks: a court's case numbers and lists go within days of the hearing, and never later than 30 days after the result is recorded |
+| Messages in your Alerts, Line Helper requests, and comments you leave with a rating | 24 months |
+| The record that a text or email was sent (a scrambled form of the number or address, not the message) | 12 months |
 | Anonymised queue statistics | Indefinitely — no longer personal data |
 | Billing records for organisations that subscribe to the administrator software | As required by tax and accounting law, typically 7 years |
 | Crash diagnostics | 90 days |
-| Security and audit logs | 12 months |
+| The log of what app users do, with the internet address and device | 12 months |
+| The log of what staff do in the administrator software | 7 years, unless the organisation chooses 3 to 15. After 12 months it no longer holds an internet address, a device or anything that points to a customer |
+| Which member of staff served a visit | As long as that organisation's log of staff actions |
+| Staff accounts, after the person leaves | Phone number, date of birth and address: 24 months. Name and work email: as long as the log of their actions |
+| The note that an account was deleted (a reference number, no name) | Kept, as proof that we did it |
+
+**When erasing is paused.** An organisation facing a complaint, an investigation or a court case can pause erasing for the days and the location it concerns. What we hold about those visits is then kept past the periods above, only for that purpose, and is erased as soon as the pause ends. Each pause records who made it, when and why.
 
 Where we act as a processor, the organisation's retention instruction governs and may be shorter.
 
@@ -195,7 +203,9 @@ Write to **[PRIVACY EMAIL]**. You do not need a particular form of words.
 
 Settings (the person icon at the bottom right) → **Delete account** → type DELETE. This permanently erases your profile, saved organisations, visit history and notifications, gives up any queue you are in, and erases any TRN or National ID saved on that phone.
 
-Organisations keep an anonymised record that a visit occurred, for their own service statistics. It contains nothing that identifies you and is no longer personal data.
+Organisations keep a record that a visit occurred, for their own service statistics and accounts. It contains nothing that identifies you. It can name the member of staff who served it (section 9).
+
+There is one exception. If an organisation has paused erasing for a visit of yours because of a complaint, an investigation or a court case, your name and what you gave for that visit stay with that visit until the pause ends, and are erased then. We tell you which organisation when you delete your account. Everything else goes at once.
 
 ## 11. How we protect it
 

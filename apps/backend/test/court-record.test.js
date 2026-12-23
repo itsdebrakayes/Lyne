@@ -120,13 +120,14 @@ test('the connector collects, hands over, and confirms only what the court took'
 
 // ── Letting go ──────────────────────────────────────────────
 
-test('case details are erased only after the court has them, and only for courts', () => {
+test('case details wait for the court to have them, 30 days at the longest, and only for courts', () => {
   const steps = buildSteps().filter((s) => /back with the court/.test(s.label));
   assert.equal(steps.length, 3);
   const [outcomes, list, registrations] = steps;
   assert.match(outcomes.run, /o\.delivered_at IS NOT NULL OR o\.outcome = 'stood_down'/);
   assert.match(outcomes.run, /SET o\.reference = NULL, o\.reference_key = NULL, o\.note = NULL/);
   assert.match(outcomes.run, /DATE\(o\.recorded_at\) <= CURDATE\(\) - INTERVAL COALESCE\(s\.keep_days, \?\) DAY/);
+  assert.match(outcomes.run, /OR DATE\(o\.recorded_at\) <= CURDATE\(\) - INTERVAL 30 DAY/, 'an outcome the court never confirms does not stay for ever');
   assert.deepEqual(outcomes.params, [6], 'a Friday hearing is erased early on the next Thursday');
   for (const s of [list, registrations]) {
     assert.match(s.run, /b\.sector = 'judiciary'/);

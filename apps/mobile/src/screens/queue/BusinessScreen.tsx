@@ -32,6 +32,7 @@ import {
 } from '../../lib/mobileData';
 import { colors, font, shadow, t, isBranchOpen, waitShort } from '../../lib/theme';
 import { useNavBarLift, useTopPad } from '../../lib/insets';
+import { countPlaces, placesLabel, placeWords } from '../../lib/placeWords';
 import { useRefresh } from '../../lib/useRefresh';
 import { useContentColumn, useContentColumnInner } from '../../lib/stage';
 import { ErrorCard } from '../../components/Feedback';
@@ -265,7 +266,7 @@ export default function BusinessScreen() {
             flexDirection: 'row', backgroundColor: colors.surface, borderRadius: 22,
             paddingVertical: 18, paddingHorizontal: 8, marginTop: -18, ...shadow.card,
           }}>
-            <Fact icon="business-outline" value={String(branches.length)} label={branches.length === 1 ? 'Branch' : 'Branches'} />
+            <Fact icon="business-outline" value={String(branches.length)} label={placesLabel(placeWords(business?.sector), branches.length)} />
             <Fact icon="layers-outline" value={String(services.length)} label={services.length === 1 ? 'Service' : 'Services'} />
             <Fact icon="sunny-outline" value={hours.openValue} label={hours.openLabel} />
             <Fact icon="moon-outline" value={hours.closeValue} label={hours.closeLabel} />
@@ -352,7 +353,7 @@ export default function BusinessScreen() {
           {branches.length > 0 && (
             <View style={{ marginTop: 26 }}>
               <Text style={{ fontFamily: font.extra, fontSize: 17, color: colors.ink, letterSpacing: -0.4 }}>
-                {branches.length} {branches.length === 1 ? 'branch' : 'branches'}
+                {countPlaces(placeWords(business?.sector), branches.length)}
               </Text>
 
               <View style={{ gap: 10, marginTop: 12 }}>

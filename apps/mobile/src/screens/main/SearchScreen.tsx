@@ -22,12 +22,15 @@ import api from '../../lib/apiClient';
 import { useDeviceCoords, distanceKm, formatDistance } from '../../lib/deviceLocation';
 import { useNearby } from '../../lib/nearby';
 import { BranchSummary } from '../../lib/mobileData';
+import { countLocations, useSectors } from '../../lib/placeWords';
+import { searchTitles, titlesFor } from '../../lib/placeKinds';
 import { useContentColumn } from '../../lib/stage';
 import { TabBar } from '../../components/TabBar';
 import { ErrorCard, SkeletonRows } from '../../components/Feedback';
 import Icon from '../../components/Icon';
 import ScreenScroll from '../../components/ScreenScroll';
 import Rail from '../../components/Rail';
+import ChangingText from '../../components/ChangingText';
 
 const RECENTS_KEY = 'lyne.recent-searches';
 /* Generic kinds of visit, never an agency's name: these show on a fresh install
@@ -214,6 +217,9 @@ export default function SearchScreen() {
     });
   }, [branches, nearbyList, term, bizFilter, openOnly, sort, distanceTo]);
 
+  const sectorOf = useSectors();
+  const resultSectors = results.map(b => sectorOf.get(b.business_id));
+
   /* The single closest branch, badged in the list whatever the sort. */
   const nearestId = useMemo(() => {
     let best: { id: string; d: number } | null = null;
@@ -262,15 +268,16 @@ export default function SearchScreen() {
               field ("A g e n c y ,  b r a n c h"). */}
           <View style={{ flex: 1, height: '100%', justifyContent: 'center' }}>
             {!search && (
-              <Text pointerEvents="none" numberOfLines={1} style={{ position: 'absolute', left: 0, right: 0, fontFamily: font.medium, fontSize: 15, color: colors.muted }}>
-                Agency, branch or service
-              </Text>
+              <View pointerEvents="none" style={{ position: 'absolute', left: 0, right: 0 }}>
+                <ChangingText prefix="Search " phrases={searchTitles()} still="places & services"
+                  style={{ fontFamily: font.medium, fontSize: 15, color: colors.muted }} />
+              </View>
             )}
             <TextInput
               value={search}
               onChangeText={setSearch}
               returnKeyType="search"
-              accessibilityLabel="Search agencies, branches or services"
+              accessibilityLabel="Search by name, town or service"
               onSubmitEditing={() => pushRecent(search).then(() => loadRecents().then(setRecents))}
               style={[{ height: '100%', fontFamily: font.medium, fontSize: 15, color: colors.ink }, inputReset]}
             />
@@ -330,9 +337,8 @@ export default function SearchScreen() {
         {/* results heading + sort */}
         {!isLoading && !error && results.length > 0 && (
           <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline', marginTop: 28 }}>
-            <Text style={{ fontFamily: font.semibold, fontSize: 17, color: colors.ink }}>
-              {filtersActive ? `${results.length} branch${results.length === 1 ? '' : 'es'} found` : 'Every agency on Lyne'}
-            </Text>
+            <ChangingText containerStyle={{ flex: 1 }} style={{ fontFamily: font.semibold, fontSize: 17, color: colors.ink }}
+              phrases={filtersActive ? [`${countLocations(resultSectors)} found`] : titlesFor(resultSectors, k => `every ${k.one} on Lyne`)} />
             <TouchableOpacity onPress={() => setSortBy(sortCycle[(sortCycle.indexOf(sort) + 1) % sortCycle.length])} accessibilityRole="button" accessibilityLabel={`Sorted by ${SORT_LABEL[sort]}. Tap to change.`}
               style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
               <Text style={{ fontFamily: font.semibold, fontSize: 14, color: colors.sub }}>{SORT_LABEL[sort]}</Text>

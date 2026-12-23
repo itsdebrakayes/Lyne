@@ -13,14 +13,14 @@ In order:
 
 | # | What | Who | Notes |
 |---|---|---|---|
-| 1 | Put `staging` on the server | Owner says yes; DKS runs it | Backup first, then migrations 053, 064, 065, 066, 067 as `doadmin` (037 stays unapplied), deploy, verify. Set `REVIEW_SIMULATOR=false` in the same deploy |
+| 1 | Put `staging` on the server | Owner says yes; DKS runs it | Backup first, then migrations 053, 064, 065, 066, 067, 068 as `doadmin` (037 stays unapplied), deploy, verify. Set `REVIEW_SIMULATOR=false` in the same deploy |
 | 2 | Resend key on the server | Owner | `RESEND_API_KEY`, `EMAIL_FROM` in `/srv/lyne/.env`. Until then invite links are copied by hand. The free plan allows 100 a day, shared with sign-in emails: enough for staff, not for a court's public |
 | 3 | From each court: its people, courtrooms and hours | Owner asks | One sheet each (`docs/CLIENT_ONBOARDING.md` Part 3) |
 | 4 | From each court: one real list export | Owner asks | The connector has only read made-up files (README, "The list arrives by itself"). Also which computer in the registry will run it; it needs Node 20 |
 | 5 | Texting | Owner | Sender registration has a lead time; then `SMS_ENABLED=true` and the switch at each court |
 | 6 | One Windows PC with an upright touch screen, and one TV | Owner | Lyne Station has not run on real Windows, a real kiosk or a TV. A half day with the device settles it. Unsigned, Windows warns at install: click through for the pilot, or buy the certificate |
-| 7 | Bigger server and a capacity test | Owner says yes | `docs/HOSTING.md`, "Court traffic": about US$175 a month, and one rented hour to prove it |
-| 8 | Paperwork | Owner | Information Commissioner registration, Data Protection Officer, data processing agreement, incident procedure and breach register, retention policy (name the next-date fingerprint, migration 067), Resend and Twilio in the privacy policy |
+| 7 | Bigger server, shortly before the first court day | Owner decides then; not needed now | `docs/HOSTING.md`, "Court traffic": today's server is enough until real court days, and at its limit with both courts open. About US$175 a month against about US$59. One rented hour settles the size first |
+| 8 | Paperwork, before anything is signed | Owner, then a Jamaican attorney | Data processing agreement, incident procedure with a breach register, retention policy: `legal/PROMPT_PILOT_DOCUMENTS.md` writes the drafts. A data protection officer (Data Protection Act s.20; an outside person on contract will do). Privacy policy: name Resend, Twilio and Mapbox, and correct the line that says no officer is needed. Ask each court to confirm in writing that its own system holds the official record and Lyne's is a working copy: the Archives (Official Records) Regulations 1988 let nobody dispose of an official record without the Archives Advisory Committee. Registration with the Information Commissioner is paused since 1 Dec 2025 with no reopening date and no penalty meanwhile: keep the draft ready |
 | 9 | One practice morning in each court | Owner and DKS | A made-up list, real staff, the kiosk and the TV |
 | 10 | One phone build for both stores | DKS, on the owner's word | 1.0.2: the court screens and Android's bottom space. Allow about a week for review before the first court day. An iPad kiosk needs it too; a Windows kiosk does not |
 
@@ -41,7 +41,7 @@ See `docs/security/DATA_SECURITY_OVERVIEW.md` §8 for detail.
 | Single sign-on (Microsoft Entra ID, Okta, Google) | Idea, parked by the owner on 12 Nov. Plan in `docs/security/SIGN_IN_HARDENING_PLAN.md` step 2 |
 | Incident response procedure and breach register | 72-hour notice to the Commissioner and to affected people |
 | Data processing agreement template; complete the sub-processor list | Add Resend and Twilio to the privacy policy §7.2 |
-| Deletion of an organisation's data at contract end | The export is built (Settings → Your Data); deletion on request is still done by hand |
+| Deletion of an organisation's data at contract end | The export is built (Settings → Your Data); deletion on request is still done by hand, and must leave anything under a pause on erasing |
 | First annual DPIA | Due by 31 March 2027 |
 
 ## Operations — small
@@ -89,5 +89,5 @@ See `docs/security/DATA_SECURITY_OVERVIEW.md` §8 for detail.
 | Item | Notes |
 |---|---|
 | Payments provider for Jamaica | WiPay, Amber Pay eLink or PayPal card entry; then apply migration 037 and switch `PAYMENTS_ENABLED` on |
-| Data retention / erasure policy and encryption-at-rest confirmation | A government CIO will ask |
+| Written data retention policy | A government CIO will ask. The periods, the 7-year audit record and the pause are built and enforced (Settings → Keeping Records); the document comes from `legal/PROMPT_PILOT_DOCUMENTS.md` |
 | Model hardening | Persisted model artifacts, drift monitoring, a longer forecast horizon |

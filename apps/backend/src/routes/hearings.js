@@ -883,7 +883,8 @@ router.get('/history', requireAuth, requireStaffRole(...COURT_STAFF), async (req
         earlier: Number(r.earlier) || 0,
         earlier_adjourned: Number(r.earlier_adjourned) || 0,
         // Where the court's own system stands with it (routes/courtRecord.js).
-        record: r.erased_at ? 'erased' : r.delivered_at ? 'filed' : 'waiting',
+        // 'expired': erased at the limit without that system ever confirming it.
+        record: r.erased_at ? (r.delivered_at ? 'erased' : 'expired') : r.delivered_at ? 'filed' : 'waiting',
       };
     }));
   } catch (err) {

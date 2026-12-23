@@ -16,6 +16,8 @@ import { colors, font, shadow, t, initials, inputReset, waitShort, branchOpenInf
 import { useTopPad } from '../../lib/insets';
 import api from '../../lib/apiClient';
 import { BranchSummary, SavedBusiness } from '../../lib/mobileData';
+import { useSectors } from '../../lib/placeWords';
+import { wordsFor } from '../../lib/placeKinds';
 import { TabBar } from '../../components/TabBar';
 import { ErrorCard, SkeletonRows } from '../../components/Feedback';
 import Icon from '../../components/Icon';
@@ -86,6 +88,9 @@ export default function SavedScreen() {
     onSettled: () => queryClient.invalidateQueries({ queryKey: ['saved-businesses'] }),
   });
 
+  const sectorOf = useSectors();
+  const savedWords = wordsFor(saved.map(b => sectorOf.get(b.id)));
+
   const bestBranch = (businessId: string) => {
     const list = branchesByBusiness[businessId] || [];
     return [...list].sort((a, b) =>
@@ -105,7 +110,7 @@ export default function SavedScreen() {
           <Text style={{ fontFamily: font.extra, fontSize: 28, color: colors.ink, letterSpacing: -1 }}>Saved</Text>
           {saved.length > 0 && (
             <Text style={{ marginLeft: 'auto', fontFamily: font.bold, fontSize: 13, color: colors.muted }}>
-              {saved.length} {saved.length === 1 ? 'agency' : 'agencies'}
+              {saved.length} {saved.length === 1 ? savedWords.one : savedWords.many}
             </Text>
           )}
         </View>
@@ -116,7 +121,7 @@ export default function SavedScreen() {
             <TextInput
               value={filter}
               onChangeText={setFilter}
-              placeholder="Search your saved agencies"
+              placeholder={`Search your saved ${savedWords.many}`}
               placeholderTextColor={colors.muted}
               style={[{ flex: 1, fontFamily: font.bold, fontSize: 14, color: colors.ink }, inputReset]}
             />

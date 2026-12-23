@@ -40,6 +40,28 @@ test('the deletion response tells the customer what went and what stayed', async
     'retained records must be disclosed — claiming everything is gone when visit records remain is a false privacy claim');
 });
 
+test('a visit an organisation has paused erasing for is kept, and the person is told whose it is', async () => {
+  db.tickets.push(
+    { id: 'ticket-held', user_id: 'user-1', status: 'served', guest_phone: '555', pausedBy: 'Pearson Specter' },
+    { id: 'ticket-free', user_id: 'user-1', status: 'served', guest_phone: '555' },
+  );
+  const { status, body } = await callAs('user-1', '/api/auth/account', { method: 'DELETE' });
+  assert.equal(status, 200);
+  assert.deepEqual(body.kept_for_now, ['Pearson Specter']);
+  assert.match(body.message, /a visit to Pearson Specter is kept for now/);
+  const [held, free] = db.tickets;
+  assert.deepEqual([held.guest_name, held.guest_phone, Boolean(held.forget_asked_at)], ['A Customer', '555', true]);
+  assert.deepEqual([free.guest_name, free.guest_phone], [null, null]);
+  assert.equal(db.users.length, 0, 'the account itself always goes');
+});
+
+test('deletion works on a server that has not had migration 068 yet', async () => {
+  db.noPauseTable = true;
+  db.tickets.push({ id: 'ticket-old', user_id: 'user-1', status: 'served', guest_phone: '555' });
+  const { status, body } = await callAs('user-1', '/api/auth/account', { method: 'DELETE' });
+  assert.deepEqual([status, body.kept_for_now, db.tickets[0].guest_phone], [200, [], null]);
+});
+
 test('a deleted account can no longer authenticate', async () => {
   await callAs('user-1', '/api/auth/account', { method: 'DELETE' });
   const after = await callAs('user-1', '/api/auth/account', { method: 'DELETE' });

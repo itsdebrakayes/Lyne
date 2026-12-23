@@ -10,7 +10,11 @@
  * On success it replaces req.body with the parsed (sanitized) data.
  */
 const { z } = require('zod');
+const { AUDIT_YEARS } = require('../lib/recordKeeping');
 const idSchema = z.string().min(1).max(64);
+/** A real calendar day: 2026-02-30 is refused. */
+const daySchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Dates must be YYYY-MM-DD.')
+  .refine((d) => { const t = new Date(`${d}T12:00:00Z`); return !Number.isNaN(t.getTime()) && t.toISOString().slice(0, 10) === d; }, 'That day does not exist.');
 
 // ── Validation middleware factory ─────────────────────────────
 function validate(schema) {
@@ -357,6 +361,17 @@ const schemas = {
   publicInsights: z.object({
     level: z.enum(['full', 'limited']),
   }).strict(),
+
+  /* Migration 068: Settings → Keeping Records. Always the caller's own organisation. */
+  auditYears: z.object({ years: z.number().int().refine((y) => AUDIT_YEARS.includes(y), `Choose ${AUDIT_YEARS.join(', ')} years.`) }).strict(),
+  erasurePause: z.object({
+    branch_id: idSchema.nullish(),
+    from_date: daySchema,
+    to_date:   daySchema.nullish(),
+    reason:    z.string().trim().min(3, 'Say why, in a few words.').max(255),
+  }).strict().refine((p) => !p.to_date || p.to_date >= p.from_date, { message: 'The last day must not be before the first.', path: ['to_date'] }),
+  auditCopy: z.object({ from: daySchema, to: daySchema }).strict()
+    .refine((d) => d.to >= d.from, { message: 'The last day must not be before the first.', path: ['to'] }),
 
   branchSettings: z.object({
     branch_id:      idSchema.optional(),

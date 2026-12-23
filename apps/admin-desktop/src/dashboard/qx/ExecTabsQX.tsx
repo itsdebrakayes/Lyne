@@ -29,6 +29,7 @@ import { ReportDownloadButtons, ReportPreview } from './ReportExport';
 import { ClosuresPanel } from '../../components/dashboard/ClosuresPanel';
 import { PublicInsightsPanel } from '../../components/dashboard/PublicInsightsPanel';
 import { DataExportPanel } from '../../components/dashboard/DataExportPanel';
+import { KeepingRecordsPanel } from '../../components/dashboard/KeepingRecordsPanel';
 import { AuditLogPanel } from '../../components/dashboard/AuditLogPanel';
 import { MicrosoftAccountPanel, OrgTwoFactorPanel } from '../../components/dashboard/TwoFactorPanel';
 import { LobbyScreensPanel } from '../../components/dashboard/LobbyScreensPanel';
@@ -43,7 +44,7 @@ import { TargetHistory } from './TargetHistory';
 import {
   Activity, AlertTriangle, Award, Building2, CalendarOff, Check, CheckCircle2, ChevronDown, ChevronLeft,
   ChevronRight, Clock, Download, Eye, FileSpreadsheet, FileText, Headphones, KeyRound, Mail, MessageSquare, MonitorPlay, MonitorSmartphone,
-  ScrollText, ShieldCheck, TrendingUp, Users, Waypoints, Zap, PlayCircle,
+  Archive, ScrollText, ShieldCheck, TrendingUp, Users, Waypoints, Zap, PlayCircle,
   LayoutList, MapPin, UserPlus,
 } from 'lucide-react';
 import {
@@ -1383,8 +1384,8 @@ export function ExecSettings() {
      nothing (addressed to a sample agency's email), retention dropdowns that
      changed nothing and a "Request Export" button with no handler. Every
      organisation's executive saw that, whoever they were. When notification
-     preferences, retention choices and billing have endpoints, they come back
-     as working controls. */
+     preferences and billing have endpoints, they come back as working
+     controls, as how long records are kept did (KeepingRecordsPanel). */
   const { admin } = useAdminAuth();
   const businessId = admin?.staffRecord.business_id;
   const all = usePlaces(businessId).data;
@@ -1443,6 +1444,7 @@ export function ExecSettings() {
         { key: 'twofactor', group: 'Security And Records', label: 'Two-Factor Sign-In', icon: ShieldCheck, find: '2fa authenticator code password', body: <OrgTwoFactorPanel span={12} /> },
         { key: 'microsoft', group: 'Security And Records', label: 'Microsoft Account', icon: KeyRound, find: 'sign in single sign-on sso outlook', body: <MicrosoftAccountPanel span={12} /> },
         { key: 'data', group: 'Security And Records', label: 'Your Data', icon: FileSpreadsheet, find: 'export download spreadsheet csv records', body: <DataExportPanel span={12} /> },
+        { key: 'records', group: 'Security And Records', label: 'Keeping Records', icon: Archive, find: 'retention how long kept erase delete pause legal hold complaint investigation audit auditor years', body: <KeepingRecordsPanel span={12} places={places} /> },
         { key: 'activity', group: 'Security And Records', label: 'Activity Log', icon: ScrollText, find: 'audit log changes history who', body: <AuditLogPanel span={12} /> },
       ]}
     />

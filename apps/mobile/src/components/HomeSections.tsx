@@ -26,18 +26,24 @@ import { Text, TouchableOpacity, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { colors, font, shadow, isBranchOpen } from '../lib/theme';
 import { BranchSummary, orgAcronym, shortBranchName } from '../lib/mobileData';
+import ChangingText from './ChangingText';
 import { useWide } from '../lib/stage';
 import ScrollRail from './Rail';
 
 /* ── section header ─────────────────────────────────────────── */
 
 export function RailHead({ title, actionLabel, onAction }: {
-  title: string; actionLabel?: string; onAction?: () => void;
+  /** Several titles turn, one after the other (ChangingText). */
+  title: string | string[]; actionLabel?: string; onAction?: () => void;
 }) {
   const wide = useWide();
   return (
     <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: wide ? 18 : 14 }}>
-      <Text style={{ fontFamily: font.extra, fontSize: wide ? 24 : 18, color: colors.ink, letterSpacing: -0.5 }}>{title}</Text>
+      <ChangingText
+        phrases={Array.isArray(title) ? title : [title]}
+        containerStyle={{ flex: 1 }}
+        style={{ fontFamily: font.extra, fontSize: wide ? 24 : 18, color: colors.ink, letterSpacing: -0.5 }}
+      />
       {!!actionLabel && (
         <TouchableOpacity
           onPress={onAction}

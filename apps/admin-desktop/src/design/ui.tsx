@@ -978,14 +978,15 @@ export function TargetBars({ rows }: { rows: TargetBar[] }) {
 }
 
 /* ─────────────────────── note ─────────────────────── */
-export function Note({ icon: Icon, tone, title, body }: { icon: ElementType; tone?: 'warn' | 'bad'; title: string; body?: string }) {
+export function Note({ icon: Icon, tone, title, body, action }: { icon: ElementType; tone?: 'warn' | 'bad'; title: string; body?: string; /** What to do about it, on the right. */ action?: ReactNode }) {
   return (
     <div className={`qx-note${tone ? ` t-${tone}` : ''}`}>
       <span className="ni"><Icon size={15} /></span>
-      <div style={{ minWidth: 0 }}>
+      <div style={{ minWidth: 0, flex: 1 }}>
         <b>{title}</b>
         {body ? <p>{body}</p> : null}
       </div>
+      {action}
     </div>
   );
 }

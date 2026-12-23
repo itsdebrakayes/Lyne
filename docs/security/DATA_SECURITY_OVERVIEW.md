@@ -60,7 +60,7 @@ Both roles carry duties. The organisation's contract with Lyne should say which 
 | 2 | Purpose limitation | Data is used to run the line and report on service, as the policy states. No advertising, no sale of data, no trackers (`apps/website` cookie notice; no analytics SDK in the apps) | In place |
 | 3 | Data minimisation | No TRN, national ID or passport number on the server; walk-in phone and date of birth are optional fields (`tickets.js`, walk-in schema); transfer notes are staff-only and never shown to the patient (migration 049) | In place, plus 4.1 built, not yet live |
 | 4 | Accuracy | Customers edit their own profile (`PATCH /api/auth/profile`); staff correct visit outcomes with a reason | In place |
-| 5 | Storage limitation | `apps/backend/src/jobs/retention.js` enforces the policy's periods: visits anonymised after 24 months, audit log 12 months, intake forms 24 months. On by default (`RETENTION_ENABLED`, `deploy/docker-compose.prod.yml`) | In place |
+| 5 | Storage limitation | `apps/backend/src/jobs/retention.js` enforces the policy's periods: visits and bookings anonymised after 24 months (`lib/forgetPerson.js` lists what that clears), intake forms and messages 24 months, text and email logs 12 months, the record of staff actions 7 years (the organisation chooses 3 to 15) with its addresses, devices and customers gone after 12 months. An executive can pause erasing for a complaint or a case (`lib/recordKeeping.js`). A court's case details go days after its own system confirms them, and 30 days after recording if it never does. On by default (`RETENTION_ENABLED`, `deploy/docker-compose.prod.yml`) | In place |
 | 6 | Data subject rights | Download my data (`GET /api/auth/export`), delete my account (`DELETE /api/auth/account`, which removes the person and strips identity from kept visit records), correct my details; access requests answered instantly by the app, inside the Act's 30 days | In place |
 | 7 | Security (technical and organisational measures) | See §3 to §5 | Mostly in place; gaps in §8 |
 | 8 | Transfers outside Jamaica | Hosting is in the United States (DigitalOcean, Supabase). The policy discloses this and relies on consent and contractual safeguards (`legal/PRIVACY_POLICY.md` §7). The Act has no data-localisation requirement. | In place for app users; organisations need it in their contract (§7) |
@@ -159,11 +159,15 @@ and iPhone apps.
 ### 5.5 Audit trail
 
 - Staff actions are written to `audit_logs`, scoped to the organisation (`apps/backend/src/middleware/auditLog.js`,
-  migrations 002 and 005). It is used on 29 routes, including deletion, target changes (which need a
-  reason), imports and exports.
+  migrations 002 and 005): deletion, target changes (which need a reason), imports, exports and every
+  change an organisation's leaders make. A repo check fails when a new one is not logged.
 - Every ticket state change is recorded in `queue_events`.
 - Managers and executives can read their own organisation's audit log (`apps/backend/src/routes/audit.js`).
-- The audit log is kept 12 months (`retention.js`).
+- It is kept 7 years, or the 3 to 15 the organisation chooses, then erased with every other mention of who
+  on the staff did what. After 12 months an entry loses its internet address, its device and any customer
+  (`retention.js`, migration 068).
+- For an auditor, an executive downloads the actions, visits and court results of chosen days. No member of
+  the public is in that file, and the download is logged (Settings → Keeping Records).
 
 ### 5.6 Reliability of the line itself
 
@@ -220,6 +224,7 @@ or Twilio.** To do (owner): add them.
 5. **Data processing agreement template** for organisations, and the sub-processor list completed (§6).
 6. **Contract-end deletion on request** (§7). The organisation-level export is built: Settings → Your Data,
    executive only, audit-logged (`apps/backend/src/routes/orgExport.js`).
+   It must not delete what is under a pause on erasing.
 7. **First annual DPIA,** due by 31 March 2027.
 8. **Legal structure and insurance:** DKS Technologies is a business name, not a company; its proprietor trades as a sole trader with no cyber insurance
    (`legal/COMPLIANCE_NOTES.md`). Public-sector and bank procurement usually require both.

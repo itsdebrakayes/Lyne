@@ -68,11 +68,12 @@ async function request<T>(
 
 /** A file from the API (for example an export). Returns the bytes and the
  *  file name the server suggested. Errors carry the server's own message. */
-export async function downloadFile(method: 'GET' | 'POST', path: string): Promise<{ blob: Blob; filename: string | null }> {
+export async function downloadFile(method: 'GET' | 'POST', path: string, body?: unknown): Promise<{ blob: Blob; filename: string | null }> {
   const token = await getToken();
   const res = await fetch(`${API_URL}${path}`, {
     method,
-    headers: token ? { Authorization: `Bearer ${token}` } : {},
+    headers: { ...(token ? { Authorization: `Bearer ${token}` } : {}), ...(body === undefined ? {} : { 'Content-Type': 'application/json' }) },
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
   });
   if (!res.ok) {
     const err = await res.json().catch(() => ({ message: res.statusText })) as { error?: string; message?: string };

@@ -10,6 +10,7 @@
  * counters a clinician has opened), not free beds. Lyne does not track bed
  * occupancy, and a figure labelled "beds available" would claim it did.
  */
+import { useMemo } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import api from './apiClient';
 
@@ -31,6 +32,7 @@ export interface PlaceWords {
   etaLabel: string;
   /** Ticket field labels, upper-cased by the ticket. */
   locationLabel: string;
+  locationsLabel: string;
   serviceLabel: string;
   /** "3 counters open" on the branch page. */
   desksOpenCount: (n: number) => string;
@@ -55,6 +57,7 @@ const DEFAULT: PlaceWords = {
   nowLabel: 'at the counter',
   etaLabel: 'seen at about',
   locationLabel: 'Branch',
+  locationsLabel: 'Branches',
   serviceLabel: 'Service',
   desksOpenCount: (n) => `${n} ${n === 1 ? 'counter' : 'counters'} open`,
   freeNow: 'The counter is free. Join now and you should be seen as soon as you arrive.',
@@ -75,6 +78,7 @@ const BY_SECTOR: Record<string, PlaceWords> = {
     nowLabel: 'being seen',
     etaLabel: 'seen at about',
     locationLabel: 'Hospital',
+    locationsLabel: 'Hospitals',
     serviceLabel: 'Department',
     desksOpenCount: (n) => `${n} ${n === 1 ? 'room' : 'rooms'} open`,
     freeNow: 'No one is waiting. Join now and you should be seen soon after you arrive.',
@@ -97,6 +101,7 @@ const BY_SECTOR: Record<string, PlaceWords> = {
     nowLabel: 'with the clerk',
     etaLabel: 'called at about',
     locationLabel: 'Court',
+    locationsLabel: 'Courts',
     serviceLabel: 'Go to',
     desksOpenCount: (n) => `${n} ${n === 1 ? 'desk' : 'desks'} open`,
     freeNow: 'No one is waiting. Join now and you should be seen soon after you arrive.',
@@ -111,15 +116,30 @@ export function placeWords(sector?: string | null): PlaceWords {
   return (sector && BY_SECTOR[sector]) || DEFAULT;
 }
 
-/** The sector of one organisation, from the cached public list. */
-export function useBusinessSector(businessId?: string | null): string | null {
+/** "Court" or "Courts", for however many an organisation has. */
+export const placesLabel = (w: PlaceWords, n: number) => (n === 1 ? w.locationLabel : w.locationsLabel);
+/** "2 courts". */
+export const countPlaces = (w: PlaceWords, n: number) => `${n} ${placesLabel(w, n).toLowerCase()}`;
+/** The same for a list of locations from many organisations, by their sectors: "3 places" when their words differ. */
+export function countLocations(sectors: Array<string | null | undefined>): string {
+  const words = sectors.map(placeWords);
+  const same = words.length > 0 && words.every(w => w.locationsLabel === words[0].locationsLabel);
+  return same ? countPlaces(words[0], words.length) : `${words.length} ${words.length === 1 ? 'place' : 'places'}`;
+}
+
+/** Each organisation's sector, by id, from the cached public list. */
+export function useSectors(enabled = true): Map<string, string> {
   const { data } = useQuery({
     queryKey: ['mobile-businesses'],
     queryFn: () => api.get<Array<{ id: string; sector?: string | null }>>('/businesses', false),
     staleTime: 5 * 60_000,
-    enabled: !!businessId,
+    enabled,
   });
-  return (data || []).find(b => b.id === businessId)?.sector || null;
+  return useMemo(() => new Map((data || []).flatMap(b => (b.sector ? [[b.id, b.sector] as const] : []))), [data]);
+}
+
+export function useBusinessSector(businessId?: string | null): string | null {
+  return useSectors(!!businessId).get(businessId || '') || null;
 }
 
 export function usePlaceWords(businessId?: string | null): PlaceWords {

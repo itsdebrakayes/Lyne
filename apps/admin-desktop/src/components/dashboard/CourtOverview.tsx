@@ -20,6 +20,7 @@ import {
 } from '@/design/ui';
 import { lower, useSectorTerms } from '@/hooks/useSectorTerms';
 import { ClerksCard, type Clerk } from './CourtClerks';
+import { ErasingSoonNote, useRecordFeed } from './CourtMatters';
 import { addDays, hourLabel, hourOf, mins, mondayOf, todayISO } from './courtFormat';
 
 type Room = {
@@ -81,6 +82,8 @@ export function CourtOverview({ role, businessId, branchId, onNav, clerks }: {
     queryFn: () => api.get<Targets>(branchId ? `/targets/branch?branch_id=${branchId}` : `/targets?business_id=${businessId}`),
     enabled: Boolean(businessId),
   });
+
+  const feed = useRecordFeed(businessId, branchId);
 
   const t = floor.data?.totals;
   const rooms = useMemo(() => floor.data?.rooms || [], [floor.data]);
@@ -184,6 +187,9 @@ export function CourtOverview({ role, businessId, branchId, onNav, clerks }: {
 
   return (
     <div className="qx-grid">
+      {feed.data?.erasing_soon ? (
+        <div className="s12"><ErasingSoonNote f={feed.data} businessId={businessId} branchId={branchId} /></div>
+      ) : null}
       <Stat span={3} icon={Users} tone={overLines.length ? 'bad' : 'primary'} label="Waiting Right Now" value={t?.waiting ?? '—'}
         chip={tWait === null ? undefined : overLines.length ? { dir: 'bad', text: 'Over' } : { dir: 'flat', text: 'Steady' }}
         foot={worst ? `Longest wait is in ${where(worst)}${exec && worst.branch_name ? `, ${worst.branch_name}` : ''}` : `Across every ${lower(terms.counter.one)} at ${place}`} />

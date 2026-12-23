@@ -278,6 +278,7 @@ app.use('/api/payments',       requirePayments, paymentsRouter);
 app.use('/api/audit',          require('./routes/audit'));
 /* An executive's full copy of their own organisation's records (CSV in a zip). */
 app.use('/api/export',         require('./routes/orgExport'));
+app.use('/api/records',        require('./routes/records'));
 app.use('/api/displays',       display.manage);
 app.use('/api/stations',       stations.manage);
 
